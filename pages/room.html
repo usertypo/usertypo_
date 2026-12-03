@@ -642,7 +642,7 @@
             50%      { box-shadow: 0 0 12px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 25px rgba(var(--theme-primary-rgb), var(--gi-80, 0.8)), 0 0 40px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4)), 0 8px 32px rgba(0,0,0,0.3); }
         }
         #room-side-bar.is-open > div,
-        #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; }
+        #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; min-height: 0 !important; }
         #room-side-bar.is-open .rsb-inner,
         #room-side-bar:hover .rsb-inner { opacity: 1 !important; }
         #room-side-bar.is-open .rsb-inner { pointer-events: auto !important; }
@@ -695,7 +695,10 @@
             flex-shrink: 0; width: 5rem; font-size: 0.65rem; font-weight: 800;
             letter-spacing: 0.12em; text-transform: uppercase; color: rgb(148 163 184);
         }
-        .room-history-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; min-width: 0; gap: 0.75rem; }
+        .room-history-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; min-width: 0; gap: 0; }
+        .room-history-chip + .room-history-chip { border-left: 1px solid rgba(255, 255, 255, 0.08); }
+        .room-history-podium .room-history-chip { padding: 0 1.25rem; }
+        .room-history-podium .room-history-chip:first-child { padding-left: 0; }
         .room-history-chip {
             display: flex; align-items: center; gap: 0.5rem; min-width: 0;
             font-size: 0.8rem; color: rgb(226 232 240);
@@ -708,7 +711,7 @@
         .room-history-chip .rh-place.p3 { color: #d97706; }
         .room-history-chip .rh-avatar { flex-shrink: 0; display: inline-flex; }
         .room-history-chip .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-        .room-history-chip .rh-wpm { flex-shrink: 0; margin-left: auto; color: rgb(100 116 139); font-variant-numeric: tabular-nums; font-size: 0.7rem; }
+        .room-history-chip .rh-wpm { flex-shrink: 0; color: rgb(100 116 139); font-variant-numeric: tabular-nums; font-size: 0.7rem; }
         .room-history-chip.is-me .rh-name { color: var(--theme-primary); }
 
         /* Previous results dropdown (same look as Input History on the home results screen) */
