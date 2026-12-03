@@ -53,11 +53,17 @@ function supabaseBase(env: Env): string {
   return String(env.SUPABASE_URL || '').replace(/\/+$/, '');
 }
 
+/**
+ * Server-side Supabase headers. SUPABASE_SERVICE_ROLE_KEY may hold either the new
+ * secret key (`sb_secret_…`) or the legacy service_role JWT. The key goes in BOTH
+ * headers: Supabase picks the role from `apikey`, and swaps a `Bearer sb_…`
+ * Authorization for the matching internal JWT.
+ */
 function serviceHeaders(env: Env): Record<string, string> | null {
   const key = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!key) return null;
   return {
-    apikey: env.SUPABASE_ANON_KEY || key,
+    apikey: key,
     Authorization: `Bearer ${key}`,
     'Content-Type': 'application/json',
   };
