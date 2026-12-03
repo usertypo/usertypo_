@@ -633,6 +633,10 @@
         }
         /* --- Left room bar (mirrors the right-edge config bar on home / leaderboards) --- */
         /* Glow + breathing come from the theme CSS in settings.js (shared with #config-bar). */
+        /* Hover target keeps the collapsed height; only the visible panel shrinks when it
+           expands. Otherwise hovering near the strip's ends loses :hover as the panel
+           shrinks away from the pointer, and it flickers open/closed. */
+        #room-side-bar:not(.hidden) { display: flex; align-items: center; min-height: 10.658rem; }
         #room-side-bar.is-open > div,
         #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; min-height: 0 !important; }
         #room-side-bar.is-open .rsb-inner,
