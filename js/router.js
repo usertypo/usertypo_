@@ -890,6 +890,12 @@
             window.scrollTo(0, 0);
             updateBackToTop(path);
 
+            // Room defaults to the lobby view *before* init: init may already put a
+            // late joiner into the running race or the results screen.
+            if (path === '/room') {
+                prepareRoomView();
+            }
+
             if (typeof window.__spaPageInit === 'function') {
                 try { await Promise.resolve(window.__spaPageInit()); } catch (e) { console.warn('__spaPageInit', e); }
             }
@@ -924,9 +930,6 @@
                 prepareDualTypingView();
             }
 
-            if (path === '/room') {
-                prepareRoomView();
-            }
             if (typeof window.usertypoMarkAssetBootSuccessful === 'function') {
                 window.usertypoMarkAssetBootSuccessful();
             }
