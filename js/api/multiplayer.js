@@ -11,6 +11,7 @@
     var connectPromise = null;
     var readyState = null;
     var listings = [];
+    var roomListings = [];
     var pendingMatches = {};
     var activeRoomId = '';
     var activeRoomIsBot = false;
@@ -405,8 +406,10 @@
                 lastAuthIdentity = String(state.userId);
             }
             listings = Array.isArray(state.listings) ? state.listings : [];
+            roomListings = Array.isArray(state.roomListings) ? state.roomListings : [];
             dispatch('ready', state);
             dispatch('listings', listings.slice());
+            dispatch('roomListings', roomListings.slice());
             if (activeRoomId) {
                 resumeActiveRoom(activeSocket);
                 if (pendingLeaveRoomId) {
@@ -429,6 +432,10 @@
         activeSocket.on('duel:listings', function (rows) {
             listings = Array.isArray(rows) ? rows : [];
             dispatch('listings', listings.slice());
+        });
+        activeSocket.on('room:listings', function (rows) {
+            roomListings = Array.isArray(rows) ? rows : [];
+            dispatch('roomListings', roomListings.slice());
         });
         activeSocket.on('duel:incoming', function (invite) {
             notify({
@@ -811,6 +818,13 @@
         });
     }
 
+    function loadRoomListings() {
+        return emitAck('room:list', null).then(function (response) {
+            roomListings = Array.isArray(response && response.rooms) ? response.rooms : [];
+            return roomListings.slice();
+        });
+    }
+
     function joinListing(listingId) {
         return emitAck('duel:join-listing', listingId).catch(function (error) {
             var message = String(error && error.message || '');
@@ -1081,6 +1095,8 @@
         },
         describeConfig: describeConfig,
         getListings: function () { return listings.slice(); },
+        getRoomListings: function () { return roomListings.slice(); },
+        loadRoomListings: loadRoomListings,
         getPendingMatch: function (roomId) { return pendingMatches[roomId] || null; },
         getSocket: function () { return socket; },
         getReadyState: function () { return readyState; },

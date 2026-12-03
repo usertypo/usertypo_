@@ -78,6 +78,8 @@ interface Room {
   maxPlayers: number;
   roomName: string;
   roomCode: string;
+  /** Custom rooms only: listed in the lobby's public room browser. Missing = private (rooms created before the flag). */
+  isPublic?: boolean;
   bot: BotPlayer | null;
   state: RoomState;
   createdAt: number;
@@ -123,7 +125,26 @@ interface HubSnapshot {
   rooms: Room[];
   userToRoom: Record<string, string>;
   roomCodes?: Record<string, string>;
+  publicRooms?: PublicRoomListing[];
 }
+
+/** Lobby-side summary of a public custom room (race DO pushes updates). */
+interface PublicRoomListing {
+  roomId: string;
+  roomCode: string;
+  roomName: string;
+  hostName: string;
+  config: RaceConfig;
+  maxPlayers: number;
+  occupiedSlots: number;
+  state: RoomState;
+  memberIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Public room entries with no online member are dropped after this long. */
+const PUBLIC_ROOM_STALE_MS = 10 * 60 * 1000;
 
 interface AlarmPayload {
   kind: string;
@@ -160,6 +181,10 @@ export class MultiplayerHub implements DurableObject {
   private userToRoom = new Map<string, string>();
   /** Lobby only: join code → roomId for custom rooms. */
   private roomCodes = new Map<string, string>();
+  /** Lobby only: public custom rooms shown in the Join Room browser. */
+  private publicRooms = new Map<string, PublicRoomListing>();
+  /** Race only: last public listing pushed to the lobby (dedupes updates). */
+  private lastPublicListingKey = '';
   private wsToUser = new Map<WebSocket, string>();
   private userSockets = new Map<string, Set<WebSocket>>();
   private loaded = false;
@@ -285,6 +310,7 @@ export class MultiplayerHub implements DurableObject {
       }
       for (const [k, v] of Object.entries(snap.userToRoom || {})) this.userToRoom.set(k, v);
       for (const [k, v] of Object.entries(snap.roomCodes || {})) this.roomCodes.set(k, v);
+      for (const entry of snap.publicRooms || []) this.publicRooms.set(entry.roomId, entry);
     }
     if (this.rooms.size === 1 && this.listings.size === 0) {
       const only = [...this.rooms.values()][0];
@@ -333,8 +359,95 @@ export class MultiplayerHub implements DurableObject {
       rooms: [...this.rooms.values()],
       userToRoom: Object.fromEntries(this.userToRoom),
       roomCodes: Object.fromEntries(this.roomCodes),
+      publicRooms: [...this.publicRooms.values()],
     };
     await this.ctx.storage.put('snapshot', snapshot);
+    if (this.role === 'race') this.syncPublicRoomListing();
+  }
+
+  /** Race DO: push this room's public summary to the lobby whenever it changes. */
+  private syncPublicRoomListing() {
+    const room = this.boundRoomId ? this.rooms.get(this.boundRoomId) : undefined;
+    if (!room || room.type !== 'custom' || !room.isPublic || room.state === 'disposed') return;
+    const host = room.players[room.hostUserId];
+    const memberIds = Object.values(room.players)
+      .filter((p) => p.status !== 'left')
+      .map((p) => p.userId);
+    const entry: PublicRoomListing = {
+      roomId: room.id,
+      roomCode: room.roomCode,
+      roomName: room.roomName,
+      hostName: host?.name || 'Player',
+      config: room.config,
+      maxPlayers: room.maxPlayers,
+      occupiedSlots: this.occupiedSlots(room),
+      state: room.state,
+      memberIds,
+      createdAt: room.createdAt,
+      updatedAt: Date.now(),
+    };
+    const key = JSON.stringify({ ...entry, updatedAt: 0 });
+    if (key === this.lastPublicListingKey) return;
+    this.lastPublicListingKey = key;
+    this.ctx.waitUntil(this.lobbyStub().fetch('https://lobby-do/internal/public-room-upsert', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(entry),
+    }).then(() => undefined).catch(() => {
+      this.lastPublicListingKey = '';
+    }));
+  }
+
+  /** Lobby: public rooms visible to clients (drops long-abandoned entries). */
+  private serializePublicRooms() {
+    const now = Date.now();
+    const rows: Array<{
+      roomId: string;
+      roomCode: string;
+      roomName: string;
+      hostName: string;
+      config: ReturnType<typeof serializeConfig>;
+      maxPlayers: number;
+      players: number;
+      state: RoomState;
+      createdAt: number;
+    }> = [];
+    for (const entry of [...this.publicRooms.values()]) {
+      const anyOnline = entry.memberIds.some((uid) => this.isOnline(uid));
+      if (!anyOnline) {
+        if (now - entry.updatedAt > PUBLIC_ROOM_STALE_MS) this.publicRooms.delete(entry.roomId);
+        continue;
+      }
+      rows.push({
+        roomId: entry.roomId,
+        roomCode: entry.roomCode,
+        roomName: entry.roomName,
+        hostName: entry.hostName,
+        config: serializeConfig(entry.config),
+        maxPlayers: entry.maxPlayers,
+        players: entry.occupiedSlots,
+        state: entry.state,
+        createdAt: entry.createdAt,
+      });
+    }
+    return rows.sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  private isPublicRoomMember(userId: string): boolean {
+    for (const entry of this.publicRooms.values()) {
+      if (entry.memberIds.includes(userId)) return true;
+    }
+    return false;
+  }
+
+  private broadcastPublicRooms() {
+    this.broadcastAll('room:listings', this.serializePublicRooms());
+  }
+
+  private upsertPublicRoom(entry: PublicRoomListing) {
+    if (!entry || !entry.roomId) return;
+    this.publicRooms.set(entry.roomId, entry);
+    this.broadcastPublicRooms();
   }
 
   private async scheduleAlarm(whenMs: number, payload: AlarmPayload) {
@@ -564,6 +677,32 @@ export class MultiplayerHub implements DurableObject {
         }
       }
       this.rooms.delete(roomId);
+      if (this.publicRooms.delete(roomId)) this.broadcastPublicRooms();
+      await this.persist();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/public-room-upsert' && request.method === 'POST') {
+      this.role = 'lobby';
+      const entry = await request.json() as PublicRoomListing;
+      const roomId = String(entry?.roomId || '');
+      // Ignore late updates for rooms the lobby already forgot (disposed).
+      if (!roomId || this.roomCodes.get(String(entry.roomCode || '')) !== roomId) {
+        return Response.json({ ok: true, ignored: true });
+      }
+      this.upsertPublicRoom({
+        roomId,
+        roomCode: String(entry.roomCode || ''),
+        roomName: String(entry.roomName || 'Public Room').slice(0, 48),
+        hostName: String(entry.hostName || 'Player'),
+        config: entry.config,
+        maxPlayers: Number(entry.maxPlayers) || LIMITS.maxPlayersPerRoom,
+        occupiedSlots: Number(entry.occupiedSlots) || 0,
+        state: entry.state,
+        memberIds: Array.isArray(entry.memberIds) ? entry.memberIds.map(String) : [],
+        createdAt: Number(entry.createdAt) || Date.now(),
+        updatedAt: Date.now(),
+      });
       await this.persist();
       return Response.json({ ok: true });
     }
@@ -677,6 +816,7 @@ export class MultiplayerHub implements DurableObject {
         this.userSockets.delete(userId);
         if (this.role !== 'race') {
           this.broadcastAll('multiplayer:presence', [userId, 0]);
+          if (this.isPublicRoomMember(userId)) this.broadcastPublicRooms();
         }
       }
     }
@@ -785,6 +925,7 @@ export class MultiplayerHub implements DurableObject {
           userId,
           profile,
           listings: this.serializeListings(),
+          roomListings: this.serializePublicRooms(),
           search: ownListing ? {
             listingId: ownListing.id,
             config: ownListing.config,
@@ -794,6 +935,7 @@ export class MultiplayerHub implements DurableObject {
         },
       }));
       this.broadcastAll('multiplayer:presence', [userId, 1]);
+      if (this.isPublicRoomMember(userId)) this.broadcastPublicRooms();
       await this.persist();
     } catch (error) {
       console.error('[multiplayer] auth failed:', error);
@@ -1174,6 +1316,7 @@ export class MultiplayerHub implements DurableObject {
       bot?: BotPlayer | null;
       roomCode?: string;
       roomName?: string;
+      isPublic?: boolean;
     },
   ): Promise<Room> {
     const activeRooms = new Set(this.userToRoom.values()).size;
@@ -1201,6 +1344,7 @@ export class MultiplayerHub implements DurableObject {
       maxPlayers: extra?.maxPlayers || allowedUserIds.length,
       roomName: extra?.roomName || '',
       roomCode: extra?.roomCode || '',
+      isPublic: type === 'custom' && !!extra?.isPublic,
       bot: extra?.bot || null,
       state: 'waiting',
       createdAt: Date.now(),
@@ -1750,6 +1894,7 @@ export class MultiplayerHub implements DurableObject {
       const lobbyRoomEvents = new Set([
         'room:create',
         'room:join-code',
+        'room:list',
         'room:invite',
       ]);
       const raceRoomEvents = new Set([
@@ -2241,6 +2386,10 @@ export class MultiplayerHub implements DurableObject {
         safeAck(ws, reqId, { ok: true });
         return;
       }
+      if (event === 'room:list') {
+        safeAck(ws, reqId, { ok: true, rooms: this.serializePublicRooms() });
+        return;
+      }
       if (event === 'room:create') {
         await this.abandonStuckMembership(userId);
         const body = (payload && typeof payload === 'object')
@@ -2249,14 +2398,38 @@ export class MultiplayerHub implements DurableObject {
         const config = normalizeConfig(body.config);
         const maxPlayers = clampInteger(body.maxPlayers, 2, LIMITS.maxPlayersPerRoom, 8);
         const roomCode = this.allocateRoomCode();
-        const roomName = String(body.name || body.roomName || 'Private Room').slice(0, 48);
+        const isPrivate = body.isPrivate === true || body.isPrivate === 1 || body.isPrivate === '1';
+        const roomName = String(body.name || body.roomName || (isPrivate ? 'Private Room' : 'Public Room')).slice(0, 48);
         const room = await this.createRoom('custom', config, [userId], {
           hostUserId: userId,
           maxPlayers,
           roomCode,
           roomName,
+          isPublic: !isPrivate,
         });
-        safeAck(ws, reqId, { ok: true, roomId: room.id, roomCode, roomName: room.roomName });
+        if (room.isPublic) {
+          const host = room.players[userId];
+          this.upsertPublicRoom({
+            roomId: room.id,
+            roomCode,
+            roomName: room.roomName,
+            hostName: host?.name || 'Player',
+            config: room.config,
+            maxPlayers: room.maxPlayers,
+            occupiedSlots: 1,
+            state: room.state,
+            memberIds: [userId],
+            createdAt: room.createdAt,
+            updatedAt: Date.now(),
+          });
+        }
+        safeAck(ws, reqId, {
+          ok: true,
+          roomId: room.id,
+          roomCode,
+          roomName: room.roomName,
+          isPrivate: !room.isPublic,
+        });
         await this.persist();
         return;
       }

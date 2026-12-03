@@ -129,13 +129,13 @@
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>
-            <p class="text-sm text-slate-400 mb-5">Join a private room with a code or create one for your friends.</p>
+            <p class="text-sm text-slate-400 mb-5">Join a room with a code, pick a public room, or create your own.</p>
             <div class="grid grid-cols-2 gap-3">
                 <button id="rooms-choice-join-btn" type="button"
                     class="p-5 rounded-xl border border-white/10 bg-white/[0.04] hover:border-primary/25 hover:bg-primary/10 focus-visible:border-primary/25 focus-visible:bg-primary/10 focus-visible:outline-none text-left transition-colors">
                     <span class="material-symbols-outlined text-primary text-2xl">login</span>
                     <span class="block text-white font-bold mt-2">Join a Room</span>
-                    <span class="block text-xs text-slate-400 mt-1">Enter a 4-digit room ID</span>
+                    <span class="block text-xs text-slate-400 mt-1">Enter a room ID or browse public rooms</span>
                     <span class="inline-flex mt-3 px-2 py-0.5 rounded border border-white/15 text-[0.533rem] font-mono text-slate-500">Enter</span>
                 </button>
                 <button id="rooms-choice-create-btn" type="button"
@@ -156,7 +156,7 @@
         <div id="join-room-backdrop" class="absolute inset-0 cursor-pointer"></div>
 
         <!-- Modal Content -->
-        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-sm rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10"
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10"
             id="join-room-content">
             <div class="flex items-center justify-between mb-6">
                 <h2 class="text-2xl font-bold text-white tracking-tight">Join Room</h2>
@@ -166,9 +166,8 @@
                 </button>
             </div>
 
-            <p class="text-slate-400 text-sm mb-6">Enter the 4-digit Room ID provided by your friend to join their
-                private
-                match.</p>
+            <p class="text-slate-400 text-sm mb-6">Enter the 4-digit Room ID provided by your friend, or join one of
+                the public rooms below.</p>
 
             <div class="flex flex-col gap-4">
                 <div class="relative">
@@ -184,6 +183,14 @@
                     <span
                         class="text-xs ml-3 opacity-70 border border-current rounded px-1 hidden sm:inline">Enter</span>
                 </button>
+            </div>
+
+            <div class="mt-6">
+                <div class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Public Rooms</div>
+                <div id="public-room-list" class="flex flex-col gap-2 max-h-80 overflow-y-auto"></div>
+                <div id="public-room-list-empty" class="text-center py-6 text-sm text-slate-500">
+                    No public rooms right now.
+                </div>
             </div>
         </div>
     </div>
@@ -211,7 +218,7 @@
                     <div>
                         <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Room
                             Name</label>
-                        <input type="text" id="create-room-name-input" placeholder="My Private Match"
+                        <input type="text" id="create-room-name-input" placeholder="My Match Room"
                             class="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-4 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all">
                     </div>
 
@@ -250,6 +257,19 @@
                                     class="text-sm font-semibold text-slate-300 group-hover:text-white transition-colors">numbers</span>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Visibility -->
+                    <div>
+                        <label
+                            class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Visibility</label>
+                        <div id="btn-private" role="switch" aria-checked="false" tabindex="0"
+                            class="flex items-center justify-center gap-2 text-slate-400 border border-white/5 bg-black/20 h-10 px-4 rounded-xl cursor-pointer w-full transition-all hover:border-white/50 hover:bg-white/5 hover:text-white group">
+                            <span class="material-symbols-outlined text-[0.959rem]">lock</span>
+                            <span
+                                class="text-sm font-semibold text-slate-300 group-hover:text-white transition-colors">private room</span>
+                        </div>
+                        <p id="create-room-visibility-hint" class="text-xs text-slate-500 mt-2">Public: anyone can find and join this room from the Join a Room list.</p>
                     </div>
 
                     <!-- Submit Action -->
@@ -610,7 +630,7 @@ window.__spaPageInit = function() {
             const joinRoomPinInput = document.getElementById('join-room-pin-input');
             const submitJoinRoomBtn = document.getElementById('submit-join-room-btn');
 
-            async function navigateToJoinedRoom(pin) {
+            async function navigateToJoinedRoom(pin, roomName) {
                 const code = String(pin).replace(/\D/g, '').slice(0, 4);
                 if (code.length !== 4) return;
                 if (!window.usertypoMultiplayer) return;
@@ -621,7 +641,7 @@ window.__spaPageInit = function() {
                         join: '1',
                         room: result.roomId,
                         code: code,
-                        name: 'Private Room',
+                        name: roomName || 'Private Room',
                     }).toString());
                 } catch (error) {
                     const msg = String(error && error.message || '');
@@ -634,6 +654,91 @@ window.__spaPageInit = function() {
                     submitJoinRoomBtn.disabled = false;
                 }
             }
+
+            // --- PUBLIC ROOM LISTINGS (Join Room modal) ---
+            const publicRoomList = document.getElementById('public-room-list');
+            const publicRoomListEmpty = document.getElementById('public-room-list-empty');
+
+            function decodeRoomListingConfig(raw) {
+                const arr = Array.isArray(raw) ? raw : [];
+                return {
+                    mode: arr[0] === 'words' ? 'words' : 'time',
+                    amount: Number(arr[1]) || 30,
+                    lang: arr[2] || 'english',
+                    punct: arr[3] === 1,
+                    nums: arr[4] === 1,
+                };
+            }
+
+            function renderPublicRoomListings(rows) {
+                if (!publicRoomList || !publicRoomListEmpty) return;
+                publicRoomList.innerHTML = '';
+                const rooms = Array.isArray(rows) ? rows : [];
+                rooms.forEach(room => {
+                    if (!room || !room.roomCode) return;
+                    const config = decodeRoomListingConfig(room.config);
+                    const players = Number(room.players) || 0;
+                    const maxPlayers = Number(room.maxPlayers) || 8;
+                    const isFull = players >= maxPlayers;
+                    const inRace = !!room.state && room.state !== 'waiting';
+
+                    const item = document.createElement('div');
+                    item.className = 'flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.035]';
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+                    const name = document.createElement('div');
+                    name.className = 'text-sm text-white font-bold flex items-center min-w-0';
+                    const nameText = document.createElement('span');
+                    nameText.className = 'truncate';
+                    nameText.textContent = room.roomName || 'Public Room';
+                    name.appendChild(nameText);
+                    const details = document.createElement('div');
+                    details.className = 'text-xs text-slate-400 mt-1';
+                    details.textContent = [
+                        window.usertypoMultiplayer?.describeConfig(config) || (config.amount + ' seconds'),
+                        players + '/' + maxPlayers + ' players',
+                        'host ' + (room.hostName || 'Player'),
+                    ].join(' · ');
+                    const joinButton = document.createElement('button');
+                    joinButton.type = 'button';
+                    joinButton.className = 'px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+                    joinButton.textContent = isFull ? 'Full' : (inRace ? 'In race' : 'Join');
+                    joinButton.disabled = isFull || inRace;
+                    joinButton.addEventListener('click', async () => {
+                        joinButton.disabled = true;
+                        try {
+                            await navigateToJoinedRoom(room.roomCode, room.roomName || 'Public Room');
+                        } finally {
+                            joinButton.disabled = false;
+                        }
+                    });
+                    info.append(name, details);
+                    item.append(info, joinButton);
+                    publicRoomList.appendChild(item);
+                });
+                publicRoomListEmpty.classList.toggle('hidden', publicRoomList.childElementCount > 0);
+            }
+
+            async function refreshPublicRoomListings() {
+                const api = window.usertypoMultiplayer;
+                if (!api) {
+                    renderPublicRoomListings([]);
+                    return;
+                }
+                if (typeof api.getRoomListings === 'function') {
+                    renderPublicRoomListings(api.getRoomListings());
+                }
+                if (typeof api.loadRoomListings !== 'function' || isMultiplayerUnavailable()) return;
+                try {
+                    renderPublicRoomListings(await api.loadRoomListings());
+                } catch (_) {
+                    // Code entry still works if the list cannot load.
+                }
+            }
+
+            window.addEventListener('usertypo:multiplayer:roomListings', (event) => {
+                if (isModalVisible(joinRoomModal)) renderPublicRoomListings(event.detail);
+            });
 
             function handleJoinPinInput() {
                 if (!joinRoomPinInput) return;
@@ -652,6 +757,7 @@ window.__spaPageInit = function() {
                 joinRoomContent.classList.remove('scale-95');
                 joinRoomContent.classList.add('scale-100');
                 setPageBackgroundInert(true);
+                refreshPublicRoomListings();
             }
 
             function closeJoinModal() {
@@ -750,7 +856,7 @@ window.__spaPageInit = function() {
                     return;
                 }
                 if (isModalVisible(joinRoomModal)) {
-                    if (e.target.closest && e.target.closest('#close-join-modal-btn')) return;
+                    if (e.target.closest && e.target.closest('#close-join-modal-btn, #public-room-list')) return;
                     e.preventDefault();
                     navigateToJoinedRoom(joinRoomPinInput?.value || '');
                 }
@@ -795,10 +901,11 @@ window.__spaPageInit = function() {
                     const usePunct = punctBtn && punctBtn.classList.contains('text-primary') ? '1' : '0';
                     const useNums = numBtn && numBtn.classList.contains('text-primary') ? '1' : '0';
 
+                    const isPrivate = isPrivateRoomSelected();
                     const roomNameInput = document.getElementById('create-room-name-input');
                     const roomName = roomNameInput && roomNameInput.value.trim()
                         ? roomNameInput.value.trim()
-                        : 'Private Room';
+                        : (isPrivate ? 'Private Room' : 'Public Room');
 
                     submitCreateRoomBtn.disabled = true;
                     setCreateButtonLoading(submitCreateRoomBtn, true);
@@ -806,6 +913,7 @@ window.__spaPageInit = function() {
                         const result = await window.usertypoMultiplayer.createRoom({
                             name: roomName,
                             maxPlayers: 8,
+                            isPrivate: isPrivate,
                             config: {
                                 mode: 'time',
                                 amount: selectedAmount,
@@ -833,6 +941,35 @@ window.__spaPageInit = function() {
             const toggleBtnPunct = document.getElementById('btn-punct');
             const toggleBtnNum = document.getElementById('btn-num');
 
+            const toggleBtnPrivate = document.getElementById('btn-private');
+            const visibilityHint = document.getElementById('create-room-visibility-hint');
+
+            function isPrivateRoomSelected() {
+                return !!(toggleBtnPrivate && toggleBtnPrivate.classList.contains('text-primary'));
+            }
+
+            function syncPrivateToggleState() {
+                const on = isPrivateRoomSelected();
+                if (toggleBtnPrivate) toggleBtnPrivate.setAttribute('aria-checked', on ? 'true' : 'false');
+                if (visibilityHint) {
+                    visibilityHint.textContent = on
+                        ? 'Private: only people with the Room ID can join.'
+                        : 'Public: anyone can find and join this room from the Join a Room list.';
+                }
+            }
+
+            if (toggleBtnPrivate) {
+                toggleBtnPrivate.addEventListener('click', () => {
+                    toggleModalSetting(toggleBtnPrivate);
+                    syncPrivateToggleState();
+                });
+                toggleBtnPrivate.addEventListener('keydown', (e) => {
+                    if (e.key !== ' ') return;
+                    e.preventDefault();
+                    toggleBtnPrivate.click();
+                });
+            }
+
             if (toggleBtnPunct) toggleBtnPunct.addEventListener('click', () => toggleModalSetting(toggleBtnPunct));
             if (toggleBtnNum) toggleBtnNum.addEventListener('click', () => toggleModalSetting(toggleBtnNum));
 
@@ -853,11 +990,12 @@ window.__spaPageInit = function() {
                     }
                 }
 
-                [toggleBtnPunct, toggleBtnNum].forEach(btn => {
+                [toggleBtnPunct, toggleBtnNum, toggleBtnPrivate].forEach(btn => {
                     if (btn && btn.classList.contains('text-primary')) {
                         toggleModalSetting(btn);
                     }
                 });
+                syncPrivateToggleState();
             }
 
             // --- FIND MATCH (DUAL) MODAL LOGIC ---
