@@ -288,8 +288,24 @@
         });
     }
 
+    // One icon set for every chat entry point (header, chat box, friend rows).
+    var ICON_ATTRS = 'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"';
+    var CHAT_PATH = 'M7 4.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.2L7 19.5v-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z';
+    var COMMUNITY_PATHS = [
+        'M10 9.5h8.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-2.5 2.5H18v2.5l-3.3-2.5H10A2.5 2.5 0 0 1 7.5 16v-4A2.5 2.5 0 0 1 10 9.5z',
+        'M15.5 6.5V6A2.5 2.5 0 0 0 13 3.5H5.5A2.5 2.5 0 0 0 3 6v4a2.5 2.5 0 0 0 2.5 2.5H6v2',
+    ];
+    function iconSvg(paths, cls) {
+        return '<svg class="' + (cls || 'chat-icon') + '" ' + ICON_ATTRS + '>' +
+            paths.map(function (d) { return '<path d="' + d + '"></path>'; }).join('') + '</svg>';
+    }
+
     window.usertypoChat = {
         isConfigured: isConfigured,
+        icons: {
+            chat: function (cls) { return iconSvg([CHAT_PATH], cls); },
+            community: function (cls) { return iconSvg(COMMUNITY_PATHS, cls); },
+        },
         on: on,
         off: off,
         getState: function () {

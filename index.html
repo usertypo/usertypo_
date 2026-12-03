@@ -251,7 +251,7 @@
     <!-- Critical text fonts only ? Material Symbols is a local ~29KB subset (was ~2.3MB CDN VF) -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=JetBrains+Mono:wght@400;700&family=Roboto+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
         rel="stylesheet" />
-    <link href="css/tailwind.css?v=16" rel="stylesheet" />
+    <link href="css/tailwind.css?v=17" rel="stylesheet" />
     <link href="css/global.css?v=69" rel="stylesheet" />
     <link href="css/custom-text.css?v=2" rel="stylesheet" />
     <link href="css/material-symbols.css?v=10" rel="stylesheet" />
@@ -839,7 +839,7 @@
         #header-chat-btn.is-active { color: var(--theme-primary, #ffffff) !important; text-shadow: none; }
         #header-chat-btn:hover,
         #header-chat-btn:focus-visible { color: var(--theme-text, #cccccc) !important; text-shadow: none; }
-        .header-chat-icon {
+        #header-chat-btn .header-chat-icon {
             width: 1.12rem;
             height: 1.12rem;
             transition: transform 0.2s ease;
@@ -858,79 +858,179 @@
             pointer-events: none;
         }
         #chat-unread-dot.hidden { display: none !important; }
+        /* Chat box — layout is plain CSS (not Tailwind) so a cached tailwind.css can't break it. */
+        #chat-modal { position: fixed; inset: 0; z-index: 250; display: flex; align-items: center; justify-content: center; pointer-events: none; background: transparent; transition: background-color 0.25s ease; }
+        #chat-modal.is-open { pointer-events: auto; background: rgba(0, 0, 0, 0.55); }
+        /* Near-opaque panel so the typing test behind it doesn't bleed through. */
+        #chat-modal #chat-box {
+            /* Same tint as other glass panels (menu bg over page bg), but opaque. */
+            background: linear-gradient(var(--theme-menu-bg, rgba(68, 68, 68, 0.4)), var(--theme-menu-bg, rgba(68, 68, 68, 0.4))), var(--theme-bg, #000) !important;
+            backdrop-filter: blur(18px) !important;
+            -webkit-backdrop-filter: blur(18px) !important;
+        }
+        #chat-box {
+            width: min(1200px, 96vw);
+            height: min(860px, 88vh);
+            display: flex;
+            flex-direction: column;
+            border-radius: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+            overflow: hidden;
+            opacity: 0;
+            transform: scale(0.97);
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+        #chat-modal.is-open #chat-box { opacity: 1; transform: scale(1); }
+        .chat-topbar {
+            display: flex; align-items: center; gap: 0.75rem;
+            height: 3.5rem; padding: 0 1.25rem; flex-shrink: 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .chat-topbar-title { display: flex; align-items: center; gap: 0.6rem; color: var(--theme-primary, #fff); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 1.25rem; font-weight: 700; }
+        .chat-icon { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+        .chat-icon-btn {
+            width: 2.25rem; height: 2.25rem; border-radius: 9999px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-text-muted, #94a3b8); transition: color 0.15s ease, background-color 0.15s ease;
+        }
+        .chat-icon-btn:hover { color: var(--theme-fg-strong, #fff); background: rgba(255, 255, 255, 0.06); }
+        #chat-body { flex: 1; min-height: 0; display: flex; }
+        .chat-list-pane {
+            width: 340px; flex-shrink: 0; min-height: 0;
+            display: flex; flex-direction: column; gap: 0.75rem;
+            padding: 0.9rem 0.75rem;
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .chat-search { position: relative; flex-shrink: 0; display: block; }
+        .chat-search .material-symbols-outlined { position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); font-size: 1.05rem; color: var(--theme-text-muted, #94a3b8); pointer-events: none; }
+        .chat-search input {
+            width: 100%; height: 2.5rem; padding: 0 0.9rem 0 2.5rem;
+            border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.08);
+            background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4)); color: var(--theme-fg-strong, #fff);
+            font-size: 0.875rem; outline: none; transition: border-color 0.15s ease;
+        }
+        .chat-search input:focus { border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45); }
+        #chat-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.2rem; padding-right: 0.15rem; }
+        .chat-list-label { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--theme-primary, #fff); margin: 0.75rem 0 0.25rem 0.85rem; }
+        .chat-list-note { font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); text-align: center; padding: 1.5rem 1rem; }
+        .chat-thread-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgba(0, 0, 0, 0.12); }
+        .chat-thread-head {
+            display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0;
+            height: 4rem; padding: 0 1.25rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .chat-thread-title { min-width: 0; }
+        #chat-thread-name { font-weight: 700; color: var(--theme-fg-strong, #f1f5f9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #chat-thread-sub { font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #chat-back-btn { display: none; }
+        #chat-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem 1.5rem; display: flex; flex-direction: column; gap: 0.25rem; }
+        #chat-composer {
+            display: flex; align-items: flex-end; gap: 0.6rem; flex-shrink: 0;
+            padding: 0.75rem 1.25rem; border-top: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        #chat-composer.hidden, #chat-composer-note.hidden { display: none; }
+        #chat-input {
+            flex: 1; min-width: 0; resize: none;
+            min-height: 2.75rem; max-height: 8rem; overflow-y: hidden;
+            padding: 0.7rem 1.1rem; line-height: 1.35;
+            border-radius: 1.4rem; border: 1px solid rgba(255, 255, 255, 0.08);
+            background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4)); color: var(--theme-fg-strong, #fff);
+            font-size: 0.9rem; font-family: inherit; outline: none; scrollbar-width: thin;
+            transition: border-color 0.15s ease;
+        }
+        #chat-input:focus { border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45); }
+        #chat-input::-webkit-scrollbar { width: 4px; }
+        #chat-input::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 9999px; }
+        #chat-counter { font-family: ui-monospace, monospace; font-size: 0.7rem; color: var(--theme-text-muted, #64748b); padding-bottom: 0.85rem; min-width: 3.2rem; text-align: right; }
+        #chat-counter.is-over { color: #f87171; }
+        #chat-send-btn {
+            width: 2.75rem; height: 2.75rem; border-radius: 9999px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22);
+            transition: background-color 0.15s ease, opacity 0.15s ease;
+        }
+        #chat-send-btn:hover:not(:disabled) { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22); }
+        #chat-send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+        #chat-composer-note { flex-shrink: 0; padding: 1rem; text-align: center; font-size: 0.875rem; color: var(--theme-text-muted, #94a3b8); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+        #chat-composer-note a { color: var(--theme-primary, #fff); font-weight: 700; }
+        .chat-scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+        .chat-scroll:hover { scrollbar-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35) transparent; }
         .chat-scroll::-webkit-scrollbar { width: 6px; }
         .chat-scroll::-webkit-scrollbar-track { background: transparent; }
         .chat-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
         .chat-scroll:hover::-webkit-scrollbar-thumb { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35); }
         .chat-row {
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            width: 100%;
-            text-align: left;
-            padding: 0.5rem 0.75rem;
-            border-radius: 9999px;
+            display: flex; align-items: center; gap: 0.75rem;
+            width: 100%; text-align: left;
+            padding: 0.55rem 0.75rem; border-radius: 1rem;
             border: 1px solid transparent;
             transition: background-color 0.15s ease, border-color 0.15s ease;
         }
         .chat-row:hover { background: rgba(255, 255, 255, 0.05); }
         .chat-row.is-active {
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
-            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22);
         }
+        .chat-row-main { flex: 1; min-width: 0; }
+        .chat-row-name { display: block; font-weight: 700; color: var(--theme-fg-strong, #f1f5f9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chat-row-sub { display: block; font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chat-row-avatar { position: relative; flex-shrink: 0; display: inline-flex; }
+        .chat-online-dot { position: absolute; right: 0; bottom: 0; width: 0.65rem; height: 0.65rem; border-radius: 9999px; background: #22c55e; border: 2px solid var(--theme-bg, #000); }
         .chat-row-icon {
-            width: 2.25rem;
-            height: 2.25rem;
-            border-radius: 9999px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            width: 2.25rem; height: 2.25rem; border-radius: 9999px;
+            display: inline-flex; align-items: center; justify-content: center;
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
-            color: var(--theme-primary, #fff);
-            flex-shrink: 0;
+            color: var(--theme-primary, #fff); flex-shrink: 0;
         }
         .chat-unread-badge {
-            min-width: 1.25rem;
-            height: 1.25rem;
-            padding: 0 0.35rem;
-            border-radius: 9999px;
-            background: #ef4444;
-            color: #fff;
-            font-size: 0.7rem;
-            font-weight: 700;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
+            min-width: 1.25rem; height: 1.25rem; padding: 0 0.35rem;
+            border-radius: 9999px; background: #ef4444; color: #fff;
+            font-size: 0.7rem; font-weight: 700;
+            display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
         }
-        .chat-msg { position: relative; display: flex; gap: 0.6rem; padding: 0.3rem 0.4rem; border-radius: 0.75rem; }
+        .chat-empty { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 0.875rem; color: var(--theme-text-muted, #94a3b8); padding: 2.5rem 0; }
+        .chat-start { text-align: center; font-size: 0.65rem; color: var(--theme-text-muted, #64748b); padding: 0.5rem 0; }
+        .chat-msg { position: relative; display: flex; gap: 0.7rem; padding: 0.4rem 0.5rem; border-radius: 0.75rem; }
         .chat-msg:hover { background: rgba(255, 255, 255, 0.03); }
-        .chat-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
-        .chat-msg-actions { position: absolute; top: 0.15rem; right: 0.4rem; display: none; gap: 0.25rem; }
+        .chat-msg-avatar { flex-shrink: 0; padding-top: 0.1rem; }
+        .chat-msg-main { flex: 1; min-width: 0; }
+        .chat-msg-meta { display: flex; align-items: baseline; gap: 0.5rem; }
+        .chat-msg-name { font-weight: 700; font-size: 0.875rem; color: var(--theme-fg-strong, #f1f5f9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chat-msg-name.is-mine { color: var(--theme-primary, #fff); }
+        .chat-msg-time { font-size: 0.65rem; color: var(--theme-text-muted, #64748b); flex-shrink: 0; }
+        .chat-msg-body { font-size: 0.875rem; color: var(--theme-text, #e2e8f0); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+        .chat-msg-actions { position: absolute; top: 0.2rem; right: 0.5rem; display: none; gap: 0.25rem; }
         .chat-msg:hover .chat-msg-actions, .chat-msg:focus-within .chat-msg-actions { display: flex; }
         .chat-msg-action {
             width: 1.75rem; height: 1.75rem; border-radius: 9999px;
             display: inline-flex; align-items: center; justify-content: center;
-            color: var(--theme-text-muted, #94a3b8);
-            background: rgba(0, 0, 0, 0.35);
+            color: var(--theme-text-muted, #94a3b8); background: rgba(0, 0, 0, 0.35);
         }
         .chat-msg-action:hover { color: #fff; }
-        .chat-dm { display: flex; flex-direction: column; align-items: flex-start; }
+        .chat-msg-action .material-symbols-outlined { font-size: 1rem; }
+        .chat-dm { display: flex; flex-direction: column; align-items: flex-start; margin: 0.1rem 0; }
         .chat-dm.is-mine { align-items: flex-end; }
         .chat-dm-bubble {
-            max-width: 80%;
-            padding: 0.45rem 0.8rem;
-            border-radius: 1rem;
-            background: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            max-width: min(75%, 34rem); padding: 0.5rem 0.85rem; border-radius: 1rem 1rem 1rem 0.3rem;
+            background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.06);
         }
         .chat-dm.is-mine .chat-dm-bubble {
+            border-radius: 1rem 1rem 0.3rem 1rem;
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
             border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
         }
-        @media (max-width: 639px) {
+        .chat-dm-time { font-size: 0.6rem; color: var(--theme-text-muted, #64748b); padding: 0.15rem 0.5rem 0; }
+        @media (max-width: 760px) {
+            #chat-box { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+            .chat-list-pane { width: 100%; border-right: 0; }
+            #chat-back-btn { display: inline-flex; }
             #chat-body[data-pane="list"] .chat-thread-pane { display: none; }
             #chat-body[data-pane="thread"] .chat-list-pane { display: none; }
+            #chat-messages { padding: 0.75rem 1rem; }
+            #chat-composer { padding: 0.6rem 0.75rem; }
         }
 
         #save-toast {
@@ -1504,7 +1604,7 @@
             </div>
             <button type="button" id="header-chat-btn" class="menu-btn glass-panel bg-surface/85 !backdrop-blur-sm"
                 aria-label="Open chat" title="Chat">
-                <svg class="header-chat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                <svg class="chat-icon header-chat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
                     <path d="M7 4.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.2L7 19.5v-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"></path>
                 </svg>
@@ -1655,55 +1755,43 @@
         </div>
     </div>
 
-    <!-- Chat (community + friend DMs) — js/ui/chat-box.js -->
-    <div id="chat-modal" class="fixed inset-0 z-[250] flex items-center justify-center pointer-events-none" aria-hidden="true">
-        <div class="glass-panel bg-surface/85 !backdrop-blur-sm shadow-[20px_0_50px_rgba(0,0,0,0.5)] w-[94vw] sm:w-[90vw] max-w-5xl h-[85vh] rounded-3xl p-4 sm:p-6 transform scale-95 opacity-0 transition-all duration-300 flex flex-col gap-4 border border-white/10 relative"
-            id="chat-box" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-            <div class="flex items-center gap-4 border-b border-white/10 pb-3 shrink-0">
-                <button type="button" id="chat-close-btn" aria-label="Close chat"
-                    class="text-slate-400 hover:text-white transition-colors flex items-center justify-center">
-                    <span class="material-symbols-outlined text-[1.492rem]">close</span>
+    <!-- Chat (community + friend DMs) — js/ui/chat-box.js. Styles: "Chat box" block above. -->
+    <div id="chat-modal" aria-hidden="true">
+        <div id="chat-box" class="glass-panel bg-surface/85 !backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+            <div class="chat-topbar">
+                <button type="button" id="chat-close-btn" class="chat-icon-btn" aria-label="Close chat">
+                    <span class="material-symbols-outlined">close</span>
                 </button>
-                <div class="text-primary font-mono text-2xl font-bold flex items-center gap-3">
-                    <span class="material-symbols-outlined text-[1.492rem]">chat</span>
-                    <span id="chat-title">Chat</span>
-                </div>
+                <div class="chat-topbar-title"><svg class="chat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.2L7 19.5v-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"></path></svg><span id="chat-title">Chat</span></div>
             </div>
-            <div class="flex-1 min-h-0 flex gap-4" id="chat-body" data-pane="list">
-                <!-- Left: chat list -->
-                <aside id="chat-list-pane" class="chat-list-pane w-full sm:w-72 shrink-0 flex flex-col gap-3 min-h-0">
-                    <label class="relative block shrink-0">
-                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[1.066rem] pointer-events-none">search</span>
-                        <input id="chat-search" type="search" autocomplete="off" placeholder="Search chats"
-                            class="w-full border border-white/10 rounded-full py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-primary/60 transition-colors"
-                            style="background:var(--theme-menu-bg, rgba(68, 68, 68, 0.4));" />
+            <div id="chat-body" data-pane="thread">
+                <aside id="chat-list-pane" class="chat-list-pane">
+                    <label class="chat-search">
+                        <span class="material-symbols-outlined">search</span>
+                        <input id="chat-search" type="search" autocomplete="off" placeholder="Search chats" aria-label="Search chats" />
                     </label>
-                    <div id="chat-list" class="chat-scroll flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 pr-1"></div>
+                    <div id="chat-list" class="chat-scroll"></div>
                 </aside>
-                <!-- Right: thread -->
-                <section id="chat-thread-pane" class="chat-thread-pane flex-1 min-w-0 flex flex-col min-h-0 rounded-2xl border border-white/10 bg-black/10">
-                    <div class="flex items-center gap-3 px-4 py-3 border-b border-white/10 shrink-0">
-                        <button type="button" id="chat-back-btn" class="sm:hidden text-slate-400 hover:text-white flex items-center" aria-label="Back to chats">
-                            <span class="material-symbols-outlined text-[1.279rem]">arrow_back</span>
+                <section id="chat-thread-pane" class="chat-thread-pane">
+                    <div class="chat-thread-head">
+                        <button type="button" id="chat-back-btn" class="chat-icon-btn" aria-label="Back to chats">
+                            <span class="material-symbols-outlined">arrow_back</span>
                         </button>
-                        <div id="chat-thread-avatar" class="shrink-0"></div>
-                        <div class="min-w-0">
-                            <div id="chat-thread-name" class="font-bold text-slate-100 truncate">Community</div>
-                            <div id="chat-thread-sub" class="text-xs text-slate-400 truncate"></div>
+                        <div id="chat-thread-avatar"></div>
+                        <div class="chat-thread-title">
+                            <div id="chat-thread-name">Community</div>
+                            <div id="chat-thread-sub"></div>
                         </div>
                     </div>
-                    <div id="chat-messages" class="chat-scroll flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-1" aria-live="polite"></div>
-                    <form id="chat-composer" class="shrink-0 border-t border-white/10 p-3 flex items-end gap-2" autocomplete="off">
-                        <textarea id="chat-input" rows="1" maxlength="500" placeholder="Message"
-                            class="flex-1 resize-none max-h-32 border border-white/10 rounded-2xl px-4 py-2 text-sm text-white outline-none focus:border-primary/60 transition-colors"
-                            style="background:var(--theme-menu-bg, rgba(68, 68, 68, 0.4));"></textarea>
-                        <span id="chat-counter" class="text-[0.7rem] font-mono text-slate-500 pb-2 w-12 text-right">0/500</span>
-                        <button type="submit" id="chat-send-btn" aria-label="Send"
-                            class="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-                            <span class="material-symbols-outlined text-xl">send</span>
+                    <div id="chat-messages" class="chat-scroll" aria-live="polite"></div>
+                    <form id="chat-composer" autocomplete="off">
+                        <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message" aria-label="Message"></textarea>
+                        <span id="chat-counter">0/500</span>
+                        <button type="submit" id="chat-send-btn" aria-label="Send">
+                            <span class="material-symbols-outlined">send</span>
                         </button>
                     </form>
-                    <div id="chat-composer-note" class="hidden shrink-0 border-t border-white/10 p-4 text-sm text-slate-400 text-center"></div>
+                    <div id="chat-composer-note" class="hidden"></div>
                 </section>
             </div>
         </div>
@@ -2112,9 +2200,9 @@
     <script src="js/api/presence.js?v=2"></script>
     <script src="js/api/notifications.js?v=15"></script>
     <script src="js/api/friend-online-notify.js?v=3"></script>
-    <script src="js/api/chat.js?v=1"></script>
+    <script src="js/api/chat.js?v=2"></script>
     <script src="js/api/admin.js?v=16"></script>
-    <script src="js/ui/chat-box.js?v=1"></script>
+    <script src="js/ui/chat-box.js?v=2"></script>
     <script src="js/api/dwell.js?v=1"></script>
     <script src="js/ui/announcement.js?v=5"></script>
     <script src="js/ui/score-axis.js?v=2"></script>
@@ -2123,7 +2211,7 @@
     <!-- room-race / dual-race / performance-chart / avatar-editor load on demand via router. -->
     <script src="js/api/multiplayer.js?v=62"></script>
     <script src="dual.js?v=15"></script>
-    <script src="js/page-fragments.js?v=405"></script>
+    <script src="js/page-fragments.js?v=406"></script>
     <script src="js/page-scrollbar.js?v=2"></script>
     <script src="js/router.js?v=148"></script>
 

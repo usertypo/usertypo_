@@ -71,6 +71,10 @@
             width: auto;
             flex: 0 0 auto;
         }
+        .friend-chat-icon {
+            width: 1.2rem;
+            height: 1.2rem;
+        }
         .friend-card-action-btns {
             display: flex;
             align-items: center;
@@ -756,7 +760,7 @@ window.__spaPageInit = function() {
                 if (window.usertypoChat && window.usertypoChat.isConfigured()) {
                     actions +=
                         '<button type="button" class="friend-chat-btn w-10 h-10 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-all" title="Chat" aria-label="Chat with ' + escapeHtml(name) + '">' +
-                        '<span class="material-symbols-outlined text-xl">chat</span></button>';
+                        window.usertypoChat.icons.chat('friend-chat-icon') + '</button>';
                 }
                 var pendingChallengeUserId = window.DualMatch && typeof window.DualMatch.getPendingChallengeUserId === 'function'
                     ? window.DualMatch.getPendingChallengeUserId()

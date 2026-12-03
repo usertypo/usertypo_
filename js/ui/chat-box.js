@@ -1,7 +1,9 @@
 /**
  * Chat box UI — window.usertypoChatBox
- * Markup: #chat-modal in index.html. Data/sockets: window.usertypoChat (js/api/chat.js).
+ * Markup: #chat-modal in index.html (styles: "Chat box" block in index.html).
+ * Data/sockets: window.usertypoChat (js/api/chat.js).
  *
+ * Layout: chat list on the left, conversation on the right (one pane at a time on phones).
  * open({view:'community'})  → Community thread
  * open({peerId:'<clerk id>'}) → that friend's DM thread
  */
@@ -29,11 +31,15 @@
         });
     }
 
+    function communityIcon() {
+        return '<span class="chat-row-icon">' + chat().icons.community('chat-icon') + '</span>';
+    }
+
     function avatar(name, url) {
         if (window.usertypoPlayerAvatar && typeof window.usertypoPlayerAvatar.render === 'function') {
             return window.usertypoPlayerAvatar.render({ avatarUrl: url || '', name: name || 'Player', size: 'sm', showLevel: false, clickable: false });
         }
-        return '<span class="chat-row-icon"><span class="material-symbols-outlined text-base">person</span></span>';
+        return '<span class="chat-row-icon"><span class="material-symbols-outlined">person</span></span>';
     }
 
     function timeLabel(ms) {
@@ -79,10 +85,8 @@
         bind();
         if (!els.modal) return;
         isOpen = true;
-        els.modal.classList.remove('pointer-events-none');
+        els.modal.classList.add('is-open');
         els.modal.setAttribute('aria-hidden', 'false');
-        els.box.classList.remove('scale-95', 'opacity-0');
-        els.box.classList.add('scale-100', 'opacity-100');
         var btn = document.getElementById('header-chat-btn');
         if (btn) btn.classList.add('is-active');
 
@@ -94,10 +98,8 @@
     function close() {
         if (!els.modal) return;
         isOpen = false;
-        els.modal.classList.add('pointer-events-none');
+        els.modal.classList.remove('is-open');
         els.modal.setAttribute('aria-hidden', 'true');
-        els.box.classList.add('scale-95', 'opacity-0');
-        els.box.classList.remove('scale-100', 'opacity-100');
         var btn = document.getElementById('header-chat-btn');
         if (btn) btn.classList.remove('is-active');
         if (chat()) chat().releaseGlobal();
@@ -125,7 +127,10 @@
             }
         } catch (_) { /* socket may still be connecting */ }
         renderList();
-        if (current !== COMMUNITY) renderThreadHeader();
+        if (current !== COMMUNITY) {
+            renderThreadHeader();
+            renderComposer();
+        }
     }
 
     function listEntries() {
@@ -133,13 +138,13 @@
         var rows = friends.map(function (f) {
             seen[f.user_id] = true;
             var cv = convs[f.user_id] || {};
-            return { id: f.user_id, name: friendName(f), avatarUrl: f.avatar_url, online: !!f.is_online, lastBody: cv.lastBody || '', lastAt: cv.lastAt || 0, unread: cv.unread || 0, friend: true };
+            return { id: f.user_id, name: friendName(f), avatarUrl: f.avatar_url, online: !!f.is_online, lastBody: cv.lastBody || '', lastAt: cv.lastAt || 0, unread: cv.unread || 0 };
         });
         // Past conversations with people who are no longer friends (read-only).
         Object.keys(convs).forEach(function (id) {
             if (seen[id]) return;
             var cv = convs[id];
-            rows.push({ id: id, name: 'Former friend', avatarUrl: '', online: false, lastBody: cv.lastBody, lastAt: cv.lastAt, unread: cv.unread, friend: false });
+            rows.push({ id: id, name: 'Former friend', avatarUrl: '', online: false, lastBody: cv.lastBody, lastAt: cv.lastAt, unread: cv.unread });
         });
         rows.sort(function (a, b) {
             if (b.lastAt !== a.lastAt) return b.lastAt - a.lastAt;
@@ -149,36 +154,34 @@
         return rows;
     }
 
+    function rowHtml(id, iconHtml, name, sub, unread) {
+        return '<button type="button" class="chat-row' + (current === id ? ' is-active' : '') + '" data-chat-target="' + esc(id) + '">' +
+            iconHtml +
+            '<span class="chat-row-main"><span class="chat-row-name">' + esc(name) + '</span>' +
+            '<span class="chat-row-sub">' + esc(sub) + '</span></span>' +
+            (unread ? '<span class="chat-unread-badge">' + (unread > 99 ? '99+' : unread) + '</span>' : '') +
+            '</button>';
+    }
+
     function renderList() {
         if (!els.list) return;
         var q = search.trim().toLowerCase();
         var html = '';
         if (!q || 'community'.indexOf(q) !== -1) {
-            html += '<button type="button" class="chat-row' + (current === COMMUNITY ? ' is-active' : '') + '" data-chat-target="' + COMMUNITY + '">' +
-                '<span class="chat-row-icon"><span class="material-symbols-outlined text-[1.15rem]">forum</span></span>' +
-                '<span class="flex-1 min-w-0"><span class="block font-bold text-slate-100 truncate">Community</span>' +
-                '<span class="block text-xs text-slate-400 truncate">Everyone on usertypo_</span></span></button>';
+            html += rowHtml(COMMUNITY, communityIcon(), 'Community', 'Everyone on usertypo_', 0);
         }
         if (!signedIn()) {
-            html += '<p class="text-xs text-slate-400 text-center px-4 py-6">Sign in to chat with your friends.</p>';
+            html += '<p class="chat-list-note">Sign in to chat with your friends.</p>';
             els.list.innerHTML = html;
             return;
         }
         var rows = listEntries().filter(function (r) { return !q || r.name.toLowerCase().indexOf(q) !== -1; });
-        if (rows.length) {
-            html += '<div class="text-[0.65rem] font-bold text-primary tracking-widest uppercase mt-3 mb-1 ml-3">Friends</div>';
-        } else if (!q) {
-            html += '<p class="text-xs text-slate-400 text-center px-4 py-6">Add friends to start a private chat.</p>';
-        }
+        if (rows.length) html += '<div class="chat-list-label">Friends</div>';
+        else if (!q) html += '<p class="chat-list-note">Add friends to start a private chat.</p>';
         rows.forEach(function (r) {
-            html += '<button type="button" class="chat-row' + (current === r.id ? ' is-active' : '') + '" data-chat-target="' + esc(r.id) + '">' +
-                '<span class="relative shrink-0">' + avatar(r.name, r.avatarUrl) +
-                (r.online ? '<span class="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-background-dark rounded-full"></span>' : '') +
-                '</span>' +
-                '<span class="flex-1 min-w-0"><span class="block font-bold text-slate-100 truncate">' + esc(r.name) + '</span>' +
-                '<span class="block text-xs text-slate-400 truncate">' + esc(r.lastBody || (r.online ? 'Online' : '')) + '</span></span>' +
-                (r.unread ? '<span class="chat-unread-badge">' + (r.unread > 99 ? '99+' : r.unread) + '</span>' : '') +
-                '</button>';
+            var icon = '<span class="chat-row-avatar">' + avatar(r.name, r.avatarUrl) +
+                (r.online ? '<span class="chat-online-dot"></span>' : '') + '</span>';
+            html += rowHtml(r.id, icon, r.name, r.lastBody || (r.online ? 'Online' : 'Offline'), r.unread);
         });
         els.list.innerHTML = html;
     }
@@ -197,12 +200,14 @@
 
         if (target === COMMUNITY) {
             c.connectGlobal();
-            var st = c.getState();
-            if (st.globalReady) loadOlder(true);
+            if (c.getState().globalReady) loadOlder(true);
         } else {
             c.releaseGlobal();
             loadOlder(true);
             markRead(target);
+        }
+        if (window.matchMedia('(min-width: 761px)').matches && !els.composer.classList.contains('hidden')) {
+            els.input.focus();
         }
     }
 
@@ -210,7 +215,7 @@
         if (current === COMMUNITY) {
             els.threadName.textContent = 'Community';
             els.threadSub.textContent = 'Be kind. Messages are visible to everyone.';
-            els.threadAvatar.innerHTML = '<span class="chat-row-icon"><span class="material-symbols-outlined text-[1.15rem]">forum</span></span>';
+            els.threadAvatar.innerHTML = communityIcon();
             return;
         }
         var f = friendById(current);
@@ -221,7 +226,7 @@
 
     function canSend() {
         var c = chat();
-        if (!c || !signedIn()) return { ok: false, note: '<a href="/signin" data-spa-link class="text-primary font-bold hover:underline">Sign in</a> to chat.' };
+        if (!c || !signedIn()) return { ok: false, note: '<a href="/signin" data-spa-link>Sign in</a> to chat.' };
         if (current === COMMUNITY) {
             var auth = c.getState().globalAuth;
             if (!auth.canPost && c.getState().globalReady && auth.publicId) return { ok: false, note: 'Your account can’t post in Community.' };
@@ -241,25 +246,25 @@
 
     function messageHtml(m) {
         var c = chat();
-        var auth = c.getState().globalAuth;
         if (current === COMMUNITY) {
-            var mine = auth.publicId && m.publicId === auth.publicId;
+            var auth = c.getState().globalAuth;
+            var mine = !!auth.publicId && m.publicId === auth.publicId;
             var actions = '';
-            if (!mine && signedIn()) actions += '<button type="button" class="chat-msg-action" data-chat-report="' + m.id + '" title="Report"><span class="material-symbols-outlined text-[1rem]">flag</span></button>';
-            if (auth.isAdmin) actions += '<button type="button" class="chat-msg-action" data-chat-delete="' + m.id + '" title="Delete"><span class="material-symbols-outlined text-[1rem]">delete</span></button>';
+            if (!mine && signedIn()) actions += '<button type="button" class="chat-msg-action" data-chat-report="' + m.id + '" title="Report"><span class="material-symbols-outlined">flag</span></button>';
+            if (auth.isAdmin) actions += '<button type="button" class="chat-msg-action" data-chat-delete="' + m.id + '" title="Delete"><span class="material-symbols-outlined">delete</span></button>';
             return '<div class="chat-msg" data-msg-id="' + m.id + '">' +
-                '<span class="shrink-0 pt-0.5">' + avatar(m.name, m.avatarUrl) + '</span>' +
-                '<div class="min-w-0 flex-1"><div class="flex items-baseline gap-2">' +
-                '<span class="font-bold text-sm ' + (mine ? 'text-primary' : 'text-slate-100') + ' truncate">' + esc(m.name) + '</span>' +
-                '<span class="text-[0.65rem] text-slate-500 shrink-0">' + esc(timeLabel(m.at)) + '</span></div>' +
-                '<div class="chat-msg-body text-sm text-slate-200">' + esc(m.body) + '</div></div>' +
+                '<span class="chat-msg-avatar">' + avatar(m.name, m.avatarUrl) + '</span>' +
+                '<div class="chat-msg-main"><div class="chat-msg-meta">' +
+                '<span class="chat-msg-name' + (mine ? ' is-mine' : '') + '">' + esc(m.name) + '</span>' +
+                '<span class="chat-msg-time">' + esc(timeLabel(m.at)) + '</span></div>' +
+                '<div class="chat-msg-body">' + esc(m.body) + '</div></div>' +
                 (actions ? '<div class="chat-msg-actions">' + actions + '</div>' : '') +
                 '</div>';
         }
         var isMine = m.from === c.getState().userId;
         return '<div class="chat-dm' + (isMine ? ' is-mine' : '') + '" data-msg-id="' + m.id + '">' +
-            '<div class="chat-dm-bubble chat-msg-body text-sm text-slate-100">' + esc(m.body) + '</div>' +
-            '<span class="text-[0.6rem] text-slate-500 px-2 mt-0.5">' + esc(timeLabel(m.at)) + '</span></div>';
+            '<div class="chat-dm-bubble chat-msg-body">' + esc(m.body) + '</div>' +
+            '<span class="chat-dm-time">' + esc(timeLabel(m.at)) + '</span></div>';
     }
 
     function renderMessages(keepPosition) {
@@ -267,12 +272,9 @@
         var prevHeight = el.scrollHeight;
         var prevTop = el.scrollTop;
         var html = '';
-        if (!thread.hasMore && thread.messages.length) {
-            html += '<div class="text-center text-[0.65rem] text-slate-500 py-2">Start of conversation</div>';
-        }
+        if (!thread.hasMore && thread.messages.length) html += '<div class="chat-start">Start of conversation</div>';
         if (!thread.messages.length && !thread.loading) {
-            html += '<div class="flex-1 flex items-center justify-center text-sm text-slate-400 py-10">' +
-                (current === COMMUNITY ? 'No messages yet. Say hi!' : 'No messages yet.') + '</div>';
+            html += '<div class="chat-empty">' + (current === COMMUNITY ? 'No messages yet. Say hi!' : 'No messages yet. Say hi!') + '</div>';
         }
         thread.messages.forEach(function (m) { html += messageHtml(m); });
         el.innerHTML = html;
@@ -324,13 +326,22 @@
 
     // ---------- sending ----------
 
+    function autosize() {
+        var el = els.input;
+        el.style.height = 'auto';
+        var max = 128;
+        var h = Math.min(el.scrollHeight + 2, max);
+        el.style.height = h + 'px';
+        // Only show a scrollbar once the box has hit its max height.
+        el.style.overflowY = el.scrollHeight + 2 > max ? 'auto' : 'hidden';
+    }
+
     function updateCounter() {
-        var n = [...(els.input.value || '')].length;
+        var n = Array.from(els.input.value || '').length;
         els.counter.textContent = n + '/' + MAX_CHARS;
-        els.counter.classList.toggle('text-red-400', n > MAX_CHARS);
+        els.counter.classList.toggle('is-over', n > MAX_CHARS);
         els.send.disabled = !els.input.value.trim() || n > MAX_CHARS;
-        els.input.style.height = 'auto';
-        els.input.style.height = Math.min(els.input.scrollHeight, 128) + 'px';
+        autosize();
     }
 
     async function submit(ev) {
