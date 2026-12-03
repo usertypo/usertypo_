@@ -632,15 +632,7 @@
             height: 100%;
         }
         /* --- Left room bar (mirrors the right-edge config bar on home / leaderboards) --- */
-        #room-side-bar > div {
-            box-shadow: 0 0 8px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 18px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6)), 0 8px 32px rgba(0,0,0,0.3);
-            border-color: rgba(var(--theme-primary-rgb), 0.5) !important;
-            animation: roomSideBarGlow 3s ease-in-out infinite;
-        }
-        @keyframes roomSideBarGlow {
-            0%, 100% { box-shadow: 0 0 8px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 18px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6)), 0 8px 32px rgba(0,0,0,0.3); }
-            50%      { box-shadow: 0 0 12px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 25px rgba(var(--theme-primary-rgb), var(--gi-80, 0.8)), 0 0 40px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4)), 0 8px 32px rgba(0,0,0,0.3); }
-        }
+        /* Glow + breathing come from the theme CSS in settings.js (shared with #config-bar). */
         #room-side-bar.is-open > div,
         #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; min-height: 0 !important; }
         #room-side-bar.is-open .rsb-inner,

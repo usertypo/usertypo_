@@ -3428,7 +3428,8 @@ function applyThemeSettings(settings) {
             50%      { box-shadow: 0 0 18px rgba(${accentRGB}, 1), 0 0 35px rgba(${accentRGB}, 0.7), 0 0 55px rgba(${accentRGB}, 0.25), 0 8px 32px rgba(0,0,0,0.3); }
         }
         #config-bar > div,
-        #config-bar > div[style] {
+        #config-bar > div[style],
+        #room-side-bar > div {
             border-color: rgba(${accentRGB}, 0.5) !important;
             box-shadow: 0 0 6px rgba(${accentRGB}, 0.5), 0 0 12px rgba(${accentRGB}, 0.2), 0 8px 32px rgba(0,0,0,0.3);
             animation: configBarGlow 3s ease-in-out infinite;
@@ -3436,7 +3437,9 @@ function applyThemeSettings(settings) {
         #config-bar:hover > div,
         #config-bar:hover > div[style],
         #config-bar.is-open > div,
-        #config-bar.is-open > div[style] {
+        #config-bar.is-open > div[style],
+        #room-side-bar:hover > div,
+        #room-side-bar.is-open > div {
             box-shadow: 0 0 8px rgba(${accentRGB}, 0.3), 0 8px 32px rgba(0,0,0,0.3) !important;
             animation: none !important;
         }
