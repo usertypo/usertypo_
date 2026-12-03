@@ -658,23 +658,37 @@
             if (isPanelOpen('room-history-modal')) renderRoundHistory();
         }
 
-        function computeStandings() {
+        function computeStandings(history) {
+            var rounds = Array.isArray(history) ? history : roundHistory;
             var byId = {};
-            roundHistory.forEach(function (round) {
+            rounds.forEach(function (round) {
                 (round.rows || []).forEach(function (row, place) {
                     var id = String(row[0] || '');
                     if (!id) return;
                     var entry = byId[id] || (byId[id] = {
                         id: id, name: '', isBot: Number(row[3]) === 1,
-                        points: 0, wins: 0, rounds: 0, wpmTotal: 0,
+                        points: 0, wins: 0, medals: [0, 0, 0], rounds: 0, wpmTotal: 0, streak: 0,
                     });
                     entry.name = String(row[1] || entry.name || 'Player');
                     entry.points += ROUND_POINTS[place] || 0;
                     if (place === 0) entry.wins += 1;
+                    if (place < 3) entry.medals[place] += 1;
                     entry.rounds += 1;
                     entry.wpmTotal += Number(row[2]) || 0;
                 });
             });
+            // Current win streak: consecutive latest rounds won by the same player.
+            var latest = rounds.length ? rounds[rounds.length - 1] : null;
+            var leaderId = latest && latest.rows && latest.rows[0] ? String(latest.rows[0][0]) : '';
+            if (leaderId && byId[leaderId]) {
+                var streak = 0;
+                for (var r = rounds.length - 1; r >= 0; r -= 1) {
+                    var top = rounds[r].rows && rounds[r].rows[0];
+                    if (!top || String(top[0]) !== leaderId) break;
+                    streak += 1;
+                }
+                byId[leaderId].streak = streak;
+            }
             // Prefer each player's current name if they are still in the room.
             (room && room.players || []).forEach(function (player) {
                 if (byId[player.userId] && player.name) byId[player.userId].name = player.name;
@@ -706,14 +720,23 @@
                 return;
             }
             body.innerHTML = '<table class="room-standings-table"><thead><tr>'
-                + '<th>#</th><th>Player</th><th>Points</th><th>Avg WPM</th><th>Rounds</th>'
+                + '<th>#</th><th>Player</th><th>Points</th>'
+                + '<th title="1st places">🥇</th><th title="2nd places">🥈</th><th title="3rd places">🥉</th>'
+                + '<th>Avg WPM</th><th>Rounds</th>'
                 + '</tr></thead><tbody>'
                 + rows.map(function (row, i) {
                     var me = !row.isBot && row.id === selfUserId;
+                    var streak = row.streak >= 2
+                        ? '<span class="room-standings-streak" title="Won the last ' + row.streak + ' rounds">🔥 '
+                            + row.streak + ' wins in a row</span>'
+                        : '';
                     return '<tr class="' + (me ? 'is-me' : '') + '">'
                         + '<td>' + (i + 1) + '</td>'
-                        + '<td>' + escapeHtml(row.name) + (row.isBot ? ' <span class="text-slate-500">(bot)</span>' : '') + '</td>'
+                        + '<td>' + escapeHtml(row.name) + (row.isBot ? ' <span class="text-slate-500">(bot)</span>' : '') + streak + '</td>'
                         + '<td class="rs-points">' + row.points + '</td>'
+                        + '<td class="rs-medal">' + row.medals[0] + '</td>'
+                        + '<td class="rs-medal">' + row.medals[1] + '</td>'
+                        + '<td class="rs-medal">' + row.medals[2] + '</td>'
                         + '<td>' + row.avgWpm + '</td>'
                         + '<td>' + row.rounds + '</td>'
                         + '</tr>';
@@ -742,6 +765,89 @@
                     + '<span class="room-history-podium">' + podium + '</span>'
                     + '</div>';
             }).join('');
+        }
+
+        /**
+         * Per-player room points before/after the round on screen, plus rank movement
+         * versus the standings before that round. Keys match roundHistory row ids.
+         */
+        function computeRoundDelta() {
+            if (!roundHistory.length) return null;
+            var before = computeStandings(roundHistory.slice(0, -1));
+            var after = computeStandings(roundHistory);
+            var out = {};
+            var prev = {};
+            before.forEach(function (row, i) { prev[row.id] = { points: row.points, rank: i + 1 }; });
+            after.forEach(function (row, i) {
+                var p = prev[row.id];
+                out[row.id] = {
+                    from: p ? p.points : 0,
+                    to: row.points,
+                    rank: i + 1,
+                    prevRank: p ? p.rank : 0,
+                    firstRound: roundHistory.length === 1,
+                };
+            });
+            return out;
+        }
+
+        function resultKey(player) {
+            if (!player) return '';
+            return player.isBot ? 'bot:' + (player.rawName || player.name || 'Bot') : String(player.userId || '');
+        }
+
+        function roomPointsHtml(player, delta) {
+            var d = delta && delta[resultKey(player)];
+            if (!d) return '';
+            var gain = d.to - d.from;
+            var move = '';
+            if (!d.firstRound) {
+                if (!d.prevRank) move = '<span class="rp-move new" title="First round in this room">NEW</span>';
+                else if (d.rank < d.prevRank) move = '<span class="rp-move up" title="Moved up ' + (d.prevRank - d.rank) + ' in the room leaderboard">▲' + (d.prevRank - d.rank) + '</span>';
+                else if (d.rank > d.prevRank) move = '<span class="rp-move down" title="Moved down ' + (d.rank - d.prevRank) + ' in the room leaderboard">▼' + (d.rank - d.prevRank) + '</span>';
+                else move = '<span class="rp-move same" title="Same place in the room leaderboard">–</span>';
+            }
+            return '<span class="room-points" data-points-from="' + d.from + '" data-points-to="' + d.to + '">'
+                + '<span class="rp-total">' + d.from + '</span>'
+                + '<span class="rp-unit">pts</span>'
+                + (gain > 0 ? '<span class="rp-gain">+' + gain + '</span>' : '')
+                + move
+                + '</span>';
+        }
+
+        /** Count each player's room points up from the old total once the cards have landed. */
+        function animateRoomPoints() {
+            var nodes = document.querySelectorAll('#stats-view .room-points[data-points-to]');
+            var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            nodes.forEach(function (node) {
+                var from = Number(node.getAttribute('data-points-from')) || 0;
+                var to = Number(node.getAttribute('data-points-to')) || 0;
+                var total = node.querySelector('.rp-total');
+                if (!total) return;
+                if (reduce || to <= from) {
+                    total.textContent = String(to);
+                    node.classList.add('is-done');
+                    return;
+                }
+                setTimeout(function () {
+                    if (!node.isConnected) return;
+                    node.classList.add('is-counting');
+                    var start = 0;
+                    var duration = 700;
+                    function step(now) {
+                        if (!node.isConnected) return;
+                        if (!start) start = now;
+                        var t = Math.min(1, (now - start) / duration);
+                        total.textContent = String(Math.round(from + (to - from) * t));
+                        if (t < 1) requestAnimationFrame(step);
+                        else {
+                            node.classList.remove('is-counting');
+                            node.classList.add('is-done');
+                        }
+                    }
+                    requestAnimationFrame(step);
+                }, 900);
+            });
         }
 
         function isPanelOpen(id) {
@@ -2391,7 +2497,7 @@
             return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
         }
 
-        function buildPodiumCard(player, place) {
+        function buildPodiumCard(player, place, delta) {
             if (!player) return '';
             var placeLabel = place === 1 ? '1st' : (place === 2 ? '2nd' : '3rd');
             var placeClass = place === 1
@@ -2435,10 +2541,12 @@
                 + '<span class="dual-metric-label font-bold text-slate-500 uppercase tracking-widest block mb-1">Cons</span>'
                 + '<span class="dual-metric-side font-black text-white leading-none">'
                 + '<span>' + player.con + '</span><span class="text-[10px] text-slate-500 font-bold">%</span></span></div>'
-                + '</div></div>';
+                + '</div>'
+                + roomPointsHtml(player, delta)
+                + '</div>';
         }
 
-        function buildStatsListRow(player, rank) {
+        function buildStatsListRow(player, rank, delta) {
             var avatar = playerAvatarHtml(player, 'sm', '');
             var meClass = player.isMe ? ' is-me' : '';
             var nameExtra = player.isBot
@@ -2456,6 +2564,7 @@
                 + '<span class="pill-rank">#' + rank + '</span>'
                 + '<span class="shrink-0 flex items-center">' + avatar + '</span>'
                 + '<span class="pill-name">' + escapeHtml(player.name) + deviceBadge(player) + nameExtra + '</span>'
+                + roomPointsHtml(player, delta)
                 + statsHtml
                 + '</div>';
         }
@@ -2490,6 +2599,7 @@
                     con: Math.round(Number(row[11]) || 0),
                     timeSec: Math.round(Number(row[12]) || 0),
                     isMe: isMe,
+                    rawName: String(row[2] || ''),
                 };
             });
         }
@@ -2603,6 +2713,7 @@
             abortCountdownIntro();
             countdownSequenceStarted = false;
             var players = mapResultRows(payload[2] || []);
+            var pointsDelta = computeRoundDelta();
             function paintRoomResults() {
                 var top3 = players.slice(0, 3);
                 var first = top3[0] || null;
@@ -2622,7 +2733,7 @@
                             return '<div class="room-podium-slot is-empty" aria-hidden="true"></div>';
                         }
                         return '<div class="room-podium-slot">'
-                            + buildPodiumCard(slot.player, slot.place)
+                            + buildPodiumCard(slot.player, slot.place, pointsDelta)
                             + '</div>';
                     }).join('');
                 }
@@ -2630,9 +2741,10 @@
                     var rest = players.slice(3);
                     list.innerHTML = rest.map(function (player) {
                         var rank = players.findIndex(function (item) { return item.index === player.index; }) + 1;
-                        return buildStatsListRow(player, rank);
+                        return buildStatsListRow(player, rank, pointsDelta);
                     }).join('');
                 }
+                animateRoomPoints();
             }
             if (window.usertypoProgression && typeof window.usertypoProgression.attachToList === 'function') {
                 window.usertypoProgression.attachToList(players, 'userId').then(paintRoomResults).catch(paintRoomResults);

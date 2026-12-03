@@ -707,6 +707,46 @@
         .room-history-chip .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .room-history-chip .rh-wpm { flex-shrink: 0; color: rgb(100 116 139); font-variant-numeric: tabular-nums; }
         .room-history-chip.is-me .rh-name { color: var(--theme-primary); }
+        .room-standings-table td.rs-medal { color: rgb(148 163 184); }
+        .room-standings-streak {
+            display: inline-flex; align-items: center; margin-left: 0.4rem; padding: 0.05rem 0.4rem;
+            border-radius: 9999px; font-size: 0.6rem; font-weight: 800; white-space: nowrap;
+            color: #fb923c; background: rgba(251, 146, 60, 0.12); border: 1px solid rgba(251, 146, 60, 0.35);
+        }
+
+        /* Room points + rank change on the results screen */
+        .room-points {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+            font-size: 0.75rem; font-weight: 700; color: rgb(203 213 225); white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        #stats-podium .room-points { margin-top: 0.85rem; }
+        .room-points .rp-total { color: #fff; font-weight: 800; }
+        .room-points .rp-unit { color: rgb(100 116 139); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.1em; }
+        .room-points .rp-gain {
+            color: var(--theme-primary); font-weight: 800; opacity: 0;
+            transform: translateY(0.4rem);
+            transition: opacity 0.35s ease, transform 0.35s ease;
+        }
+        .room-points.is-counting .rp-gain,
+        .room-points.is-done .rp-gain { opacity: 1; transform: translateY(0); }
+        .room-points.is-done .rp-total { animation: roomPointsPop 0.35s ease-out; }
+        @keyframes roomPointsPop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.25); color: var(--theme-primary); }
+            100% { transform: scale(1); }
+        }
+        .room-points .rp-total { display: inline-block; }
+        .room-points .rp-move { font-size: 0.65rem; font-weight: 800; }
+        .room-points .rp-move.up { color: #4ade80; }
+        .room-points .rp-move.down { color: #f87171; }
+        .room-points .rp-move.same { color: rgb(100 116 139); }
+        .room-points .rp-move.new { color: var(--theme-primary); letter-spacing: 0.08em; }
+        #stats-rankings-list .room-rank-pill .room-points { margin-left: 0.5rem; }
+        @media (prefers-reduced-motion: reduce) {
+            .room-points .rp-gain { transition: none; }
+            .room-points.is-done .rp-total { animation: none; }
+        }
 </style>
 
 <div id="orbit-tooltip-portal" aria-hidden="true"></div>
