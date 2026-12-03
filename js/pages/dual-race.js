@@ -1363,9 +1363,6 @@
                     sendThreeWordPacket(true);
                     paintAwaitingResultsStats();
                 }
-            } else {
-                progressDisplay.innerHTML = completedCorrectWords + '<span class="text-slate-500">/</span>' + config.amount;
-                if (progressBar) progressBar.style.width = Math.min(100, (completedCorrectWords / config.amount) * 100) + '%';
             }
         }
 
@@ -1473,12 +1470,6 @@
             bot.wpm = (validChars / 5) / elapsedMinutes;
             var position = offsetToPosition(targetChars);
             applyOpponentCursor([opponentIndex, bot.wpm, position.wordIndex, position.charIndex]);
-            if (config.mode === 'words' && completedWords >= config.amount) {
-                bot.finished = true;
-                bot.finishedAt = Date.now();
-                stopLocalBotTimer();
-                maybeFinishLocalBotRace();
-            }
         }
 
         function computeLocalBotFinalStats() {
@@ -1530,12 +1521,8 @@
             updateLocalBotPosition();
             var meStats = computeFinalStats(localFinishTime || Date.now());
             var botStats = computeLocalBotFinalStats();
-            var myProgress = config.mode === 'words'
-                ? Math.min(100, Math.round((completedCorrectWords / config.amount) * 100))
-                : 100;
-            var botProgress = config.mode === 'words'
-                ? Math.min(100, Math.round(((bot && bot.completedWords) || 0) / config.amount * 100))
-                : 100;
+            var myProgress = 100;
+            var botProgress = 100;
             var rows = [
                 buildLocalResultRow(
                     selfIndex,
@@ -1569,8 +1556,7 @@
         function maybeFinishLocalBotRace() {
             if (!isLocalBotMatch() || state === 'finished') return;
             if (!localFinished) return;
-            if (config.mode === 'words' && !(bot && bot.finished)) return;
-            finishLocalBotRace(config.mode === 'time' ? 'time' : 'complete');
+            finishLocalBotRace('time');
         }
 
         function buildLocalRacePayload(promptWords) {
@@ -1584,7 +1570,7 @@
                 config: config,
                 words: promptWords,
                 startsAt: startsAt,
-                endsAt: config.mode === 'time' ? startsAt + (config.amount * 1000) : null,
+                endsAt: startsAt + (config.amount * 1000),
                 players: players,
                 bot: bot,
             };
@@ -1632,7 +1618,7 @@
                 return;
             }
             config = {
-                mode: raceConfig.mode === 'words' ? 'words' : 'time',
+                mode: 'time',
                 amount: Number(raceConfig.amount) || 30,
                 lang: 'english',
                 punct: configFlag(raceConfig.punct),
@@ -1801,24 +1787,7 @@
             currentCharIndex = 0;
             unresolvedError = null;
             errorHistory = [];
-            var finalWord = config.mode === 'words' && completedCorrectWords >= config.amount;
-            if (finalWord) {
-                localFinished = true;
-                localFinishTime = Date.now();
-            }
-            if (finalWord) flushConsistencyReports();
-            sendThreeWordPacket(finalWord);
-            if (finalWord) {
-                state = 'waiting-result';
-                stopCursorSync();
-                if (isLocalBotMatch()) {
-                    paintAwaitingResultsStats();
-                    maybeFinishLocalBotRace();
-                    return;
-                }
-                paintAwaitingResultsStats();
-                return;
-            }
+            sendThreeWordPacket(false);
             updateCaret();
         }
 
@@ -1948,15 +1917,6 @@
                 errorsMade += 1;
             }
             currentCharIndex += 1;
-            if (
-                !unresolvedError
-                && config.mode === 'words'
-                && currentWordIndex === config.amount - 1
-                && currentCharIndex === word.length
-            ) {
-                completeWord();
-                return;
-            }
             updateCaret();
         }
 
@@ -2201,14 +2161,12 @@
             if (!payload) return 0;
             if (payload.endsAt) return Number(payload.endsAt);
             var starts = racePayloadStartsAt(payload);
-            var amount = payload.config && payload.config.mode === 'time'
-                ? Number(payload.config.amount) || 0
-                : 0;
+            var amount = payload.config ? Number(payload.config.amount) || 0 : 0;
             return amount > 0 ? starts + (amount * 1000) : 0;
         }
 
         function raceEndsAt() {
-            if (config && config.mode === 'time' && startTime) {
+            if (config && startTime) {
                 return startTime + (Number(config.amount) || 0) * 1000;
             }
             return 0;
@@ -2253,13 +2211,8 @@
             if (wpmDisplay) wpmDisplay.textContent = '0';
             if (accDisplay) accDisplay.textContent = '100%';
             if (opponentWpmDisplay) opponentWpmDisplay.textContent = '0';
-            if (config.mode === 'time') {
-                if (progressDisplay) progressDisplay.textContent = String(config.amount);
-                if (progressBar) progressBar.style.width = '0%';
-            } else if (progressDisplay) {
-                progressDisplay.innerHTML = '0<span class="text-slate-500">/</span>' + config.amount;
-                if (progressBar) progressBar.style.width = '0%';
-            }
+            if (progressDisplay) progressDisplay.textContent = String(config.amount);
+            if (progressBar) progressBar.style.width = '0%';
         }
 
         function showTestChrome() {
@@ -3424,7 +3377,7 @@
                 return;
             }
             var label = document.getElementById('stats-race-label');
-            if (label) label.textContent = 'Duel Race · ' + config.amount + ' ' + (config.mode === 'words' ? 'Words' : 'Seconds');
+            if (label) label.textContent = 'Duel Race · ' + config.amount + ' ' + 'Seconds';
             if (payload[3]) opponentLeft = true;
             rematchVotes = 0;
             rematchNeeded = bot || opponentLeft ? 1 : 2;
@@ -3475,7 +3428,7 @@
             selfRematchVoted = true;
             updateRematchButton();
             var raceConfig = {
-                mode: config.mode === 'words' ? 'words' : 'time',
+                mode: 'time',
                 amount: Number(config.amount) || 30,
                 lang: config.lang || 'english',
                 punct: config.punct === true || config.punct === 1 || config.punct === '1' ? '1' : '0',

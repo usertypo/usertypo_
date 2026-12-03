@@ -180,7 +180,7 @@
     /** Start an offline local bot dual with the given config (no server required). */
     function startLocalBot(config) {
         var raceConfig = config && typeof config === 'object' ? {
-            mode: config.mode === 'words' ? 'words' : 'time',
+            mode: 'time',
             amount: Number(config.amount) || 30,
             lang: 'english',
             punct: config.punct === true || config.punct === 1 || config.punct === '1' ? '1' : '0',

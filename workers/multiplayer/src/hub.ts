@@ -1293,7 +1293,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private raceStartPayload(room: Room) {
-    const endsAt = room.config.mode === 'time' && room.startsAt
+    const endsAt = room.startsAt
       ? room.startsAt + (room.config.amount * 1000)
       : null;
     return {
@@ -1451,10 +1451,8 @@ export class MultiplayerHub implements DurableObject {
       room.bot.status = 'racing';
       await this.scheduleAlarm(500, { kind: 'bot-tick', roomId: room.id });
     }
-    if (room.config.mode === 'time') {
-      const delay = room.config.amount * 1000 + 200;
-      await this.scheduleAlarm(delay, { kind: 'race-end', roomId: room.id });
-    }
+    const delay = room.config.amount * 1000 + 200;
+    await this.scheduleAlarm(delay, { kind: 'race-end', roomId: room.id });
     await this.persist();
   }
 
@@ -1477,24 +1475,14 @@ export class MultiplayerHub implements DurableObject {
     bot.wpm = (bot.correctChars / 5) / elapsedMinutes;
     bot.snapshots.push([0, bot.completedWords, bot.totalKeystrokes, Date.now()]);
     if (bot.snapshots.length > LIMITS.maxRetainedSnapshots) bot.snapshots.shift();
-    const progress = room.config.mode === 'words'
-      ? Math.round((words / room.prompt.targetWordCount) * 100)
-      : Math.round(((Date.now() - room.startsAt) / (room.config.amount * 1000)) * 100);
-    const finished = room.config.mode === 'words' && words >= room.prompt.targetWordCount;
+    const progress = Math.round(((Date.now() - room.startsAt) / (room.config.amount * 1000)) * 100);
     this.emitRoom(room, 'race:progress', [
       bot.index,
       bot.wpm,
       Math.min(100, progress),
-      finished ? 1 : 0,
+      0,
       bot.completedWords,
     ]);
-    if (finished) {
-      bot.status = 'finished';
-      bot.finishedAt = Date.now();
-      await this.persist();
-      await this.maybeFinishRoom(room);
-      return;
-    }
     await this.scheduleAlarm(1000, { kind: 'bot-tick', roomId });
     await this.persist();
   }
@@ -1711,9 +1699,7 @@ export class MultiplayerHub implements DurableObject {
 
   private playerResult(player: Player, room: Room): Array<string | number> {
     const startAt = this.playerStartAt(player, room);
-    const progress = room.config.mode === 'words'
-      ? Math.min(100, Math.round((player.completedWords / room.prompt.targetWordCount) * 100))
-      : Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
+    const progress = Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
     const fs = player.finalStats;
     const validChars = fs?.validChars ?? player.correctChars ?? 0;
     const rawChars = fs?.rawChars ?? player.totalKeystrokes ?? 0;
@@ -1761,9 +1747,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private botResult(bot: BotPlayer, room: Room): Array<string | number> {
-    const progress = room.config.mode === 'words'
-      ? Math.min(100, Math.round((bot.completedWords / room.prompt.targetWordCount) * 100))
-      : Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
+    const progress = Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
     const displaySeconds = bot.finishedAt && room.startsAt
       ? Math.floor((bot.finishedAt - room.startsAt) / 1000)
       : (room.startsAt ? Math.max(0, Math.floor((Date.now() - room.startsAt) / 1000)) : 0);
@@ -2314,9 +2298,7 @@ export class MultiplayerHub implements DurableObject {
         }
         const elapsed = playerStart ? Math.max((Date.now() - playerStart) / 60_000, 1 / 120) : 1;
         const wpm = (player.correctChars / 5) / elapsed;
-        const progress = room.config.mode === 'words'
-          ? Math.round((completedWords / room.prompt.targetWordCount) * 100)
-          : Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100);
+        const progress = Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100);
         this.emitRoom(room, 'race:progress', [
           player.index,
           wpm,

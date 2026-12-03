@@ -87,9 +87,7 @@ export interface Prompt {
 
 export async function createPrompt(siteOrigin: string, config: RaceConfig): Promise<Prompt> {
   const source = await loadWordList(siteOrigin, config.lang);
-  const targetWordCount = config.mode === 'words'
-    ? config.amount
-    : Math.max(120, config.amount * 6);
+  const targetWordCount = Math.max(120, config.amount * 6);
   const words: string[] = [];
   let previous = '';
   for (let i = 0; i < targetWordCount; i += 1) {

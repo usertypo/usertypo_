@@ -985,13 +985,8 @@
             if (!cfg) return;
             if (wpmDisplay) wpmDisplay.textContent = '0';
             if (accuracyDisplay) accuracyDisplay.textContent = '100%';
-            if (cfg.mode === 'time') {
-                if (progressDisplay) progressDisplay.textContent = String(cfg.amount);
-                if (progressBar) progressBar.style.width = '0%';
-            } else if (progressDisplay) {
-                progressDisplay.innerHTML = '0<span class="text-slate-500">/</span>' + cfg.amount;
-                if (progressBar) progressBar.style.width = '0%';
-            }
+            if (progressDisplay) progressDisplay.textContent = String(cfg.amount);
+            if (progressBar) progressBar.style.width = '0%';
         }
 
         function showTestChrome() {
@@ -1397,9 +1392,7 @@
             document.getElementById('lobby-copy-room-id-btn')?.classList.toggle('hidden', !roomCode);
             if (inviteId) inviteId.textContent = roomCode;
             if (inviteLink) inviteLink.textContent = getJoinLink();
-            if (mode) mode.textContent = config.mode === 'words'
-                ? config.amount + ' words'
-                : config.amount + ' seconds';
+            if (mode) mode.textContent = config.amount + ' seconds';
             if (modifiers) modifiers.textContent = [
                 config.punct ? 'Punctuation' : '',
                 config.nums ? 'Numbers' : '',
@@ -1912,15 +1905,6 @@
             currentCharIndex = 0;
             lockedAt = null;
             errorHistory = [];
-            var isFinal = config.mode === 'words' && completedWords >= config.amount;
-            if (isFinal) {
-                state = 'waiting-result';
-                clearInterval(progressInterval);
-                progressInterval = null;
-                sendProgress(true);
-                window.usertypoNotifications?.showToast('Finished — waiting for the remaining players.', 'check_circle');
-                return;
-            }
             updateCaret();
         }
 
@@ -2061,11 +2045,7 @@
                 errors += 1;
             }
             currentCharIndex += 1;
-            if (lockedAt == null && config.mode === 'words' && currentWordIndex === config.amount - 1 && currentCharIndex === word.length) {
-                finishWord();
-            } else {
-                updateCaret();
-            }
+            updateCaret();
         }
 
         function updateLive() {
@@ -2074,25 +2054,18 @@
             if (wpmDisplay) wpmDisplay.textContent = metrics.wpm;
             if (accuracyDisplay) accuracyDisplay.textContent = metrics.accuracy + '%';
             var percentage;
-            if (config.mode === 'time') {
-                var totalMs = config.amount * 1000;
-                var endsAt = raceEndsAtLocal || (startedAt + totalMs);
-                var remainingMs = Math.max(0, endsAt - Date.now());
-                var remaining = Math.ceil(remainingMs / 1000);
-                if (progressDisplay) progressDisplay.textContent = remaining;
-                percentage = Math.min(100, Math.max(0, ((totalMs - remainingMs) / totalMs) * 100));
-                if (remaining === 0) {
-                    state = 'waiting-result';
-                    clearInterval(updateTimer);
-                    clearInterval(progressInterval);
-                    progressInterval = null;
-                    sendProgress(true);
-                }
-            } else {
-                if (progressDisplay) {
-                    progressDisplay.innerHTML = completedWords + '<span class="text-slate-500">/</span>' + config.amount;
-                }
-                percentage = Math.min(100, (completedWords / config.amount) * 100);
+            var totalMs = config.amount * 1000;
+            var endsAt = raceEndsAtLocal || (startedAt + totalMs);
+            var remainingMs = Math.max(0, endsAt - Date.now());
+            var remaining = Math.ceil(remainingMs / 1000);
+            if (progressDisplay) progressDisplay.textContent = remaining;
+            percentage = Math.min(100, Math.max(0, ((totalMs - remainingMs) / totalMs) * 100));
+            if (remaining === 0) {
+                state = 'waiting-result';
+                clearInterval(updateTimer);
+                clearInterval(progressInterval);
+                progressInterval = null;
+                sendProgress(true);
             }
             if (progressBar) progressBar.style.width = percentage + '%';
             // Leaderboard WPMs stay packet-driven so every client shares the same order.

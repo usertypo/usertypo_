@@ -698,7 +698,7 @@ window.__spaPageInit = function() {
             function decodeRoomListingConfig(raw) {
                 const arr = Array.isArray(raw) ? raw : [];
                 return {
-                    mode: arr[0] === 'words' ? 'words' : 'time',
+                    mode: 'time',
                     amount: Number(arr[1]) || 30,
                     lang: arr[2] || 'english',
                     punct: arr[3] === 1,
@@ -1107,7 +1107,7 @@ window.__spaPageInit = function() {
             function decodeListingConfig(row) {
                 const raw = Array.isArray(row?.[2]) ? row[2] : [];
                 return {
-                    mode: raw[0] === 'words' ? 'words' : 'time',
+                    mode: 'time',
                     amount: Number(raw[1]) || 30,
                     lang: raw[2] || 'english',
                     punct: raw[3] === 1,

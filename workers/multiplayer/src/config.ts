@@ -24,7 +24,8 @@ export const LIMITS = Object.freeze({
   maxSustainedWpm: 220,
 });
 
-export type Mode = 'time' | 'words';
+/** Multiplayer races are always timed. */
+export type Mode = 'time';
 
 export interface RaceConfig {
   mode: Mode;

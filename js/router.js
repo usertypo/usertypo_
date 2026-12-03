@@ -45,14 +45,14 @@
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
-            jobs.push(loadScriptOnce('js/pages/room-race.js?v=79'));
+            jobs.push(loadScriptOnce('js/pages/room-race.js?v=80'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
             if (dualParams.get('local') === 'bot') {
-                jobs.push(loadScriptOnce('js/multiplayer/local-prompt.js?v=4'));
+                jobs.push(loadScriptOnce('js/multiplayer/local-prompt.js?v=5'));
             }
-            jobs.push(loadScriptOnce('js/pages/dual-race.js?v=117'));
+            jobs.push(loadScriptOnce('js/pages/dual-race.js?v=118'));
         }
         if (path === '/userstats') {
             jobs.push(loadScriptOnce('js/api/performance-chart.js?v=11'));
