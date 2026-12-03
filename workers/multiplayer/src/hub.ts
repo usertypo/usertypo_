@@ -136,12 +136,12 @@ interface HubSnapshot {
 
 /**
  * One finished custom-room round. `rows` is the finishing order (players who left
- * mid-race are dropped): [userId, name, wpm, isBot(1|0)]. Top three = podium.
+ * mid-race are dropped): [userId, name, wpm, isBot(1|0), avatarUrl]. Top three = podium.
  */
 interface RoundRecord {
   round: number;
   finishedAt: number;
-  rows: Array<[string, string, number, number]>;
+  rows: Array<[string, string, number, number, string]>;
 }
 
 /** Keep the payload small in long sessions; standings only need recent-ish rounds. */
@@ -1888,6 +1888,7 @@ export class MultiplayerHub implements DurableObject {
         String(row[2] || 'Player'),
         Math.max(0, Math.round(Number(row[3]) || 0)),
         String(row[1]) === 'bot' ? 1 : 0,
+        String(room.players[String(row[1])]?.avatarUrl || ''),
       ]);
     if (!rows.length) return;
     const last = room.roundHistory[room.roundHistory.length - 1];

@@ -655,7 +655,15 @@
             if (!Array.isArray(list)) return;
             roundHistory = list;
             if (isPanelOpen('room-standings-modal')) renderStandings();
-            if (isPanelOpen('room-history-modal')) renderRoundHistory();
+            renderRoundHistory();
+        }
+
+        /** Avatar data for a history/standings id: live room player first, then what the round stored. */
+        function avatarPlayerFor(id, name, isBot, storedAvatar) {
+            if (isBot) return { isBot: true, name: name || 'Bot' };
+            var live = (room && room.players || []).find(function (p) { return p.userId === id; });
+            if (live) return live;
+            return { userId: id, name: name || 'Player', avatarUrl: storedAvatar || '' };
         }
 
         function computeStandings(history) {
@@ -666,10 +674,11 @@
                     var id = String(row[0] || '');
                     if (!id) return;
                     var entry = byId[id] || (byId[id] = {
-                        id: id, name: '', isBot: Number(row[3]) === 1,
+                        id: id, name: '', isBot: Number(row[3]) === 1, avatarUrl: '',
                         points: 0, wins: 0, medals: [0, 0, 0], rounds: 0, wpmTotal: 0, streak: 0,
                     });
                     entry.name = String(row[1] || entry.name || 'Player');
+                    if (row[4]) entry.avatarUrl = String(row[4]);
                     entry.points += ROUND_POINTS[place] || 0;
                     if (place === 0) entry.wins += 1;
                     if (place < 3) entry.medals[place] += 1;
@@ -721,7 +730,7 @@
             }
             body.innerHTML = '<table class="room-standings-table"><thead><tr>'
                 + '<th>#</th><th>Player</th><th>Points</th>'
-                + '<th title="1st places">🥇</th><th title="2nd places">🥈</th><th title="3rd places">🥉</th>'
+                + '<th class="rs-medal-h" title="1st places">🥇</th><th class="rs-medal-h" title="2nd places">🥈</th><th class="rs-medal-h" title="3rd places">🥉</th>'
                 + '<th>Avg WPM</th><th>Rounds</th>'
                 + '</tr></thead><tbody>'
                 + rows.map(function (row, i) {
@@ -732,7 +741,10 @@
                         : '';
                     return '<tr class="' + (me ? 'is-me' : '') + '">'
                         + '<td>' + (i + 1) + '</td>'
-                        + '<td>' + escapeHtml(row.name) + (row.isBot ? ' <span class="text-slate-500">(bot)</span>' : '') + streak + '</td>'
+                        + '<td><span class="room-standings-player">'
+                        + playerAvatarHtml(avatarPlayerFor(row.id, row.name, row.isBot, row.avatarUrl), 'sm', '', { clickable: false })
+                        + '<span class="rs-name">' + escapeHtml(row.name) + (row.isBot ? ' <span class="text-slate-500">(bot)</span>' : '') + '</span>'
+                        + streak + '</span></td>'
                         + '<td class="rs-points">' + row.points + '</td>'
                         + '<td class="rs-medal">' + row.medals[0] + '</td>'
                         + '<td class="rs-medal">' + row.medals[1] + '</td>'
@@ -753,11 +765,17 @@
             }
             list.innerHTML = roundHistory.slice().reverse().map(function (round) {
                 var podium = (round.rows || []).slice(0, 3).map(function (row, place) {
-                    var me = Number(row[3]) !== 1 && String(row[0]) === selfUserId;
+                    var isBot = Number(row[3]) === 1;
+                    var me = !isBot && String(row[0]) === selfUserId;
+                    var avatar = playerAvatarHtml(
+                        avatarPlayerFor(String(row[0]), String(row[1] || ''), isBot, row[4]),
+                        'xs', '', { clickable: false }
+                    );
                     return '<span class="room-history-chip' + (me ? ' is-me' : '') + '">'
-                        + '<span class="rh-place p' + (place + 1) + '">' + (place + 1) + '</span>'
+                        + '<span class="rh-place p' + (place + 1) + '">' + ['1st', '2nd', '3rd'][place] + '</span>'
+                        + '<span class="rh-avatar">' + avatar + '</span>'
                         + '<span class="rh-name">' + escapeHtml(row[1] || 'Player') + '</span>'
-                        + '<span class="rh-wpm">' + (Math.round(Number(row[2]) || 0)) + '</span>'
+                        + '<span class="rh-wpm">' + (Math.round(Number(row[2]) || 0)) + ' wpm</span>'
                         + '</span>';
                 }).join('');
                 return '<div class="room-history-row">'
@@ -874,18 +892,32 @@
             setPanelOpen('room-standings-modal', 'room-standings-content', true);
         }
 
-        function openRoundHistory() {
-            renderRoundHistory();
-            setPanelOpen('room-history-modal', 'room-history-content', true);
+        function setRoundHistoryOpen(open) {
+            var panel = document.getElementById('room-history-panel');
+            var toggle = document.getElementById('room-history-toggle');
+            if (!panel || !toggle) return;
+            if (open) renderRoundHistory();
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.title = open ? 'Hide previous results' : 'Show previous results';
+            panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+            if ('inert' in panel) panel.inert = !open;
+            panel.classList.toggle('is-open', !!open);
+            if (open) {
+                setTimeout(function () {
+                    var rect = panel.getBoundingClientRect();
+                    var overflow = rect.bottom + 120 - window.innerHeight;
+                    if (overflow > 0) window.scrollBy({ top: overflow, behavior: 'smooth' });
+                    window.usertypoPageScrollbar?.refresh?.();
+                }, 520);
+            }
         }
 
         function closeRoomPanels() {
             setPanelOpen('room-standings-modal', 'room-standings-content', false);
-            setPanelOpen('room-history-modal', 'room-history-content', false);
         }
 
         function anyRoomPanelOpen() {
-            return isPanelOpen('room-standings-modal') || isPanelOpen('room-history-modal');
+            return isPanelOpen('room-standings-modal');
         }
 
         /** The left bar belongs to the lobby and results screens, not the typing view. */
@@ -930,11 +962,12 @@
                 bar?.classList.remove('is-open');
                 openHostModal();
             });
-            on('stats-previous-results-btn', openRoundHistory);
+            on('room-history-toggle', function () {
+                var toggle = document.getElementById('room-history-toggle');
+                setRoundHistoryOpen(!(toggle && toggle.getAttribute('aria-expanded') === 'true'));
+            });
             on('room-standings-backdrop', closeRoomPanels);
             on('close-room-standings-btn', closeRoomPanels);
-            on('room-history-backdrop', closeRoomPanels);
-            on('close-room-history-btn', closeRoomPanels);
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape' && anyRoomPanelOpen()) {
                     e.preventDefault();
@@ -2691,6 +2724,7 @@
             if (!Array.isArray(payload) || payloadRoom !== String(roomId || '')) return;
             setSideBarVisible(true);
             if (Array.isArray(payload[5])) setRoundHistory(payload[5]);
+            setRoundHistoryOpen(false);
             if (state === 'finished' && finished) {
                 if (testView) {
                     testView.classList.add('hidden');
