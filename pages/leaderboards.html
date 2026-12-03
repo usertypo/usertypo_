@@ -959,7 +959,7 @@ window.__spaPageInit = function() {
 
             const configBar = document.getElementById('config-bar');
             if (configBar) {
-                // Opens briefly on the first visit this session, and closes early on an outside click
+                // Opens briefly on the first visit since the site loaded, and closes early on an outside click
                 if (window.usertypoFirstBarVisit('leaderboards')) {
                     configBar.classList.add('is-open');
                     setTimeout(function () { configBar.classList.remove('is-open'); }, 2000);

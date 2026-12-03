@@ -1,12 +1,16 @@
-/** True only on the first visit to this page in the current browser session. */
-window.usertypoFirstBarVisit = function usertypoFirstBarVisit(key) {
-    try {
-        var k = 'usertypo:bar-intro:' + key;
-        if (window.sessionStorage.getItem(k)) return false;
-        window.sessionStorage.setItem(k, '1');
-    } catch (e) { /* storage blocked: still show it */ }
-    return true;
-};
+/**
+ * True only on the first visit to this page since the site was loaded. Kept in
+ * memory, so a browser reload shows the bar's open-on-load hint again, while
+ * moving between pages inside the SPA does not.
+ */
+window.usertypoFirstBarVisit = (function () {
+    var seen = Object.create(null);
+    return function usertypoFirstBarVisit(key) {
+        if (seen[key]) return false;
+        seen[key] = true;
+        return true;
+    };
+})();
 
 /**
  * usertypo_ SPA Router
@@ -55,7 +59,7 @@ window.usertypoFirstBarVisit = function usertypoFirstBarVisit(key) {
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
-            jobs.push(loadScriptOnce('js/pages/room-race.js?v=84'));
+            jobs.push(loadScriptOnce('js/pages/room-race.js?v=85'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);

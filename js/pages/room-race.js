@@ -931,7 +931,7 @@
             var bar = document.getElementById('room-side-bar');
             var inner = document.getElementById('room-side-bar-inner');
             if (bar) {
-                // Same feel as the other bars: open briefly on the first visit this session.
+                // Same feel as the other bars: open briefly on the first visit since the site loaded.
                 if (window.usertypoFirstBarVisit('room')) {
                     bar.classList.add('is-open');
                     setTimeout(function () { bar.classList.remove('is-open'); }, 2000);

@@ -2504,7 +2504,7 @@ window.setTimeout = function(handler, timeout) {
             updateModifierUI();
             updateAdaptRefineUI();
 
-            // Opens briefly on the first visit this session, and closes early on an outside click
+            // Opens briefly on the first visit since the site loaded, and closes early on an outside click
             if (window.usertypoFirstBarVisit('home')) {
                 configBar.classList.add('is-open');
                 setTimeout(() => {
