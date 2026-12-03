@@ -25,6 +25,8 @@
         var startedAt = 0;
         /** Local time when the shared time-mode clock runs out (late joiners get less than the full amount). */
         var raceEndsAtLocal = 0;
+        /** Finished rounds in this room (server-kept, gone when the room closes). */
+        var roundHistory = [];
         var currentWordIndex = 0;
         var currentCharIndex = 0;
         var completedWords = 0;
@@ -646,6 +648,195 @@
             }
         }
 
+        // --- Room leaderboard / previous results / left bar ---
+        var ROUND_POINTS = [3, 2, 1];
+
+        function setRoundHistory(list) {
+            if (!Array.isArray(list)) return;
+            roundHistory = list;
+            if (isPanelOpen('room-standings-modal')) renderStandings();
+            if (isPanelOpen('room-history-modal')) renderRoundHistory();
+        }
+
+        function computeStandings() {
+            var byId = {};
+            roundHistory.forEach(function (round) {
+                (round.rows || []).forEach(function (row, place) {
+                    var id = String(row[0] || '');
+                    if (!id) return;
+                    var entry = byId[id] || (byId[id] = {
+                        id: id, name: '', isBot: Number(row[3]) === 1,
+                        points: 0, wins: 0, rounds: 0, wpmTotal: 0,
+                    });
+                    entry.name = String(row[1] || entry.name || 'Player');
+                    entry.points += ROUND_POINTS[place] || 0;
+                    if (place === 0) entry.wins += 1;
+                    entry.rounds += 1;
+                    entry.wpmTotal += Number(row[2]) || 0;
+                });
+            });
+            // Prefer each player's current name if they are still in the room.
+            (room && room.players || []).forEach(function (player) {
+                if (byId[player.userId] && player.name) byId[player.userId].name = player.name;
+            });
+            return Object.keys(byId).map(function (id) {
+                var e = byId[id];
+                e.avgWpm = e.rounds ? Math.round(e.wpmTotal / e.rounds) : 0;
+                return e;
+            }).sort(function (a, b) {
+                return b.points - a.points
+                    || b.wins - a.wins
+                    || b.avgWpm - a.avgWpm
+                    || a.name.localeCompare(b.name);
+            });
+        }
+
+        function renderStandings() {
+            var body = document.getElementById('room-standings-body');
+            var sub = document.getElementById('room-standings-sub');
+            if (!body) return;
+            var rows = computeStandings();
+            if (sub) {
+                sub.textContent = (roundHistory.length
+                    ? roundHistory.length + (roundHistory.length === 1 ? ' round' : ' rounds') + ' · '
+                    : '') + '1st = 3 pts · 2nd = 2 pts · 3rd = 1 pt';
+            }
+            if (!rows.length) {
+                body.innerHTML = '<p class="text-sm text-slate-500 text-center py-8">No rounds finished yet.</p>';
+                return;
+            }
+            body.innerHTML = '<table class="room-standings-table"><thead><tr>'
+                + '<th>#</th><th>Player</th><th>Points</th><th>Avg WPM</th><th>Rounds</th>'
+                + '</tr></thead><tbody>'
+                + rows.map(function (row, i) {
+                    var me = !row.isBot && row.id === selfUserId;
+                    return '<tr class="' + (me ? 'is-me' : '') + '">'
+                        + '<td>' + (i + 1) + '</td>'
+                        + '<td>' + escapeHtml(row.name) + (row.isBot ? ' <span class="text-slate-500">(bot)</span>' : '') + '</td>'
+                        + '<td class="rs-points">' + row.points + '</td>'
+                        + '<td>' + row.avgWpm + '</td>'
+                        + '<td>' + row.rounds + '</td>'
+                        + '</tr>';
+                }).join('')
+                + '</tbody></table>';
+        }
+
+        function renderRoundHistory() {
+            var list = document.getElementById('room-history-list');
+            if (!list) return;
+            if (!roundHistory.length) {
+                list.innerHTML = '<p class="text-sm text-slate-500 text-center py-8">No rounds finished yet.</p>';
+                return;
+            }
+            list.innerHTML = roundHistory.slice().reverse().map(function (round) {
+                var podium = (round.rows || []).slice(0, 3).map(function (row, place) {
+                    var me = Number(row[3]) !== 1 && String(row[0]) === selfUserId;
+                    return '<span class="room-history-chip' + (me ? ' is-me' : '') + '">'
+                        + '<span class="rh-place p' + (place + 1) + '">' + (place + 1) + '</span>'
+                        + '<span class="rh-name">' + escapeHtml(row[1] || 'Player') + '</span>'
+                        + '<span class="rh-wpm">' + (Math.round(Number(row[2]) || 0)) + '</span>'
+                        + '</span>';
+                }).join('');
+                return '<div class="room-history-row">'
+                    + '<span class="room-history-round">Round ' + escapeHtml(round.round) + '</span>'
+                    + '<span class="room-history-podium">' + podium + '</span>'
+                    + '</div>';
+            }).join('');
+        }
+
+        function isPanelOpen(id) {
+            var modal = document.getElementById(id);
+            return !!(modal && modal.classList.contains('opacity-100'));
+        }
+
+        function setPanelOpen(id, contentId, open) {
+            var modal = document.getElementById(id);
+            if (!modal) return;
+            modal.classList.toggle('opacity-0', !open);
+            modal.classList.toggle('pointer-events-none', !open);
+            modal.classList.toggle('opacity-100', open);
+            modal.classList.toggle('pointer-events-auto', open);
+            var content = document.getElementById(contentId);
+            if (content) {
+                content.classList.toggle('scale-95', !open);
+                content.classList.toggle('scale-100', open);
+            }
+        }
+
+        function openStandings() {
+            renderStandings();
+            setPanelOpen('room-standings-modal', 'room-standings-content', true);
+        }
+
+        function openRoundHistory() {
+            renderRoundHistory();
+            setPanelOpen('room-history-modal', 'room-history-content', true);
+        }
+
+        function closeRoomPanels() {
+            setPanelOpen('room-standings-modal', 'room-standings-content', false);
+            setPanelOpen('room-history-modal', 'room-history-content', false);
+        }
+
+        function anyRoomPanelOpen() {
+            return isPanelOpen('room-standings-modal') || isPanelOpen('room-history-modal');
+        }
+
+        /** The left bar belongs to the lobby and results screens, not the typing view. */
+        function setSideBarVisible(visible) {
+            var bar = document.getElementById('room-side-bar');
+            if (bar) bar.classList.toggle('hidden', !visible);
+            if (!visible) closeRoomPanels();
+        }
+
+        function bindRoomSideBar() {
+            var bar = document.getElementById('room-side-bar');
+            var inner = document.getElementById('room-side-bar-inner');
+            if (bar) {
+                // Same feel as the right-edge bar: open briefly on load, close on outside click.
+                bar.classList.add('is-open');
+                setTimeout(function () { bar.classList.remove('is-open'); }, 2000);
+                document.addEventListener('pointerdown', function (e) {
+                    if (!bar.classList.contains('is-open') || bar.contains(e.target)) return;
+                    bar.classList.remove('is-open');
+                }, { capture: true, signal: signal });
+                var expandTimer = null;
+                bar.addEventListener('mouseenter', function () {
+                    clearTimeout(expandTimer);
+                    expandTimer = setTimeout(function () {
+                        if (inner) inner.style.pointerEvents = 'auto';
+                    }, 500);
+                }, { signal: signal });
+                bar.addEventListener('mouseleave', function () {
+                    clearTimeout(expandTimer);
+                    if (inner) inner.style.pointerEvents = 'none';
+                }, { signal: signal });
+            }
+            var on = function (id, fn) {
+                var el = document.getElementById(id);
+                if (el) el.addEventListener('click', fn, { signal: signal });
+            };
+            on('room-bar-leaderboard', function () {
+                bar?.classList.remove('is-open');
+                openStandings();
+            });
+            on('room-bar-players', function () {
+                bar?.classList.remove('is-open');
+                openHostModal();
+            });
+            on('stats-previous-results-btn', openRoundHistory);
+            on('room-standings-backdrop', closeRoomPanels);
+            on('close-room-standings-btn', closeRoomPanels);
+            on('room-history-backdrop', closeRoomPanels);
+            on('close-room-history-btn', closeRoomPanels);
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && anyRoomPanelOpen()) {
+                    e.preventDefault();
+                    closeRoomPanels();
+                }
+            }, { signal: signal });
+        }
+
         function openHostModal() {
             refreshDomRefs();
             if (!hostModal) return;
@@ -760,6 +951,7 @@
 
         function bindLobbyUI() {
             refreshDomRefs();
+            bindRoomSideBar();
 
             if (readyButton) {
                 readyButton.addEventListener('click', function () { readyUp(); }, { signal: signal });
@@ -779,7 +971,7 @@
                 }
 
                 if (state !== 'lobby' && state !== 'finished') return;
-                if (startOpen || hostOpen || editOpen) return;
+                if (startOpen || hostOpen || editOpen || anyRoomPanelOpen()) return;
                 if (inEditable) return;
 
                 var leaveBtn = state === 'lobby'
@@ -1314,6 +1506,7 @@
         function applyJoinOrResumeState(response) {
             if (!response || !response.room) return false;
             room = response.room;
+            setRoundHistory(room.roundHistory);
             config = room.config;
             roomCode = room.roomCode || roomCode;
             isHost = room.hostUserId === selfUserId;
@@ -1346,6 +1539,7 @@
         function renderLobby(nextRoom) {
             if (!nextRoom || nextRoom.roomId !== roomId) return;
             room = nextRoom;
+            setRoundHistory(room.roundHistory);
             config = room.config;
             roomCode = room.roomCode || roomCode;
             isHost = room.hostUserId === selfUserId;
@@ -1600,6 +1794,7 @@
         }
 
         function switchToTest() {
+            setSideBarVisible(false);
             dismissLobbyOverlays();
             hideStatsView();
             lobbyView.classList.add('hidden');
@@ -2346,8 +2541,10 @@
             pendingRacePayload = null;
             state = 'lobby';
             setFooterCompact(true);
+            setSideBarVisible(true);
             if (payload) {
                 room = payload;
+                setRoundHistory(room.roundHistory);
                 config = room.config;
                 roomId = room.roomId || roomId;
                 roomCode = room.roomCode || roomCode;
@@ -2382,6 +2579,8 @@
             setFooterCompact(false);
             var payloadRoom = Array.isArray(payload) ? String(payload[0] || '') : '';
             if (!Array.isArray(payload) || payloadRoom !== String(roomId || '')) return;
+            setSideBarVisible(true);
+            if (Array.isArray(payload[5])) setRoundHistory(payload[5]);
             if (state === 'finished' && finished) {
                 if (testView) {
                     testView.classList.add('hidden');

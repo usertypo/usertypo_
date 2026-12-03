@@ -84,6 +84,8 @@ interface Room {
   isPublic?: boolean;
   /** Custom rooms: last player action (closes after LIMITS.roomInactivityMs without one). */
   lastActivityAt?: number;
+  /** Custom rooms: finished rounds, oldest first. Lives only as long as the room. */
+  roundHistory?: RoundRecord[];
   bot: BotPlayer | null;
   state: RoomState;
   createdAt: number;
@@ -131,6 +133,19 @@ interface HubSnapshot {
   roomCodes?: Record<string, string>;
   publicRooms?: PublicRoomListing[];
 }
+
+/**
+ * One finished custom-room round. `rows` is the finishing order (players who left
+ * mid-race are dropped): [userId, name, wpm, isBot(1|0)]. Top three = podium.
+ */
+interface RoundRecord {
+  round: number;
+  finishedAt: number;
+  rows: Array<[string, string, number, number]>;
+}
+
+/** Keep the payload small in long sessions; standings only need recent-ish rounds. */
+const MAX_ROUND_HISTORY = 100;
 
 /** Lobby-side summary of a public custom room (race DO pushes updates). */
 interface PublicRoomListing {
@@ -1315,6 +1330,7 @@ export class MultiplayerHub implements DurableObject {
       hostUserId: room.hostUserId,
       maxPlayers: room.maxPlayers,
       state: room.state,
+      roundHistory: room.type === 'custom' ? (room.roundHistory || []) : [],
       players: Object.values(room.players).map((p) => ({
         userId: p.userId,
         name: p.name,
@@ -1844,12 +1860,14 @@ export class MultiplayerHub implements DurableObject {
     });
     room.lastResults = results;
     room.bot = null;
+    if (room.type === 'custom') this.recordRound(room, results);
     this.emitRoom(room, 'race:finished', [
       room.id,
       reason,
       results,
       room.opponentLeft ? 1 : 0,
       room.type,
+      room.type === 'custom' ? (room.roundHistory || []) : [],
     ]);
     if (room.type === 'custom') {
       room.returnLobbyVotes = [];
@@ -1859,6 +1877,24 @@ export class MultiplayerHub implements DurableObject {
     }
     this.scheduleAlarm(LIMITS.finishedRoomTtlMs, { kind: 'room-dispose', roomId: room.id });
     await this.persist();
+  }
+
+  private recordRound(room: Room, results: Array<Array<string | number>>) {
+    if (!room.roundHistory) room.roundHistory = [];
+    const rows: RoundRecord['rows'] = results
+      .filter((row) => row[6] !== 'left')
+      .map((row) => [
+        String(row[1]) === 'bot' ? `bot:${String(row[2] || 'Bot')}` : String(row[1]),
+        String(row[2] || 'Player'),
+        Math.max(0, Math.round(Number(row[3]) || 0)),
+        String(row[1]) === 'bot' ? 1 : 0,
+      ]);
+    if (!rows.length) return;
+    const last = room.roundHistory[room.roundHistory.length - 1];
+    room.roundHistory.push({ round: (last ? last.round : 0) + 1, finishedAt: Date.now(), rows });
+    if (room.roundHistory.length > MAX_ROUND_HISTORY) {
+      room.roundHistory.splice(0, room.roundHistory.length - MAX_ROUND_HISTORY);
+    }
   }
 
   private async finishRoomById(roomId: string, reason: string) {

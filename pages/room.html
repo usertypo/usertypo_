@@ -631,6 +631,82 @@
         #app-views {
             height: 100%;
         }
+        /* --- Left room bar (mirrors the right-edge config bar on home / leaderboards) --- */
+        #room-side-bar > div {
+            box-shadow: 0 0 8px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 18px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6)), 0 8px 32px rgba(0,0,0,0.3);
+            border-color: rgba(var(--theme-primary-rgb), 0.5) !important;
+            animation: roomSideBarGlow 3s ease-in-out infinite;
+        }
+        @keyframes roomSideBarGlow {
+            0%, 100% { box-shadow: 0 0 8px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 18px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6)), 0 8px 32px rgba(0,0,0,0.3); }
+            50%      { box-shadow: 0 0 12px rgba(var(--theme-primary-rgb), var(--gi-100, 1.0)), 0 0 25px rgba(var(--theme-primary-rgb), var(--gi-80, 0.8)), 0 0 40px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4)), 0 8px 32px rgba(0,0,0,0.3); }
+        }
+        #room-side-bar.is-open > div,
+        #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; }
+        #room-side-bar.is-open .rsb-inner,
+        #room-side-bar:hover .rsb-inner { opacity: 1 !important; }
+        #room-side-bar.is-open .rsb-inner { pointer-events: auto !important; }
+        #room-side-bar.is-open .opacity-0,
+        #room-side-bar:hover .opacity-0 { opacity: 1 !important; }
+        #room-side-bar .rsb-btn {
+            transition: all 0.3s ease-in-out;
+            overflow: hidden;
+            border: none !important;
+            outline: none !important;
+            background: transparent !important;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+        #room-side-bar:not(:hover):not(.is-open) .rsb-btn {
+            max-height: 0 !important;
+            opacity: 0 !important;
+            margin-bottom: 0 !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+        }
+        #room-side-bar:hover .rsb-btn,
+        #room-side-bar.is-open .rsb-btn { max-height: 1.705rem !important; opacity: 1 !important; }
+        #room-side-bar:hover .rsb-btn:not(:last-child),
+        #room-side-bar.is-open .rsb-btn:not(:last-child) { margin-bottom: 0.75rem !important; }
+
+        /* Room standings + previous results */
+        .room-standings-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+        .room-standings-table th {
+            text-align: right; font-weight: 700; font-size: 0.6rem; letter-spacing: 0.12em;
+            text-transform: uppercase; color: rgb(148 163 184); padding: 0 0.5rem 0.5rem;
+        }
+        .room-standings-table th:nth-child(2), .room-standings-table td:nth-child(2) { text-align: left; }
+        .room-standings-table th:first-child, .room-standings-table td:first-child { text-align: left; width: 1.75rem; }
+        .room-standings-table td {
+            text-align: right; padding: 0.55rem 0.5rem; color: rgb(203 213 225);
+            border-top: 1px solid rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums;
+        }
+        .room-standings-table tr.is-me td { color: var(--theme-primary); }
+        .room-standings-table td.rs-points { font-weight: 800; color: #fff; }
+        .room-standings-table tr.is-me td.rs-points { color: var(--theme-primary); }
+        .room-history-row {
+            display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.75rem;
+            border-radius: 0.75rem; border: 1px solid rgba(255, 255, 255, 0.06); background: rgba(255, 255, 255, 0.03);
+        }
+        .room-history-round {
+            flex-shrink: 0; width: 4.5rem; font-size: 0.65rem; font-weight: 800;
+            letter-spacing: 0.12em; text-transform: uppercase; color: rgb(148 163 184);
+        }
+        .room-history-podium { display: flex; flex: 1; min-width: 0; gap: 0.5rem; }
+        .room-history-chip {
+            display: flex; align-items: center; gap: 0.35rem; flex: 1 1 0; min-width: 0;
+            font-size: 0.75rem; color: rgb(226 232 240);
+        }
+        .room-history-chip .rh-place {
+            flex-shrink: 0; width: 1.25rem; height: 1.25rem; border-radius: 9999px; display: inline-flex;
+            align-items: center; justify-content: center; font-size: 0.6rem; font-weight: 800; color: #0d1117;
+        }
+        .room-history-chip .rh-place.p1 { background: #facc15; }
+        .room-history-chip .rh-place.p2 { background: #cbd5e1; }
+        .room-history-chip .rh-place.p3 { background: #d97706; }
+        .room-history-chip .rh-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-history-chip .rh-wpm { flex-shrink: 0; color: rgb(100 116 139); font-variant-numeric: tabular-nums; }
+        .room-history-chip.is-me .rh-name { color: var(--theme-primary); }
 </style>
 
 <div id="orbit-tooltip-portal" aria-hidden="true"></div>
@@ -881,6 +957,60 @@
 
 
     </div>
+    <!-- Left room bar: leaderboard + player list (mirrors the right-edge config bar) -->
+    <aside id="room-side-bar"
+        class="fixed left-0 top-1/2 -translate-y-1/2 z-40 group transition-all duration-500">
+        <div class="border border-l-0 !border-l-0 rounded-r-2xl p-0 flex flex-col w-2 min-h-[6rem] transition-all duration-500 ease-in-out items-center overflow-x-hidden overflow-y-auto max-h-[calc(100vh-8rem)] glass-panel bg-surface/85 !backdrop-blur-sm">
+            <div id="room-side-bar-inner" class="rsb-inner opacity-0 transition-opacity duration-300 w-full flex flex-col min-w-[7.673rem] pointer-events-none">
+                <button id="room-bar-leaderboard" type="button"
+                    class="rsb-btn flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0">
+                    <span class="material-symbols-outlined text-[0.959rem] shrink-0">leaderboard</span>
+                    <span class="opacity-0 transition-opacity whitespace-nowrap duration-300 delay-75">leaderboard</span>
+                </button>
+                <button id="room-bar-players" type="button"
+                    class="rsb-btn flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0">
+                    <span class="material-symbols-outlined text-[0.959rem] shrink-0">group</span>
+                    <span class="opacity-0 transition-opacity whitespace-nowrap duration-300 delay-75">player list</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Room standings (points: 1st 3 · 2nd 2 · 3rd 1) -->
+    <div id="room-standings-modal"
+        class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="room-standings-backdrop" class="absolute inset-0 cursor-pointer"></div>
+        <div id="room-standings-content"
+            class="panel-surface w-full max-w-lg rounded-2xl p-5 relative z-10 transform scale-95 transition-transform duration-300">
+            <div class="flex items-center justify-between mb-1">
+                <h3 class="font-display font-bold text-white text-base uppercase tracking-widest">Room Leaderboard</h3>
+                <button id="close-room-standings-btn" type="button"
+                    class="text-slate-400 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+            <p id="room-standings-sub" class="text-xs text-slate-500 mb-4">1st = 3 pts · 2nd = 2 pts · 3rd = 1 pt</p>
+            <div id="room-standings-body" class="max-h-[22rem] overflow-y-auto custom-scrollbar pr-0.5"></div>
+        </div>
+    </div>
+
+    <!-- Previous results (newest round on top) -->
+    <div id="room-history-modal"
+        class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="room-history-backdrop" class="absolute inset-0 cursor-pointer"></div>
+        <div id="room-history-content"
+            class="panel-surface w-full max-w-xl rounded-2xl p-5 relative z-10 transform scale-95 transition-transform duration-300">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-display font-bold text-white text-base uppercase tracking-widest">Previous Results</h3>
+                <button id="close-room-history-btn" type="button"
+                    class="text-slate-400 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+            <div id="room-history-list" class="flex flex-col gap-2 max-h-[24rem] overflow-y-auto custom-scrollbar pr-0.5"></div>
+        </div>
+    </div>
+
     <div id="host-player-modal"
         class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
         <div id="host-modal-backdrop" class="absolute inset-0 cursor-pointer"></div>
@@ -1019,6 +1149,13 @@
                         class="panel-surface flex items-center justify-center w-11 h-11 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-all"
                         title="Share Screenshot">
                         <span class="material-symbols-outlined text-[20px]">ios_share</span>
+                    </button>
+                </div>
+                <div class="flex justify-center pb-4">
+                    <button id="stats-previous-results-btn" type="button"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-400 hover:text-white hover:bg-white/5 transition-colors">
+                        <span class="material-symbols-outlined text-[18px]">history</span>
+                        <span>Previous results</span>
                     </button>
                 </div>
             </div>
