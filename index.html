@@ -832,10 +832,19 @@
             justify-content: center;
             border: 1px solid rgba(255, 255, 255, 0.05);
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-            color: var(--theme-text-muted, #cbd5e1);
             flex-shrink: 0;
         }
-        #header-chat-btn .material-symbols-outlined { font-size: 1.12rem; }
+        /* Main colour by default, secondary colour on hover (beats .menu-btn:hover). */
+        #header-chat-btn,
+        #header-chat-btn.is-active { color: var(--theme-primary, #ffffff) !important; text-shadow: none; }
+        #header-chat-btn:hover,
+        #header-chat-btn:focus-visible { color: var(--theme-text, #cccccc) !important; text-shadow: none; }
+        .header-chat-icon {
+            width: 1.12rem;
+            height: 1.12rem;
+            transition: transform 0.2s ease;
+        }
+        #header-chat-btn:hover .header-chat-icon { transform: scale(1.06); }
         #chat-unread-dot {
             position: absolute;
             top: 2px;
@@ -1495,7 +1504,10 @@
             </div>
             <button type="button" id="header-chat-btn" class="menu-btn glass-panel bg-surface/85 !backdrop-blur-sm"
                 aria-label="Open chat" title="Chat">
-                <span class="material-symbols-outlined" aria-hidden="true">chat</span>
+                <svg class="header-chat-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="M7 4.5h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6.2L7 19.5v-3a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z"></path>
+                </svg>
                 <span id="chat-unread-dot" class="hidden" aria-hidden="true"></span>
             </button>
         </div>

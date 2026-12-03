@@ -2,8 +2,7 @@
 # Local:       npm run worker:chat:dev   (after: npm run d1:migrate:local --prefix workers/chat)
 # Deploy dev:  npm run worker:chat:deploy:dev
 #
-# D1 database ids below are placeholders until the databases are created with
-#   npx wrangler d1 create usertypo-chat-dev
+# The production D1 id below is a placeholder until it is created with
 #   npx wrangler d1 create usertypo-chat
 # Local `wrangler dev` works with the placeholder (it uses a local SQLite file).
 
@@ -24,7 +23,7 @@ new_sqlite_classes = ["UserHub", "GlobalChat"]
 [[d1_databases]]
 binding = "CHAT_DB"
 database_name = "usertypo-chat-dev"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "2d5e07fa-58b3-495c-acdc-0a1f48a2eac8"
 
 [vars]
 ENVIRONMENT = "dev"
@@ -71,4 +70,4 @@ new_sqlite_classes = ["UserHub", "GlobalChat"]
 [[env.dev.d1_databases]]
 binding = "CHAT_DB"
 database_name = "usertypo-chat-dev"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "2d5e07fa-58b3-495c-acdc-0a1f48a2eac8"
