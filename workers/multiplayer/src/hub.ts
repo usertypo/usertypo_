@@ -82,6 +82,8 @@ interface Room {
   roomCode: string;
   /** Custom rooms only: listed in the lobby's public room browser. Missing = private (rooms created before the flag). */
   isPublic?: boolean;
+  /** Custom rooms: last player action (closes after LIMITS.roomInactivityMs without one). */
+  lastActivityAt?: number;
   bot: BotPlayer | null;
   state: RoomState;
   createdAt: number;
@@ -161,7 +163,7 @@ const ROOM_BOT_NAMES = [
   'TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace',
 ];
 
-const LOBBY_RELAY_EVENTS = new Set(['room:match-starting']);
+const LOBBY_RELAY_EVENTS = new Set(['room:match-starting', 'room:closed']);
 
 function shortId(bytes = 9): string {
   const arr = new Uint8Array(bytes);
@@ -367,6 +369,41 @@ export class MultiplayerHub implements DurableObject {
     if (this.role === 'race') this.syncPublicRoomListing();
   }
 
+  /** Race DO: note a player action in this custom room (drives the inactivity close). */
+  private markRoomActivity() {
+    if (this.role !== 'race') return;
+    const room = this.boundRoomId ? this.rooms.get(this.boundRoomId) : undefined;
+    if (!room || room.type !== 'custom' || room.state === 'disposed') return;
+    const now = Date.now();
+    const previous = room.lastActivityAt || 0;
+    room.lastActivityAt = now;
+    // Cursor/progress traffic is frequent and not always persisted; keep the stored
+    // value fresh enough (30s) that a hibernated DO never closes an active room.
+    if (now - previous > 30_000) void this.persist();
+  }
+
+  private scheduleInactivityCheck(room: Room, delayMs = LIMITS.roomInactivityMs) {
+    if (room.type !== 'custom') return;
+    void this.scheduleAlarm(Math.max(1000, delayMs), { kind: 'room-inactivity', roomId: room.id });
+  }
+
+  private async handleInactivityCheck(roomId: string) {
+    const room = this.rooms.get(roomId);
+    if (!room || room.type !== 'custom' || room.state === 'disposed') return;
+    const last = room.lastActivityAt || room.createdAt || Date.now();
+    const idleFor = Date.now() - last;
+    if (idleFor < LIMITS.roomInactivityMs) {
+      this.scheduleInactivityCheck(room, LIMITS.roomInactivityMs - idleFor);
+      return;
+    }
+    const userIds = this.remainingCustomPlayers(room).map((p) => p.userId);
+    const payload = [room.id, 'inactivity', room.roomCode || ''];
+    this.closeCustomRoom(room, 'inactivity');
+    // Idle tabs often lost their race socket; the lobby socket still reaches them.
+    await this.relayViaLobby('room:closed', userIds, payload);
+    await this.persist();
+  }
+
   /** Race DO: push this room's public summary to the lobby whenever it changes. */
   private syncPublicRoomListing() {
     const room = this.boundRoomId ? this.rooms.get(this.boundRoomId) : undefined;
@@ -515,6 +552,8 @@ export class MultiplayerHub implements DurableObject {
       await this.finishRoomById(payload.roomId, 'time');
     } else if (payload.kind === 'bot-tick' && payload.roomId) {
       await this.handleBotTick(payload.roomId);
+    } else if (payload.kind === 'room-inactivity' && payload.roomId) {
+      await this.handleInactivityCheck(payload.roomId);
     }
   }
 
@@ -566,6 +605,9 @@ export class MultiplayerHub implements DurableObject {
       }
       if (room.type !== 'custom') {
         this.scheduleAlarm(LIMITS.joinTtlMs, { kind: 'room-join-expire', roomId: room.id });
+      } else {
+        room.lastActivityAt = Date.now();
+        this.scheduleInactivityCheck(room);
       }
       await this.persist();
       return Response.json({ ok: true, roomId: room.id });
@@ -651,6 +693,7 @@ export class MultiplayerHub implements DurableObject {
       if (typeof body.mobile === 'boolean' && room.players[userId]) {
         room.players[userId].mobile = body.mobile;
       }
+      room.lastActivityAt = Date.now();
       this.userToRoom.set(userId, room.id);
       this.emitRoomState(room);
       await this.persist();
@@ -809,6 +852,7 @@ export class MultiplayerHub implements DurableObject {
       ws.close(4401, 'unauthorized');
       return;
     }
+    if (type === 'req' || type === 'emit') this.markRoomActivity();
     if (type === 'req') {
       await this.handleRequest(ws, userId, String(parsed.e || ''), parsed.p, String(parsed.id || ''));
     } else if (type === 'emit') {
@@ -1123,6 +1167,8 @@ export class MultiplayerHub implements DurableObject {
     room.finishReason = '';
     room.returnLobbyVotes = [];
     room.bot = null;
+    room.lastActivityAt = Date.now();
+    this.scheduleInactivityCheck(room);
     for (const [uid, player] of Object.entries(room.players)) {
       if (player.status === 'left') {
         delete room.players[uid];
@@ -2321,7 +2367,7 @@ export class MultiplayerHub implements DurableObject {
         if (!toUserId || toUserId === userId) throw new Error('invalid_target');
         if (!this.isOnline(toUserId)) throw new Error('friend_offline');
         await this.abandonStuckMembership(userId);
-        if (this.userToRoom.has(toUserId)) throw new Error('already_in_match');
+        if (this.userToRoom.has(toUserId)) throw new Error('friend_in_match');
         if (await areBlocked(this.env, userId, toUserId)) throw new Error('blocked');
         if (!(await areFriends(this.env, userId, toUserId))) throw new Error('not_friends');
         const config = normalizeConfig(body?.config);
@@ -2501,7 +2547,7 @@ export class MultiplayerHub implements DurableObject {
         if (!toUserId || toUserId === userId) throw new Error('invalid_target');
         const targetStatus = meta.playerStatuses?.[toUserId];
         if (targetStatus && targetStatus !== 'left') throw new Error('already_in_room');
-        if (this.userToRoom.has(toUserId)) throw new Error('already_in_match');
+        if (this.userToRoom.has(toUserId)) throw new Error('friend_in_match');
         if (!this.isOnline(toUserId)) throw new Error('friend_offline');
         if ((meta.occupiedSlots || 0) >= (meta.maxPlayers || LIMITS.maxPlayersPerRoom)) {
           throw new Error('room_full');

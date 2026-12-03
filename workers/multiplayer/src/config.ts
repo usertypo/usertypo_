@@ -11,7 +11,8 @@ export const LIMITS = Object.freeze({
   joinTtlMs: 60_000,
   reconnectGraceMs: 5_000,
   finishedRoomTtlMs: 5 * 60_000,
-  roomInactivityMs: 600_000,
+  /** Custom rooms close after this long with no player action. */
+  roomInactivityMs: 15 * 60_000,
   minReadyToStart: 3,
   minReturnToLobby: 2,
   countdownSeconds: 5,

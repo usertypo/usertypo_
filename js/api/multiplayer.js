@@ -12,6 +12,7 @@
     var readyState = null;
     var listings = [];
     var roomListings = [];
+    var handledClosedRoomId = '';
     var pendingMatches = {};
     var activeRoomId = '';
     var activeRoomIsBot = false;
@@ -252,6 +253,7 @@
             already_searching: 'You cannot create a duel while already looking for a duel.',
             own_listing: 'You cannot join your own duel.',
             already_in_match: 'You are already in a match.',
+            friend_in_match: 'That player is in a match.',
             room_not_found: 'Room not found. Check the Room ID and try again.',
             room_full: 'This room is full.',
             race_not_active: 'This race is no longer active.',
@@ -562,6 +564,9 @@
         activeSocket.on('room:closed', function (payload) {
             var roomId = Array.isArray(payload) ? payload[0] : '';
             var reason = Array.isArray(payload) ? payload[1] : '';
+            // Inactivity closes arrive on both the race and lobby sockets; handle once.
+            if (roomId && handledClosedRoomId === String(roomId)) return;
+            if (roomId) handledClosedRoomId = String(roomId);
             if (activeRoomId && roomId && activeRoomId === String(roomId)) activeRoomId = '';
             var titles = {
                 'host-left': 'The host left — room closed',
@@ -573,7 +578,7 @@
                 id: 'room-closed:' + roomId,
                 type: 'room_notice',
                 title: titles[reason] || titles.closed,
-                body: 'You were returned to the friends page.',
+                body: 'You were returned to the multiplayer page.',
             });
             dispatch('room-closed', payload);
         });
