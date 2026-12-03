@@ -24,7 +24,7 @@
         {
             icon: 'tune',
             title: 'Configuration',
-            body: 'The slim bar on the right edge is your configuration box. Hover it to toggle punctuation and numbers, turn on adapt &amp; refine, switch between time and words, and pick a length &mdash; or go infinite / custom.',
+            body: 'The slim bar on the left edge is your configuration box. Hover it to toggle punctuation and numbers, turn on adapt &amp; refine, switch between time and words, and pick a length &mdash; or go infinite / custom.',
             targets: function () {
                 return [document.querySelector('#config-bar > div')];
             },

@@ -931,9 +931,11 @@
             var bar = document.getElementById('room-side-bar');
             var inner = document.getElementById('room-side-bar-inner');
             if (bar) {
-                // Same feel as the right-edge bar: open briefly on load, close on outside click.
-                bar.classList.add('is-open');
-                setTimeout(function () { bar.classList.remove('is-open'); }, 2000);
+                // Same feel as the other bars: open briefly on the first visit this session.
+                if (window.usertypoFirstBarVisit('room')) {
+                    bar.classList.add('is-open');
+                    setTimeout(function () { bar.classList.remove('is-open'); }, 2000);
+                }
                 document.addEventListener('pointerdown', function (e) {
                     if (!bar.classList.contains('is-open') || bar.contains(e.target)) return;
                     bar.classList.remove('is-open');
