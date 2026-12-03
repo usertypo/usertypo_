@@ -670,10 +670,10 @@
         #room-side-bar.is-open .rsb-btn:not(:last-child) { margin-bottom: 0.75rem !important; }
 
         /* Room standings + previous results */
-        .room-standings-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+        .room-standings-table { width: 100%; border-collapse: collapse; font-size: 1.1rem; }
         .room-standings-table th {
             text-align: right; font-weight: 700; font-size: 0.6rem; letter-spacing: 0.12em;
-            text-transform: uppercase; color: rgb(148 163 184); padding: 0 0.75rem 0.75rem;
+            font-size: 0.7rem; text-transform: uppercase; color: rgb(148 163 184); padding: 0 1rem 0.85rem;
         }
         .room-standings-table th.rs-medal-h { font-size: 1.1rem; letter-spacing: 0; }
         .room-standings-player { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
@@ -681,7 +681,7 @@
         .room-standings-table th:nth-child(2), .room-standings-table td:nth-child(2) { text-align: left; }
         .room-standings-table th:first-child, .room-standings-table td:first-child { text-align: left; width: 1.75rem; }
         .room-standings-table td {
-            text-align: right; padding: 0.7rem 0.75rem; color: rgb(203 213 225); vertical-align: middle;
+            text-align: right; padding: 0.9rem 1rem; color: rgb(203 213 225); vertical-align: middle;
             border-top: 1px solid rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums;
         }
         .room-standings-table tr.is-me td { color: var(--theme-primary); }
@@ -1074,7 +1074,7 @@
         class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
         <div id="room-standings-backdrop" class="absolute inset-0 cursor-pointer"></div>
         <div id="room-standings-content"
-            class="panel-surface w-[min(92vw,52rem)] rounded-2xl p-6 sm:p-8 relative z-10 transform scale-95 transition-transform duration-300">
+            class="panel-surface w-[min(94vw,72rem)] rounded-2xl p-6 sm:p-10 relative z-10 transform scale-95 transition-transform duration-300">
             <div class="flex items-center justify-between mb-1">
                 <h3 class="font-display font-bold text-white text-xl uppercase tracking-widest">Room Leaderboard</h3>
                 <button id="close-room-standings-btn" type="button"
@@ -1083,7 +1083,7 @@
                 </button>
             </div>
             <p id="room-standings-sub" class="text-sm text-slate-500 mb-5">1st = 3 pts · 2nd = 2 pts · 3rd = 1 pt</p>
-            <div id="room-standings-body" class="max-h-[min(65vh,36rem)] overflow-y-auto custom-scrollbar pr-1"></div>
+            <div id="room-standings-body" class="max-h-[min(70vh,44rem)] overflow-y-auto custom-scrollbar pr-1"></div>
         </div>
     </div>
 
