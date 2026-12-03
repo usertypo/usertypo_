@@ -120,6 +120,7 @@ function maybeInjectPublicConfig(source) {
         ['SUPABASE_ANON_KEY', /anonKey:\s*'[^']*'/, 'anonKey'],
         ['MULTIPLAYER_SERVER_URL', /multiplayer:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'multiplayer'],
         ['LEADERBOARDS_WORKER_URL', /leaderboards:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'leaderboards'],
+        ['CHAT_WORKER_URL', /chat:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'chat'],
     ];
     for (const [envName, pattern, property] of replacements) {
         const value = process.env[envName];
@@ -129,6 +130,10 @@ function maybeInjectPublicConfig(source) {
             output = output.replace(pattern, "multiplayer: { url: '" + escaped + "', transport: 'cf' }");
         } else if (property === 'leaderboards') {
             output = output.replace(pattern, "leaderboards: { url: '" + escaped + "' }");
+        } else if (property === 'chat') {
+            // Local chat Worker: point at it and switch the feature on.
+            output = output.replace(pattern, "chat: { url: '" + escaped + "' }")
+                .replace(/(features:\s*\{[\s\S]*?chat:\s*)false/, '$1true');
         } else {
             output = output.replace(pattern, property + ": '" + escaped + "'");
         }

@@ -206,27 +206,6 @@
             }
         }
 
-        #friends-chat-toggle-btn[data-coming-soon]:hover::after {
-            content: attr(data-coming-soon);
-            position: absolute;
-            bottom: calc(100% + 8px);
-            right: 0;
-            white-space: nowrap;
-            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
-            background-image: none;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            color: var(--theme-fg-strong, #f1f5f9);
-            font-size: 0.6875rem;
-            font-weight: 700;
-            letter-spacing: 0.04em;
-            padding: 4px 10px;
-            border-radius: 8px;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            pointer-events: none;
-        }
-
         body {
             color: var(--theme-text, #cbd5e1);
         }
@@ -285,14 +264,6 @@
 
 
 
-    <!-- Chat (bottom-right), matching lobby -->
-    <div class="fixed bottom-8 right-8 z-50 flex flex-col gap-2 items-end pointer-events-none" id="friends-chat-container">
-        <button id="friends-chat-toggle-btn" type="button"
-            class="pointer-events-auto relative w-14 h-14 flex items-center justify-center rounded-full panel-surface transition-all duration-300 hover:scale-110 hover:shadow-[0_0_20px_rgba(var(--theme-primary-rgb,0,208,255),0.4)] hover:border-primary/50 group"
-            data-coming-soon="Chat coming soon" aria-label="Chat coming soon">
-            <span class="material-symbols-outlined text-primary text-2xl">chat_bubble</span>
-        </button>
-    </div>
 
 
     <!-- Add Friends Modal -->
@@ -486,8 +457,7 @@ window.__spaPageInit = function() {
 
             function setPageBackgroundInert(inert) {
                 const mainEl = document.querySelector('#spa-page-root > main, #spa-content > main');
-                const friendsChat = document.getElementById('friends-chat-container');
-                [mainEl, friendsChat].forEach(el => {
+                [mainEl].forEach(el => {
                     if (!el) return;
                     if (inert) el.setAttribute('inert', '');
                     else el.removeAttribute('inert');
@@ -783,6 +753,11 @@ window.__spaPageInit = function() {
                     : '<span class="text-xs text-slate-400 bg-slate-400/10 px-2 py-0.5 rounded-full border border-slate-400/20 shrink-0">Offline</span>';
 
                 var actions = '';
+                if (window.usertypoChat && window.usertypoChat.isConfigured()) {
+                    actions +=
+                        '<button type="button" class="friend-chat-btn w-10 h-10 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-all" title="Chat" aria-label="Chat with ' + escapeHtml(name) + '">' +
+                        '<span class="material-symbols-outlined text-xl">chat</span></button>';
+                }
                 var pendingChallengeUserId = window.DualMatch && typeof window.DualMatch.getPendingChallengeUserId === 'function'
                     ? window.DualMatch.getPendingChallengeUserId()
                     : '';
@@ -815,6 +790,12 @@ window.__spaPageInit = function() {
                     '<div class="friend-card-action-btns">' +
                     actions + '</div></div>';
 
+                var chatBtn = card.querySelector('.friend-chat-btn');
+                if (chatBtn) {
+                    chatBtn.addEventListener('click', function () {
+                        window.usertypoChat.open({ peerId: friend.user_id });
+                    });
+                }
                 var challengeBtn = card.querySelector('.dual-challenge-btn');
                 if (challengeBtn) {
                     challengeBtn.addEventListener('click', function () {
@@ -1374,7 +1355,7 @@ window.__spaPageCleanup = function() {
         if (t.kind === 'interval') __origClearInterval(t.id);
         else __origClearTimeout(t.id);
     });
-    document.querySelectorAll('#spa-page-root > main, #spa-content > main, #friends-chat-container').forEach(function(el) {
+    document.querySelectorAll('#spa-page-root > main, #spa-content > main').forEach(function(el) {
         el.removeAttribute('inert');
     });
     document.addEventListener = __origDocAEL;

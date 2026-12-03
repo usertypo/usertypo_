@@ -36,6 +36,11 @@
     "worker:admin:dev": "npm run dev --prefix workers/admin",
     "worker:admin:deploy:dev": "npm run deploy:dev --prefix workers/admin",
     "worker:admin:deploy:prod": "npm run deploy:prod --prefix workers/admin",
+    "worker:chat:dev": "npm run dev --prefix workers/chat",
+    "worker:chat:deploy:dev": "npm run deploy:dev --prefix workers/chat",
+    "worker:chat:deploy:prod": "npm run deploy:prod --prefix workers/chat",
+    "worker:chat:d1:local": "npm run d1:migrate:local --prefix workers/chat",
+    "worker:chat:d1:dev": "npm run d1:migrate:dev --prefix workers/chat",
     "admin:set-password": "node scripts/set-admin-password.mjs"
   },
   "engines": {

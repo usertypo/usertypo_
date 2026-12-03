@@ -9,3 +9,7 @@ scripts/.fonts/
 .lh-tmp/
 .lighthouse*.json
 .psi-*.json
+
+# Wrangler local state and local worker secrets
+.wrangler/
+.dev.vars

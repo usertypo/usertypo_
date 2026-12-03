@@ -821,6 +821,109 @@
             display: none !important;
         }
 
+        /* --- Chat (header button + chat box) --- */
+        #header-chat-btn {
+            position: relative;
+            width: 2.131rem;
+            height: 2.131rem;
+            border-radius: 1.066rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+            color: var(--theme-text-muted, #cbd5e1);
+            flex-shrink: 0;
+        }
+        #header-chat-btn .material-symbols-outlined { font-size: 1.12rem; }
+        #chat-unread-dot {
+            position: absolute;
+            top: 2px;
+            right: 1px;
+            width: 0.426rem;
+            height: 0.426rem;
+            border-radius: 9999px;
+            background: #ef4444;
+            box-shadow: 0 0 6px rgba(239, 68, 68, 0.9);
+            border: 1.5px solid rgba(2, 0, 22, 0.95);
+            pointer-events: none;
+        }
+        #chat-unread-dot.hidden { display: none !important; }
+        .chat-scroll::-webkit-scrollbar { width: 6px; }
+        .chat-scroll::-webkit-scrollbar-track { background: transparent; }
+        .chat-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 9999px; }
+        .chat-scroll:hover::-webkit-scrollbar-thumb { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35); }
+        .chat-row {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            width: 100%;
+            text-align: left;
+            padding: 0.5rem 0.75rem;
+            border-radius: 9999px;
+            border: 1px solid transparent;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .chat-row:hover { background: rgba(255, 255, 255, 0.05); }
+        .chat-row.is-active {
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
+        }
+        .chat-row-icon {
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 9999px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            color: var(--theme-primary, #fff);
+            flex-shrink: 0;
+        }
+        .chat-unread-badge {
+            min-width: 1.25rem;
+            height: 1.25rem;
+            padding: 0 0.35rem;
+            border-radius: 9999px;
+            background: #ef4444;
+            color: #fff;
+            font-size: 0.7rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .chat-msg { position: relative; display: flex; gap: 0.6rem; padding: 0.3rem 0.4rem; border-radius: 0.75rem; }
+        .chat-msg:hover { background: rgba(255, 255, 255, 0.03); }
+        .chat-msg-body { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+        .chat-msg-actions { position: absolute; top: 0.15rem; right: 0.4rem; display: none; gap: 0.25rem; }
+        .chat-msg:hover .chat-msg-actions, .chat-msg:focus-within .chat-msg-actions { display: flex; }
+        .chat-msg-action {
+            width: 1.75rem; height: 1.75rem; border-radius: 9999px;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-text-muted, #94a3b8);
+            background: rgba(0, 0, 0, 0.35);
+        }
+        .chat-msg-action:hover { color: #fff; }
+        .chat-dm { display: flex; flex-direction: column; align-items: flex-start; }
+        .chat-dm.is-mine { align-items: flex-end; }
+        .chat-dm-bubble {
+            max-width: 80%;
+            padding: 0.45rem 0.8rem;
+            border-radius: 1rem;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        .chat-dm.is-mine .chat-dm-bubble {
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
+        }
+        @media (max-width: 639px) {
+            #chat-body[data-pane="list"] .chat-thread-pane { display: none; }
+            #chat-body[data-pane="thread"] .chat-list-pane { display: none; }
+        }
+
         #save-toast {
             display: flex;
             flex-direction: column;
@@ -1390,6 +1493,11 @@
                     </div>
                 </div>
             </div>
+            <button type="button" id="header-chat-btn" class="menu-btn glass-panel bg-surface/85 !backdrop-blur-sm"
+                aria-label="Open chat" title="Chat">
+                <span class="material-symbols-outlined" aria-hidden="true">chat</span>
+                <span id="chat-unread-dot" class="hidden" aria-hidden="true"></span>
+            </button>
         </div>
 
         <div class="flex items-center justify-center w-1/3">
@@ -1531,6 +1639,60 @@
                     <div id="notifications-general-list" class="flex flex-col gap-2"></div>
                     <p id="notifications-general-empty" class="text-sm font-bold text-slate-300 text-center py-10 opacity-70">Nothing to show</p>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chat (community + friend DMs) — js/ui/chat-box.js -->
+    <div id="chat-modal" class="fixed inset-0 z-[250] flex items-center justify-center pointer-events-none" aria-hidden="true">
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm shadow-[20px_0_50px_rgba(0,0,0,0.5)] w-[94vw] sm:w-[90vw] max-w-5xl h-[85vh] rounded-3xl p-4 sm:p-6 transform scale-95 opacity-0 transition-all duration-300 flex flex-col gap-4 border border-white/10 relative"
+            id="chat-box" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+            <div class="flex items-center gap-4 border-b border-white/10 pb-3 shrink-0">
+                <button type="button" id="chat-close-btn" aria-label="Close chat"
+                    class="text-slate-400 hover:text-white transition-colors flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[1.492rem]">close</span>
+                </button>
+                <div class="text-primary font-mono text-2xl font-bold flex items-center gap-3">
+                    <span class="material-symbols-outlined text-[1.492rem]">chat</span>
+                    <span id="chat-title">Chat</span>
+                </div>
+            </div>
+            <div class="flex-1 min-h-0 flex gap-4" id="chat-body" data-pane="list">
+                <!-- Left: chat list -->
+                <aside id="chat-list-pane" class="chat-list-pane w-full sm:w-72 shrink-0 flex flex-col gap-3 min-h-0">
+                    <label class="relative block shrink-0">
+                        <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[1.066rem] pointer-events-none">search</span>
+                        <input id="chat-search" type="search" autocomplete="off" placeholder="Search chats"
+                            class="w-full border border-white/10 rounded-full py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-primary/60 transition-colors"
+                            style="background:var(--theme-menu-bg, rgba(68, 68, 68, 0.4));" />
+                    </label>
+                    <div id="chat-list" class="chat-scroll flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 pr-1"></div>
+                </aside>
+                <!-- Right: thread -->
+                <section id="chat-thread-pane" class="chat-thread-pane flex-1 min-w-0 flex flex-col min-h-0 rounded-2xl border border-white/10 bg-black/10">
+                    <div class="flex items-center gap-3 px-4 py-3 border-b border-white/10 shrink-0">
+                        <button type="button" id="chat-back-btn" class="sm:hidden text-slate-400 hover:text-white flex items-center" aria-label="Back to chats">
+                            <span class="material-symbols-outlined text-[1.279rem]">arrow_back</span>
+                        </button>
+                        <div id="chat-thread-avatar" class="shrink-0"></div>
+                        <div class="min-w-0">
+                            <div id="chat-thread-name" class="font-bold text-slate-100 truncate">Community</div>
+                            <div id="chat-thread-sub" class="text-xs text-slate-400 truncate"></div>
+                        </div>
+                    </div>
+                    <div id="chat-messages" class="chat-scroll flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col gap-1" aria-live="polite"></div>
+                    <form id="chat-composer" class="shrink-0 border-t border-white/10 p-3 flex items-end gap-2" autocomplete="off">
+                        <textarea id="chat-input" rows="1" maxlength="500" placeholder="Message"
+                            class="flex-1 resize-none max-h-32 border border-white/10 rounded-2xl px-4 py-2 text-sm text-white outline-none focus:border-primary/60 transition-colors"
+                            style="background:var(--theme-menu-bg, rgba(68, 68, 68, 0.4));"></textarea>
+                        <span id="chat-counter" class="text-[0.7rem] font-mono text-slate-500 pb-2 w-12 text-right">0/500</span>
+                        <button type="submit" id="chat-send-btn" aria-label="Send"
+                            class="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed">
+                            <span class="material-symbols-outlined text-xl">send</span>
+                        </button>
+                    </form>
+                    <div id="chat-composer-note" class="hidden shrink-0 border-t border-white/10 p-4 text-sm text-slate-400 text-center"></div>
+                </section>
             </div>
         </div>
     </div>
@@ -1901,7 +2063,7 @@
     <script src="js/keymap-layouts.js?v=4"></script>
     <script src="audio.js"></script>
     <script src="screenshot.js?v=8"></script>
-    <script src="js/config/public.js?v=12"></script>
+    <script src="js/config/public.js?v=13"></script>
     <script src="js/cookies.js?v=4"></script>
     <script src="settings.js?v=117"></script>
     <script src="footer-picker.js?v=9"></script>
@@ -1938,7 +2100,9 @@
     <script src="js/api/presence.js?v=2"></script>
     <script src="js/api/notifications.js?v=15"></script>
     <script src="js/api/friend-online-notify.js?v=3"></script>
+    <script src="js/api/chat.js?v=1"></script>
     <script src="js/api/admin.js?v=16"></script>
+    <script src="js/ui/chat-box.js?v=1"></script>
     <script src="js/api/dwell.js?v=1"></script>
     <script src="js/ui/announcement.js?v=5"></script>
     <script src="js/ui/score-axis.js?v=2"></script>
@@ -1947,7 +2111,7 @@
     <!-- room-race / dual-race / performance-chart / avatar-editor load on demand via router. -->
     <script src="js/api/multiplayer.js?v=62"></script>
     <script src="dual.js?v=15"></script>
-    <script src="js/page-fragments.js?v=404"></script>
+    <script src="js/page-fragments.js?v=405"></script>
     <script src="js/page-scrollbar.js?v=2"></script>
     <script src="js/router.js?v=148"></script>
 

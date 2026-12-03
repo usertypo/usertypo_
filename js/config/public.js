@@ -56,6 +56,10 @@ window.USERTYPO_CONFIG = {
     notifications: {
         url: 'https://usertypo-notifications.usertypo2026.workers.dev',
     },
+    // Chat Worker: Community + friend DMs (Durable Objects + D1).
+    chat: {
+        url: 'https://usertypo-chat.usertypo2026.workers.dev',
+    },
     // Custom theme background images (R2 via Worker).
     themeAssets: {
         url: 'https://usertypo-theme-assets.usertypo2026.workers.dev',
@@ -67,6 +71,8 @@ window.USERTYPO_CONFIG = {
     },
     features: {
         leaderboards: true,
+        // Turn on once the production chat Worker + D1 are deployed.
+        chat: false,
     },
     analytics: {
         // GA4 Measurement ID, e.g. 'G-XXXXXXXX'. Empty = do not load analytics.
@@ -120,6 +126,9 @@ window.USERTYPO_CONFIG = {
         cfg.themeAssets = {
             url: 'https://usertypo-theme-assets-dev.usertypo2026.workers.dev',
         };
+        cfg.chat = {
+            url: 'https://usertypo-chat-dev.usertypo2026.workers.dev',
+        };
         cfg.admin = {
             url: 'https://usertypo-admin-dev.usertypo2026.workers.dev',
             // Staging DB has different public_ids than production.
@@ -127,6 +136,7 @@ window.USERTYPO_CONFIG = {
         };
         if (!cfg.features) cfg.features = {};
         cfg.features.leaderboards = true;
+        cfg.features.chat = true;
         if (cfg.analytics) cfg.analytics.ga4MeasurementId = '';
         cfg.environment = 'staging';
     }

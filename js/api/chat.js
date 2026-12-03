@@ -1,0 +1,330 @@
+/**
+ * Chat client — window.usertypoChat
+ *
+ * Two sockets to the chat Worker (workers/chat):
+ *  - user socket  (/user/ws): signed-in users only, open while signed in. Carries DMs and unread counts.
+ *  - global socket (/global/ws): Community chat, opened only while the chat box shows Community.
+ *
+ * Wire format: client → {t:'req'|'auth', e, p, id}; server → {t:'ack', id, ok, ...} | {t:'ev', e, p}.
+ */
+(function () {
+    'use strict';
+
+    var REQUEST_TIMEOUT_MS = 10000;
+    var HEARTBEAT_MS = 30000;
+    var GLOBAL_IDLE_CLOSE_MS = 60000;
+
+    var handlers = {};
+    var nextId = 1;
+
+    var user = { ws: null, pending: {}, timer: null, heartbeat: null, attempt: 0, wanted: false, ready: false };
+    var global = { ws: null, pending: {}, timer: null, heartbeat: null, attempt: 0, wanted: false, ready: false, idleTimer: null };
+
+    var state = {
+        unread: 0,
+        globalAuth: { canPost: false, isAdmin: false, publicId: '' },
+        signedIn: false,
+        userId: '',
+    };
+
+    function baseUrl() {
+        var cfg = window.USERTYPO_CONFIG || {};
+        var url = cfg.chat && cfg.chat.url ? String(cfg.chat.url) : '';
+        return url.replace(/\/+$/, '').replace(/^http/i, 'ws');
+    }
+
+    function isConfigured() {
+        var cfg = window.USERTYPO_CONFIG || {};
+        if (cfg.features && cfg.features.chat === false) return false;
+        return !!baseUrl();
+    }
+
+    function on(event, fn) {
+        if (!handlers[event]) handlers[event] = [];
+        handlers[event].push(fn);
+        return function () { off(event, fn); };
+    }
+
+    function off(event, fn) {
+        if (!handlers[event]) return;
+        handlers[event] = handlers[event].filter(function (f) { return f !== fn; });
+    }
+
+    function emit(event, payload) {
+        (handlers[event] || []).slice().forEach(function (fn) {
+            try { fn(payload); } catch (e) { console.warn('[usertypo chat]', event, e); }
+        });
+    }
+
+    function setUnread(total) {
+        var n = Math.max(0, Number(total) || 0);
+        state.unread = n;
+        var dot = document.getElementById('chat-unread-dot');
+        if (dot) dot.classList.toggle('hidden', n === 0);
+        emit('unread', n);
+    }
+
+    async function getToken() {
+        var auth = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        var clerk = auth && auth.clerk;
+        if (!clerk || !clerk.session) return '';
+        try { return (await clerk.session.getToken()) || ''; } catch (_) { return ''; }
+    }
+
+    function backoff(attempt) {
+        return Math.min(30000, 1000 * Math.pow(2, Math.min(attempt, 5))) + Math.floor(Math.random() * 500);
+    }
+
+    function rejectPending(conn, reason) {
+        Object.keys(conn.pending).forEach(function (id) {
+            var p = conn.pending[id];
+            clearTimeout(p.timer);
+            p.reject(new Error(reason));
+        });
+        conn.pending = {};
+    }
+
+    function request(conn, e, p) {
+        return new Promise(function (resolve, reject) {
+            if (!conn.ws || conn.ws.readyState !== 1) {
+                reject(new Error('not_connected'));
+                return;
+            }
+            var id = String(nextId++);
+            var timer = setTimeout(function () {
+                delete conn.pending[id];
+                reject(new Error('timeout'));
+            }, REQUEST_TIMEOUT_MS);
+            conn.pending[id] = { resolve: resolve, reject: reject, timer: timer };
+            conn.ws.send(JSON.stringify({ t: 'req', e: e, p: p || {}, id: id }));
+        });
+    }
+
+    function sendAuth(conn, token) {
+        return new Promise(function (resolve) {
+            if (!conn.ws || conn.ws.readyState !== 1) { resolve(null); return; }
+            var id = String(nextId++);
+            var timer = setTimeout(function () { delete conn.pending[id]; resolve(null); }, REQUEST_TIMEOUT_MS);
+            conn.pending[id] = { resolve: resolve, reject: function () { resolve(null); }, timer: timer };
+            conn.ws.send(JSON.stringify({ t: 'auth', p: { token: token }, id: id }));
+        });
+    }
+
+    function handleRaw(conn, raw) {
+        if (raw === 'pong' || raw === 'ping') return;
+        var msg;
+        try { msg = JSON.parse(raw); } catch (_) { return; }
+        if (msg.t === 'ack' && msg.id) {
+            var pending = conn.pending[msg.id];
+            if (!pending) return;
+            delete conn.pending[msg.id];
+            clearTimeout(pending.timer);
+            pending.resolve(msg);
+            return;
+        }
+        if (msg.t !== 'ev' || !msg.e) return;
+        var p = msg.p || {};
+        if (msg.e === 'hub.ready') {
+            user.ready = true;
+            setUnread(p.unread);
+        } else if (msg.e === 'dm.new' && p.unread != null) {
+            setUnread(p.unread);
+        } else if (msg.e === 'dm.read' && p.unread != null) {
+            setUnread(p.unread);
+        } else if (msg.e === 'global.init') {
+            global.ready = true;
+        }
+        emit(msg.e, p);
+    }
+
+    function startHeartbeat(conn) {
+        stopHeartbeat(conn);
+        conn.heartbeat = setInterval(function () {
+            if (conn.ws && conn.ws.readyState === 1) {
+                try { conn.ws.send('ping'); } catch (_) { /* ignore */ }
+            }
+        }, HEARTBEAT_MS);
+    }
+
+    function stopHeartbeat(conn) {
+        if (conn.heartbeat) clearInterval(conn.heartbeat);
+        conn.heartbeat = null;
+    }
+
+    function closeConn(conn) {
+        conn.wanted = false;
+        conn.ready = false;
+        if (conn.timer) clearTimeout(conn.timer);
+        conn.timer = null;
+        stopHeartbeat(conn);
+        rejectPending(conn, 'closed');
+        if (conn.ws) {
+            try { conn.ws.close(1000, 'bye'); } catch (_) { /* ignore */ }
+        }
+        conn.ws = null;
+    }
+
+    function scheduleReconnect(conn, connectFn) {
+        if (!conn.wanted || conn.timer) return;
+        var delay = backoff(conn.attempt++);
+        conn.timer = setTimeout(function () {
+            conn.timer = null;
+            if (conn.wanted) connectFn();
+        }, delay);
+    }
+
+    // ---- user socket (DMs) ----
+
+    async function connectUser() {
+        if (!isConfigured() || !state.signedIn) return;
+        if (user.ws && user.ws.readyState <= 1) return;
+        user.wanted = true;
+        var token = await getToken();
+        if (!token || !user.wanted) {
+            scheduleReconnect(user, connectUser);
+            return;
+        }
+        var ws;
+        try {
+            ws = new WebSocket(baseUrl() + '/user/ws', ['usertypo-chat', token]);
+        } catch (_) {
+            scheduleReconnect(user, connectUser);
+            return;
+        }
+        user.ws = ws;
+        ws.addEventListener('open', function () {
+            user.attempt = 0;
+            startHeartbeat(user);
+            emit('status', { user: 'open' });
+        });
+        ws.addEventListener('message', function (ev) { handleRaw(user, String(ev.data || '')); });
+        ws.addEventListener('close', function () {
+            if (user.ws === ws) user.ws = null;
+            user.ready = false;
+            stopHeartbeat(user);
+            rejectPending(user, 'closed');
+            emit('status', { user: 'closed' });
+            scheduleReconnect(user, connectUser);
+        });
+    }
+
+    // ---- global socket (Community) ----
+
+    function connectGlobal() {
+        if (!isConfigured()) return;
+        global.wanted = true;
+        if (global.idleTimer) { clearTimeout(global.idleTimer); global.idleTimer = null; }
+        if (global.ws && global.ws.readyState <= 1) return;
+        var ws;
+        try {
+            ws = new WebSocket(baseUrl() + '/global/ws');
+        } catch (_) {
+            scheduleReconnect(global, connectGlobal);
+            return;
+        }
+        global.ws = ws;
+        ws.addEventListener('open', function () {
+            global.attempt = 0;
+            startHeartbeat(global);
+            authGlobal();
+        });
+        ws.addEventListener('message', function (ev) { handleRaw(global, String(ev.data || '')); });
+        ws.addEventListener('close', function () {
+            if (global.ws === ws) global.ws = null;
+            global.ready = false;
+            stopHeartbeat(global);
+            rejectPending(global, 'closed');
+            emit('status', { global: 'closed' });
+            scheduleReconnect(global, connectGlobal);
+        });
+    }
+
+    async function authGlobal() {
+        state.globalAuth = { canPost: false, isAdmin: false, publicId: '' };
+        if (state.signedIn) {
+            var token = await getToken();
+            var res = token ? await sendAuth(global, token) : null;
+            if (res && res.ok) {
+                state.globalAuth = { canPost: !!res.canPost, isAdmin: !!res.isAdmin, publicId: String(res.publicId || '') };
+            }
+        }
+        emit('global.auth', state.globalAuth);
+    }
+
+    /** Keep Community connected briefly after leaving it, so quick tab switches don't reconnect. */
+    function releaseGlobal() {
+        if (global.idleTimer) clearTimeout(global.idleTimer);
+        global.idleTimer = setTimeout(function () {
+            global.idleTimer = null;
+            closeConn(global);
+        }, GLOBAL_IDLE_CLOSE_MS);
+    }
+
+    // ---- auth lifecycle ----
+
+    function onAuthChange(authState) {
+        var signedIn = !!(authState && authState.isSignedIn);
+        var userId = signedIn && authState.user ? String(authState.user.id || '') : '';
+        if (signedIn === state.signedIn && userId === state.userId) return;
+        state.signedIn = signedIn;
+        state.userId = userId;
+        closeConn(user);
+        setUnread(0);
+        if (signedIn) connectUser();
+        if (global.ws) authGlobal();
+        emit('auth', { signedIn: signedIn, userId: userId });
+    }
+
+    function init() {
+        if (!isConfigured()) return;
+        if (window.usertypoAuth && typeof window.usertypoAuth.onChange === 'function') {
+            window.usertypoAuth.onChange(onAuthChange);
+        }
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible' && state.signedIn && !user.ws) {
+                user.attempt = 0;
+                connectUser();
+            }
+        });
+    }
+
+    window.usertypoChat = {
+        isConfigured: isConfigured,
+        on: on,
+        off: off,
+        getState: function () {
+            return {
+                signedIn: state.signedIn,
+                userId: state.userId,
+                unread: state.unread,
+                globalAuth: Object.assign({}, state.globalAuth),
+                userReady: user.ready,
+                globalReady: global.ready,
+            };
+        },
+        connectGlobal: connectGlobal,
+        releaseGlobal: releaseGlobal,
+        globalHistory: function (before) { return request(global, 'global.history', { before: before || 0 }); },
+        sendGlobal: function (body) { return request(global, 'global.send', { body: body }); },
+        deleteGlobal: function (id) { return request(global, 'global.delete', { id: id }); },
+        listConversations: function () { return request(user, 'conv.list', {}); },
+        dmHistory: function (peerId, before) { return request(user, 'dm.history', { peerId: peerId, before: before || 0 }); },
+        sendDm: function (peerId, body) { return request(user, 'dm.send', { peerId: peerId, body: body }); },
+        markRead: function (peerId) { return request(user, 'dm.read', { peerId: peerId }); },
+        /** Opens the chat box: {view:'community'} or {peerId}. */
+        open: function (opts) {
+            if (window.usertypoChatBox && typeof window.usertypoChatBox.open === 'function') {
+                window.usertypoChatBox.open(opts || { view: 'community' });
+            }
+        },
+        close: function () {
+            if (window.usertypoChatBox) window.usertypoChatBox.close();
+        },
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();
