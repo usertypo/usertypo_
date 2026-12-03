@@ -653,7 +653,13 @@
         <div class="absolute top-0 left-8 z-20 pt-1 max-w-md">
             <h1 id="lobby-room-name" class="text-3xl md:text-4xl font-display font-bold text-on-surface tracking-tight leading-tight">
                 Private Room</h1>
-            <p id="lobby-room-id" class="text-on-surface-variant font-body text-sm mt-1">Connecting…</p>
+            <div class="flex items-center gap-1 mt-1">
+                <p id="lobby-room-id" class="text-on-surface-variant font-body text-sm">Connecting…</p>
+                <button id="lobby-copy-room-id-btn" type="button" title="Copy Room ID" aria-label="Copy Room ID"
+                    class="hidden text-slate-400 hover:text-primary transition-colors flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/5 shrink-0">
+                    <span class="material-symbols-outlined text-[16px]" id="lobby-copy-room-id-icon">content_copy</span>
+                </button>
+            </div>
             <div class="w-full h-px bg-white/10 my-3"></div>
             <div id="lobby-test-config" class="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant font-body">
                 <span id="lobby-mode-text" class="text-on-surface/90">30 seconds</span>

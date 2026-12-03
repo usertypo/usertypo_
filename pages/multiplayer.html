@@ -1,4 +1,41 @@
 <style type="text/css">
+    .mp-toggle-track {
+        width: 2.5rem; height: 1.375rem;
+        background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+        background-image: none;
+        border-radius: 9999px;
+        position: relative;
+        cursor: pointer;
+        transition: background 0.25s ease;
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        flex-shrink: 0;
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+    }
+    .mp-toggle-track.on {
+        background: var(--theme-primary);
+        border-color: var(--theme-primary);
+        box-shadow: 0 0 8px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4));
+    }
+    .mp-toggle-track:focus-visible {
+        outline: 2px solid rgba(var(--theme-primary-rgb), 0.6);
+        outline-offset: 2px;
+    }
+    .mp-toggle-thumb {
+        position: absolute;
+        top: 0.1875rem; left: 0.1875rem;
+        width: 0.875rem; height: 0.875rem;
+        background: rgba(170,185,200,0.7);
+        border-radius: 9999px;
+        z-index: 1;
+        transition: transform 0.25s cubic-bezier(0.16,1,0.3,1), background 0.25s ease;
+    }
+    .mp-toggle-track.on .mp-toggle-thumb {
+        transform: translateX(1.125rem);
+        background: #0d1117;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
         .panel-surface {
             background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4)) !important;
             background-image: none !important;
@@ -260,16 +297,15 @@
                     </div>
 
                     <!-- Visibility -->
-                    <div>
-                        <label
-                            class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Visibility</label>
-                        <div id="btn-private" role="switch" aria-checked="false" tabindex="0"
-                            class="flex items-center justify-center gap-2 text-slate-400 border border-white/5 bg-black/20 h-10 px-4 rounded-xl cursor-pointer w-full transition-all hover:border-white/50 hover:bg-white/5 hover:text-white group">
-                            <span class="material-symbols-outlined text-[0.959rem]">lock</span>
-                            <span
-                                class="text-sm font-semibold text-slate-300 group-hover:text-white transition-colors">private room</span>
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="flex flex-col min-w-0">
+                            <p class="text-sm font-semibold text-slate-200">Private room</p>
+                            <p id="create-room-visibility-hint" class="text-xs text-slate-500">Anyone can find and join this room from the Join a Room list.</p>
                         </div>
-                        <p id="create-room-visibility-hint" class="text-xs text-slate-500 mt-2">Public: anyone can find and join this room from the Join a Room list.</p>
+                        <div id="btn-private" class="mp-toggle-track" role="switch" aria-checked="false"
+                            aria-label="Private room" tabindex="0">
+                            <div class="mp-toggle-thumb"></div>
+                        </div>
                     </div>
 
                     <!-- Submit Action -->
@@ -698,12 +734,13 @@ window.__spaPageInit = function() {
                         window.usertypoMultiplayer?.describeConfig(config) || (config.amount + ' seconds'),
                         players + '/' + maxPlayers + ' players',
                         'host ' + (room.hostName || 'Player'),
-                    ].join(' · ');
+                        inRace ? (room.state === 'finished' ? 'on results' : 'in race') : '',
+                    ].filter(Boolean).join(' · ');
                     const joinButton = document.createElement('button');
                     joinButton.type = 'button';
                     joinButton.className = 'px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
-                    joinButton.textContent = isFull ? 'Full' : (inRace ? 'In race' : 'Join');
-                    joinButton.disabled = isFull || inRace;
+                    joinButton.textContent = isFull ? 'Full' : 'Join';
+                    joinButton.disabled = isFull;
                     joinButton.addEventListener('click', async () => {
                         joinButton.disabled = true;
                         try {
@@ -945,7 +982,7 @@ window.__spaPageInit = function() {
             const visibilityHint = document.getElementById('create-room-visibility-hint');
 
             function isPrivateRoomSelected() {
-                return !!(toggleBtnPrivate && toggleBtnPrivate.classList.contains('text-primary'));
+                return !!(toggleBtnPrivate && toggleBtnPrivate.classList.contains('on'));
             }
 
             function syncPrivateToggleState() {
@@ -953,14 +990,14 @@ window.__spaPageInit = function() {
                 if (toggleBtnPrivate) toggleBtnPrivate.setAttribute('aria-checked', on ? 'true' : 'false');
                 if (visibilityHint) {
                     visibilityHint.textContent = on
-                        ? 'Private: only people with the Room ID can join.'
-                        : 'Public: anyone can find and join this room from the Join a Room list.';
+                        ? 'Only people with the Room ID can join.'
+                        : 'Anyone can find and join this room from the Join a Room list.';
                 }
             }
 
             if (toggleBtnPrivate) {
                 toggleBtnPrivate.addEventListener('click', () => {
-                    toggleModalSetting(toggleBtnPrivate);
+                    toggleBtnPrivate.classList.toggle('on');
                     syncPrivateToggleState();
                 });
                 toggleBtnPrivate.addEventListener('keydown', (e) => {
@@ -990,7 +1027,8 @@ window.__spaPageInit = function() {
                     }
                 }
 
-                [toggleBtnPunct, toggleBtnNum, toggleBtnPrivate].forEach(btn => {
+                if (toggleBtnPrivate) toggleBtnPrivate.classList.remove('on');
+                [toggleBtnPunct, toggleBtnNum].forEach(btn => {
                     if (btn && btn.classList.contains('text-primary')) {
                         toggleModalSetting(btn);
                     }

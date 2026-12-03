@@ -46,6 +46,8 @@ interface Player {
     consistency?: number;
   } | null;
   finishedAt: number | null;
+  /** Custom rooms: when this player started typing (late joiners join mid-race). Null = room.startsAt. */
+  raceStartedAt?: number | null;
   leftMidGame: boolean;
   snapshots: Array<[number, number, number, number]>;
   lastSnapshotAt: number;
@@ -624,18 +626,27 @@ export class MultiplayerHub implements DurableObject {
         } as Profile);
       }
       const existing = room.players[userId];
+      let added: Player | null = null;
       if (!existing) {
         if (this.occupiedSlots(room) >= room.maxPlayers) {
           return Response.json({ ok: false, error: 'room_full' }, { status: 400 });
         }
         if (!room.allowedUserIds.includes(userId)) room.allowedUserIds.push(userId);
-        room.players[userId] = this.createPlayer(userId, this.nextPlayerIndex(room));
+        added = this.createPlayer(userId, this.nextPlayerIndex(room));
+        room.players[userId] = added;
       } else if (existing.status === 'left') {
         if (this.occupiedSlots(room) >= room.maxPlayers) {
           return Response.json({ ok: false, error: 'room_full' }, { status: 400 });
         }
         if (!room.allowedUserIds.includes(userId)) room.allowedUserIds.push(userId);
-        room.players[userId] = this.createPlayer(userId, existing.index);
+        added = this.createPlayer(userId, existing.index);
+        room.players[userId] = added;
+      }
+      // Late joiners land in whatever the room is doing: mid-race they type with
+      // everyone (own clock); on the results screen they wait there for the next lobby.
+      if (added && room.state === 'racing') {
+        added.status = 'racing';
+        added.raceStartedAt = Date.now();
       }
       if (typeof body.mobile === 'boolean' && room.players[userId]) {
         room.players[userId].mobile = body.mobile;
@@ -1290,6 +1301,7 @@ export class MultiplayerHub implements DurableObject {
       startsAt: room.startsAt,
       startsInMs: room.startsAt ? Math.max(0, room.startsAt - Date.now()) : 0,
       endsAt,
+      endsInMs: endsAt ? Math.max(0, endsAt - Date.now()) : null,
       config: room.config,
       words: room.prompt.words,
       textHash: room.prompt.textHash,
@@ -1523,6 +1535,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private resetPlayerForLobby(player: Player) {
+    player.raceStartedAt = null;
     player.ready = false;
     player.status = 'waiting';
     player.sequence = 0;
@@ -1691,7 +1704,13 @@ export class MultiplayerHub implements DurableObject {
     }
   }
 
+  /** Start of this player's typing clock (late joiners start after room.startsAt). */
+  private playerStartAt(player: Player, room: Room): number | null {
+    return player.raceStartedAt || room.startsAt;
+  }
+
   private playerResult(player: Player, room: Room): Array<string | number> {
+    const startAt = this.playerStartAt(player, room);
     const progress = room.config.mode === 'words'
       ? Math.min(100, Math.round((player.completedWords / room.prompt.targetWordCount) * 100))
       : Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
@@ -1701,13 +1720,13 @@ export class MultiplayerHub implements DurableObject {
     const errorsMade = fs?.errorsMade ?? Math.max(0, rawChars - validChars);
     const extraChars = fs?.extraChars ?? 0;
     const displaySeconds = fs?.displaySeconds ?? (
-      player.finishedAt && room.startsAt
-        ? Math.floor((player.finishedAt - room.startsAt) / 1000)
+      player.finishedAt && startAt
+        ? Math.floor((player.finishedAt - startAt) / 1000)
         : 0
     );
     // Match live race:progress WPM (continuous elapsed). Floored seconds inflated finals vs LB.
-    const elapsedMinutes = (player.finishedAt && room.startsAt)
-      ? Math.max((player.finishedAt - room.startsAt) / 60_000, 1 / 120)
+    const elapsedMinutes = (player.finishedAt && startAt)
+      ? Math.max((player.finishedAt - startAt) / 60_000, 1 / 120)
       : (fs?.displaySeconds != null
         ? Math.max(displaySeconds / 60, 2 / 60)
         : Math.max(displaySeconds / 60, 1 / 120));
@@ -2088,6 +2107,15 @@ export class MultiplayerHub implements DurableObject {
         if (!player || player.status === 'left') throw new Error('room_unavailable');
         player.joined = true;
         player.status = player.status === 'left' ? 'waiting' : player.status;
+        if (
+          room.type === 'custom'
+          && room.state === 'racing'
+          && player.raceStartedAt
+          && player.status === 'racing'
+          && player.sequence === 0
+        ) {
+          player.raceStartedAt = Date.now();
+        }
         this.userToRoom.set(userId, room.id);
 
         // Refresh levels/names for anyone still stuck at the level-1 stub.
@@ -2269,7 +2297,8 @@ export class MultiplayerHub implements DurableObject {
         player.completedWords = completedWords;
         player.totalKeystrokes = totalKeystrokes;
         player.correctChars = this.cumulativeCorrectChars(room, completedWords);
-        player.wpm = (player.correctChars / 5) / Math.max((Date.now() - (room.startsAt || Date.now())) / 60_000, 1 / 120);
+        const playerStart = this.playerStartAt(player, room);
+        player.wpm = (player.correctChars / 5) / Math.max((Date.now() - (playerStart || Date.now())) / 60_000, 1 / 120);
         player.accuracy = totalKeystrokes > 0
           ? (player.correctChars / totalKeystrokes) * 100
           : 100;
@@ -2283,7 +2312,7 @@ export class MultiplayerHub implements DurableObject {
           player.finishedAt = Date.now();
           await this.maybeFinishRoom(room);
         }
-        const elapsed = room.startsAt ? Math.max((Date.now() - room.startsAt) / 60_000, 1 / 120) : 1;
+        const elapsed = playerStart ? Math.max((Date.now() - playerStart) / 60_000, 1 / 120) : 1;
         const wpm = (player.correctChars / 5) / elapsed;
         const progress = room.config.mode === 'words'
           ? Math.round((completedWords / room.prompt.targetWordCount) * 100)

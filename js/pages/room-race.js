@@ -23,6 +23,8 @@
         var selfUserId = '';
         var selfIndex = -1;
         var startedAt = 0;
+        /** Local time when the shared time-mode clock runs out (late joiners get less than the full amount). */
+        var raceEndsAtLocal = 0;
         var currentWordIndex = 0;
         var currentCharIndex = 0;
         var completedWords = 0;
@@ -550,7 +552,7 @@
                 var inRoom = {};
                 (room && room.players || []).forEach(function (player) { inRoom[player.userId] = true; });
                 var friends = (data.friends || []).filter(function (friend) {
-                    return friend && friend.user_id && !inRoom[friend.user_id];
+                    return friend && friend.user_id && friend.is_online && !inRoom[friend.user_id];
                 }).sort(function (a, b) {
                     return (b.is_online ? 1 : 0) - (a.is_online ? 1 : 0);
                 });
@@ -558,7 +560,7 @@
                     await window.usertypoProgression.attachToList(friends, 'user_id');
                 }
                 if (!friends.length) {
-                    list.innerHTML = '<p class="text-xs text-slate-500 italic px-2 py-3">No friends available to invite.</p>';
+                    list.innerHTML = '<p class="text-xs text-slate-500 italic px-2 py-3">No friends online right now.</p>';
                     return;
                 }
                 list.innerHTML = friends.map(function (friend) {
@@ -839,6 +841,13 @@
                 if (!invitePanelOpen) return;
                 if (!event.target.closest('#invite-menu-container')) setInvitePanelOpen(false);
             }, { signal: signal });
+
+            var lobbyCopyRoomIdBtn = document.getElementById('lobby-copy-room-id-btn');
+            if (lobbyCopyRoomIdBtn) {
+                lobbyCopyRoomIdBtn.addEventListener('click', function () {
+                    if (roomCode) copyText(roomCode, 'lobby-copy-room-id-icon');
+                }, { signal: signal });
+            }
 
             var copyRoomIdBtn = document.getElementById('copy-room-id-btn');
             var copyJoinLinkBtn = document.getElementById('copy-join-link-btn');
@@ -1226,6 +1235,9 @@
             }
             var unlockDelay = raceUnlockDelayMs(payload);
             startedAt = Date.now() + unlockDelay;
+            raceEndsAtLocal = (payload.endsInMs != null && Number.isFinite(Number(payload.endsInMs)))
+                ? Date.now() + Number(payload.endsInMs)
+                : 0;
             var self = room.players.find(function (player) { return player.userId === selfUserId; });
             selfIndex = self ? self.index : 0;
             currentWordIndex = 0;
@@ -1382,6 +1394,7 @@
             var modifiers = document.getElementById('lobby-modifiers-text');
             if (title) title.textContent = room.roomName || 'Private Room';
             if (id) id.textContent = 'Room ID: ' + roomCode;
+            document.getElementById('lobby-copy-room-id-btn')?.classList.toggle('hidden', !roomCode);
             if (inviteId) inviteId.textContent = roomCode;
             if (inviteLink) inviteLink.textContent = getJoinLink();
             if (mode) mode.textContent = config.mode === 'words'
@@ -2062,10 +2075,12 @@
             if (accuracyDisplay) accuracyDisplay.textContent = metrics.accuracy + '%';
             var percentage;
             if (config.mode === 'time') {
-                var elapsed = Math.max(0, (Date.now() - startedAt) / 1000);
-                var remaining = Math.max(0, Math.ceil(config.amount - elapsed));
+                var totalMs = config.amount * 1000;
+                var endsAt = raceEndsAtLocal || (startedAt + totalMs);
+                var remainingMs = Math.max(0, endsAt - Date.now());
+                var remaining = Math.ceil(remainingMs / 1000);
                 if (progressDisplay) progressDisplay.textContent = remaining;
-                percentage = Math.min(100, (elapsed / config.amount) * 100);
+                percentage = Math.min(100, Math.max(0, ((totalMs - remainingMs) / totalMs) * 100));
                 if (remaining === 0) {
                     state = 'waiting-result';
                     clearInterval(updateTimer);
@@ -2476,7 +2491,12 @@
         }
 
         function bindEvents() {
-            listen('room-state', function (event) { renderLobby(event.detail); });
+            listen('room-state', function (event) {
+                renderLobby(event.detail);
+                if (state === 'racing' || state === 'countdown' || state === 'waiting-result') {
+                    renderLeaderboard();
+                }
+            });
             listen('room-closed', function (event) { handleRoomClosed(event.detail); });
             listen('race-countdown', function (event) {
                 var payload = event.detail;
@@ -2660,6 +2680,7 @@
             var inviteIdEl = document.getElementById('invite-panel-room-id');
             if (titleEl) titleEl.textContent = roomNameHint || 'Private Room';
             if (idEl) idEl.textContent = roomCode ? ('Room ID: ' + roomCode) : 'Connecting…';
+            document.getElementById('lobby-copy-room-id-btn')?.classList.toggle('hidden', !roomCode);
             if (inviteIdEl && roomCode) inviteIdEl.textContent = roomCode;
             setFooterCompact(true);
             bindLobbyUI();
