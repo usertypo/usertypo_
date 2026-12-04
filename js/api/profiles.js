@@ -536,14 +536,39 @@
         if (!window.usertypoAuth) return;
 
         var lastSyncedKey = null;
-        window.usertypoAuth.onChange(function (state) {
-            // Sync when the user changes or their profile is updated (e.g. after the username
-            // step during sign-up), not on every auth notification such as token refreshes.
-            var key = state && state.isSignedIn && state.user
-                ? state.user.id + '|' + String(state.user.updatedAt || '')
-                : null;
+        var retryTimer = null;
+        var SYNC_RETRY_MS = 30000;
+
+        function authSyncKey(state) {
+            if (!state || !state.isSignedIn || !state.user) return null;
+            var updatedAt = state.user.updatedAt;
+            var stamp = updatedAt && typeof updatedAt.getTime === 'function'
+                ? updatedAt.getTime()
+                : String(updatedAt || '');
+            return state.user.id + '|' + stamp;
+        }
+
+        function scheduleRetry() {
+            if (retryTimer) return;
+            retryTimer = setTimeout(function () {
+                retryTimer = null;
+                lastSyncedKey = null;
+                syncFromAuth(window.usertypoAuth.getState());
+            }, SYNC_RETRY_MS);
+        }
+
+        window.usertypoAuth.onChange(syncFromAuth);
+
+        function syncFromAuth(state) {
+            // Sync when the user changes or their Clerk profile is updated, not on every
+            // auth notification such as token refreshes. Failed syncs retry after 30s.
+            var key = authSyncKey(state);
             if (key === lastSyncedKey) return;
             lastSyncedKey = key;
+            if (retryTimer) {
+                clearTimeout(retryTimer);
+                retryTimer = null;
+            }
 
             if (!state || !state.isSignedIn || !state.user) {
                 clearProfileCache();
@@ -583,8 +608,9 @@
                     if (window.usertypoDb && typeof window.usertypoDb.debugAuth === 'function') {
                         window.usertypoDb.debugAuth();
                     }
+                    scheduleRetry();
                 });
-        });
+        }
     }
 
     if (document.readyState === 'loading') {

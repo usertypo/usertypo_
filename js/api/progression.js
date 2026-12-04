@@ -146,19 +146,41 @@
         return { skipped: false, client: client, userId: state.user.id };
     }
 
+    // Loop guard: at most one network fetch of my progression every MINE_MIN_GAP_MS.
+    // A forced call never gets stale data: it waits for the gap, then fetches fresh.
+    // Forced calls made while one is already waiting share that single fetch.
     var inFlightMine = null;
+    var pendingForcedMine = null;
     var lastMineFetchAt = 0;
-    var MINE_MIN_GAP_MS = 10000; // never fetch my progression more than once per 10s, even when forced
+    var MINE_MIN_GAP_MS = 5000;
 
-    function getMine(options) {
-        var force = !!(options && options.force);
-        if (inFlightMine) return inFlightMine;
-        if (cached && (!force || Date.now() - lastMineFetchAt < MINE_MIN_GAP_MS)) {
-            return Promise.resolve(cached);
-        }
+    function startMineFetch() {
         lastMineFetchAt = Date.now();
         inFlightMine = fetchMine().finally(function () { inFlightMine = null; });
         return inFlightMine;
+    }
+
+    function getMine(options) {
+        var force = !!(options && options.force);
+        if (!force) {
+            if (cached) return Promise.resolve(cached);
+            if (inFlightMine) return inFlightMine;
+            return startMineFetch();
+        }
+        if (pendingForcedMine) return pendingForcedMine;
+        var prior = inFlightMine || Promise.resolve();
+        pendingForcedMine = prior
+            .catch(function () { /* the forced fetch below retries */ })
+            .then(function () {
+                var wait = lastMineFetchAt + MINE_MIN_GAP_MS - Date.now();
+                if (wait <= 0) return null;
+                return new Promise(function (resolve) { setTimeout(resolve, wait); });
+            })
+            .then(function () {
+                pendingForcedMine = null;
+                return startMineFetch();
+            });
+        return pendingForcedMine;
     }
 
     async function fetchMine() {

@@ -62,7 +62,9 @@
         var session = clerk.session;
         return [
             user.id,
-            user.updatedAt ? String(user.updatedAt) : '',
+            user.updatedAt && typeof user.updatedAt.getTime === 'function'
+                ? String(user.updatedAt.getTime())
+                : String(user.updatedAt || ''),
             session && session.id ? session.id : '',
         ].join('|');
     }
