@@ -138,14 +138,16 @@
 
     /** Keeps the whole header visible: the box starts just under it. */
     function placeBelowHeader() {
+        // Use sizes, not positions: on scrolled pages (e.g. /admin) the header has moved up and the
+        // footer sits far below the screen, which used to give a too-small top and a negative bottom.
         var header = document.querySelector('header') || document.getElementById('header-left');
-        var bottom = header ? header.getBoundingClientRect().bottom : 0;
-        if (bottom > 0 && bottom < window.innerHeight / 3) els.modal.style.setProperty('--chat-top', Math.round(bottom + 8) + 'px');
+        var top = header ? Math.max(header.getBoundingClientRect().bottom, header.offsetHeight) : 0;
+        if (top > 0 && top < window.innerHeight / 3) els.modal.style.setProperty('--chat-top', Math.round(top + 8) + 'px');
         else els.modal.style.removeProperty('--chat-top');
         // Leave room under the box for the footer (CSS keeps a minimum when it's hidden).
         var footer = document.getElementById('spa-shell-footer');
-        var ft = footer && footer.offsetParent !== null ? footer.getBoundingClientRect().top : 0;
-        if (ft > window.innerHeight / 2) els.modal.style.setProperty('--chat-bottom', Math.round(window.innerHeight - ft + 6) + 'px');
+        var fh = footer && footer.offsetParent !== null ? footer.offsetHeight : 0;
+        if (fh > 0 && fh < window.innerHeight / 4) els.modal.style.setProperty('--chat-bottom', Math.round(Math.max(fh + 6, 40)) + 'px');
         else els.modal.style.removeProperty('--chat-bottom');
     }
 
