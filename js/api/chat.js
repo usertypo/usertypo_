@@ -12,7 +12,8 @@
 
     var REQUEST_TIMEOUT_MS = 10000;
     var HEARTBEAT_MS = 30000;
-    var GLOBAL_IDLE_CLOSE_MS = 60000;
+    // Hibernated sockets cost almost nothing, and reconnecting is the slow part, so keep it a while.
+    var GLOBAL_IDLE_CLOSE_MS = 15 * 60 * 1000;
 
     var handlers = {};
     var nextId = 1;

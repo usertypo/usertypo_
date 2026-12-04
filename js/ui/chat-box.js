@@ -23,6 +23,23 @@
     var convs = {};          // peerId → {lastBody, lastAt, unread}
     var thread = { key: '', messages: [], oldestId: 0, hasMore: true, loading: false };
     var search = '';
+    // Last messages per thread (memory; Community also in localStorage) so reopening is instant.
+    var threadCache = {};
+    var COMMUNITY_CACHE_KEY = 'usertypo.chat.community.v1';
+    var pendingSeq = 0;
+    try {
+        var savedCommunity = JSON.parse(localStorage.getItem(COMMUNITY_CACHE_KEY) || 'null');
+        if (Array.isArray(savedCommunity)) threadCache[COMMUNITY] = savedCommunity;
+    } catch (_) { /* private mode or bad JSON */ }
+
+    function cacheThread() {
+        if (!thread.key) return;
+        var real = thread.messages.filter(function (m) { return !m.pending; }).slice(-50);
+        threadCache[thread.key] = real;
+        if (thread.key === COMMUNITY) {
+            try { localStorage.setItem(COMMUNITY_CACHE_KEY, JSON.stringify(real)); } catch (_) { /* full or private */ }
+        }
+    }
 
     function chat() { return window.usertypoChat; }
 
@@ -257,6 +274,12 @@
         renderList();
         renderThreadHeader();
         renderComposer();
+        // Show what we had last time straight away; fresh messages merge in when they arrive.
+        var cached = threadCache[target];
+        if (cached && cached.length && (target !== ADMIN || isAdmin())) {
+            addMessages(cached.slice(), false);
+            renderMessages(false);
+        }
 
         if (target === ADMIN) {
             c.connectGlobal();
@@ -385,12 +408,12 @@
             if (!mine && signedIn()) actions += '<button type="button" class="chat-msg-action" data-chat-report="' + m.id + '" title="Report"><span class="material-symbols-outlined">flag</span></button>';
             if (auth.isAdmin) actions += '<button type="button" class="chat-msg-action" data-chat-delete="' + m.id + '" title="Delete"><span class="material-symbols-outlined">delete</span></button>';
         }
-        return '<div class="chat-line' + (mine ? ' is-mine' : '') + (grouped ? ' is-grouped' : '') + '" data-msg-id="' + m.id + '">' +
+        return '<div class="chat-line' + (mine ? ' is-mine' : '') + (grouped ? ' is-grouped' : '') + (m.pending ? ' is-pending' : '') + '" data-msg-id="' + m.id + '">' +
             avatarHtml +
             '<div class="chat-line-stack">' + nameHtml +
             '<div class="chat-bubble">' + esc(m.body) + '</div>' +
-            '<span class="chat-line-time">' + esc(timeLabel(m.at)) + '</span></div>' +
-            (actions ? '<div class="chat-line-actions">' + actions + '</div>' : '') +
+            '<span class="chat-line-time">' + (m.pending ? 'Sending…' : esc(timeLabel(m.at))) + '</span></div>' +
+            (actions && !m.pending ? '<div class="chat-line-actions">' + actions + '</div>' : '') +
             '</div>';
     }
 
@@ -404,6 +427,7 @@
             html += '<div class="chat-empty">' + (current === ADMIN ? 'Nothing flagged yet.' : 'No messages yet. Say hi!') + '</div>';
         }
         thread.messages.forEach(function (m, i) { html += messageHtml(m, thread.messages[i - 1]); });
+        cacheThread();
         el.innerHTML = html;
         if (keepPosition) el.scrollTop = el.scrollHeight - prevHeight + prevTop;
         else el.scrollTop = el.scrollHeight;
@@ -419,7 +443,9 @@
         thread.messages.forEach(function (m) { known[m.id] = true; });
         var fresh = (list || []).filter(function (m) { return !known[m.id]; });
         thread.messages = prepend ? fresh.concat(thread.messages) : thread.messages.concat(fresh);
-        if (thread.messages.length) thread.oldestId = thread.messages[0].id;
+        for (var i = 0; i < thread.messages.length; i++) {
+            if (!thread.messages[i].pending) { thread.oldestId = thread.messages[i].id; break; }
+        }
     }
 
     async function loadOlder(initial) {
@@ -473,33 +499,60 @@
         autosize();
     }
 
+    /** Sends right away on screen; the server's copy replaces it when the ack arrives. */
     async function submit(ev) {
         if (ev) ev.preventDefault();
         var body = els.input.value;
-        if (!body.trim()) return;
+        if (!body.trim() || Array.from(body).length > MAX_CHARS) return;
         var c = chat();
         var target = current;
-        els.send.disabled = true;
+        var st = c.getState();
+        var temp = {
+            id: -(++pendingSeq), pending: true, body: body.trim(), at: Date.now(),
+            userId: st.userId, publicId: st.globalAuth.publicId, from: st.userId, to: target,
+        };
+        els.input.value = '';
+        updateCounter();
+        els.input.focus();
+        if (target === current) {
+            addMessages([temp], false);
+            renderMessages(false);
+        }
+
+        function dropTemp(restoreText) {
+            if (thread.key === target) {
+                thread.messages = thread.messages.filter(function (m) { return m.id !== temp.id; });
+                renderMessages(true);
+            }
+            if (restoreText && !els.input.value) {
+                els.input.value = body;
+                updateCounter();
+            }
+        }
+
         try {
             var res = target === COMMUNITY ? await c.sendGlobal(body) : await c.sendDm(target, body);
             if (!res || !res.ok) {
+                dropTemp(true);
                 toast(ERRORS[(res && res.error) || ''] || 'Message didn’t send.');
                 return;
             }
-            els.input.value = '';
-            if (target === current && res.message) {
-                addMessages([res.message], false);
-                renderMessages(false);
+            if (thread.key === target && res.message) {
+                var idx = -1;
+                for (var i = 0; i < thread.messages.length; i++) if (thread.messages[i].id === temp.id) { idx = i; break; }
+                var already = thread.messages.some(function (m) { return m.id === res.message.id; });
+                if (idx !== -1 && !already) thread.messages[idx] = res.message;
+                else if (idx !== -1) thread.messages.splice(idx, 1);
+                else if (!already) thread.messages.push(res.message);
+                renderMessages(!nearBottom());
             }
             if (target !== COMMUNITY && res.message) {
                 convs[target] = { peerId: target, lastBody: res.message.body.slice(0, 140), lastAt: res.message.at, unread: 0 };
                 renderList();
             }
         } catch (err) {
+            dropTemp(true);
             toast(ERRORS[err && err.message] || 'Message didn’t send.');
-        } finally {
-            updateCounter();
-            els.input.focus();
         }
     }
 
@@ -611,10 +664,15 @@
     function wireEvents() {
         var c = chat();
         c.on('global.init', function (p) {
+            var fresh = p.messages || [];
+            threadCache[COMMUNITY] = fresh.slice(-50);
+            try { localStorage.setItem(COMMUNITY_CACHE_KEY, JSON.stringify(threadCache[COMMUNITY])); } catch (_) { /* ignore */ }
             if (!isOpen || current !== COMMUNITY) return;
+            // Replace the cached copy (messages may have been deleted) but keep anything still sending.
+            var pending = thread.messages.filter(function (m) { return m.pending; });
             thread.messages = [];
-            thread.hasMore = (p.messages || []).length >= 50;
-            addMessages(p.messages || [], false);
+            thread.hasMore = fresh.length >= 50;
+            addMessages(fresh.concat(pending), false);
             renderMessages(false);
         });
         c.on('global.auth', function () {
@@ -778,6 +836,10 @@
             if (isOpen) close();
             else open({ view: COMMUNITY });
         });
+        // Start connecting to Community as soon as the pointer heads for the button.
+        var warm = function () { if (!isOpen) { chat().connectGlobal(); chat().releaseGlobal(); } };
+        btn.addEventListener('pointerenter', warm);
+        btn.addEventListener('focus', warm);
         bind();
     }
 

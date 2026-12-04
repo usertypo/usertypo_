@@ -92,6 +92,8 @@ export class UserHub extends DurableObject<Env> {
         return;
       case 'dm.history':
         if (!peerId) return ack(ws, msg.id, { ok: false, error: 'bad_peer' });
+        // Warm the send checks while the user reads, so their first message doesn't wait on Supabase.
+        this.ctx.waitUntil(Promise.all([this.ownProfile(userId), this.allowed(userId, peerId)]).catch(() => {}));
         ack(ws, msg.id, { ok: true, messages: await this.history(userId, peerId, parseCursor(msg.p.before)) });
         return;
       case 'dm.read':
@@ -130,9 +132,10 @@ export class UserHub extends DurableObject<Env> {
     if (!cleaned.ok) return ack(ws, id, { ok: false, error: cleaned.error });
     if (!this.limiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
 
-    const profile = await this.ownProfile(userId);
+    // Both checks at once (each is cached in DO storage, so usually no network at all).
+    const [profile, ok] = await Promise.all([this.ownProfile(userId), this.allowed(userId, peerId)]);
     if (profile.isBanned) return ack(ws, id, { ok: false, error: 'banned' });
-    if (!(await this.allowed(userId, peerId))) return ack(ws, id, { ok: false, error: 'not_friends' });
+    if (!ok) return ack(ws, id, { ok: false, error: 'not_friends' });
 
     const now = Date.now();
     const preview = cleaned.body.slice(0, 140);
@@ -167,18 +170,33 @@ export class UserHub extends DurableObject<Env> {
     );
   }
 
+  // Memory is wiped when the object hibernates between messages, so these caches are
+  // backed by the object's own storage (local, ~1 ms) to avoid Supabase round trips on every send.
   private async ownProfile(userId: string): Promise<ChatProfile> {
-    if (this.profile && Date.now() - this.profile.at < PROFILE_TTL_MS) return this.profile.value;
+    const now = Date.now();
+    if (!this.profile || now - this.profile.at >= PROFILE_TTL_MS) {
+      const stored = await this.ctx.storage.get<{ value: ChatProfile; at: number }>('profile');
+      if (stored && stored.value.userId === userId) this.profile = stored;
+    }
+    if (this.profile && now - this.profile.at < PROFILE_TTL_MS) return this.profile.value;
     const value = await getChatProfile(this.env, userId);
     this.profile = { value, at: Date.now() };
+    await this.ctx.storage.put('profile', this.profile);
     return value;
   }
 
   private async allowed(userId: string, peerId: string): Promise<boolean> {
-    const cached = this.permissions.get(peerId);
-    if (cached && Date.now() - cached.at < PERMISSION_TTL_MS) return cached.ok;
+    const now = Date.now();
+    let cached = this.permissions.get(peerId);
+    if (!cached || now - cached.at >= PERMISSION_TTL_MS) {
+      cached = await this.ctx.storage.get<{ ok: boolean; at: number }>(`perm:${peerId}`);
+      if (cached) this.permissions.set(peerId, cached);
+    }
+    if (cached && now - cached.at < PERMISSION_TTL_MS) return cached.ok;
     const ok = await canDirectMessage(this.env, userId, peerId);
-    this.permissions.set(peerId, { ok, at: Date.now() });
+    const entry = { ok, at: Date.now() };
+    this.permissions.set(peerId, entry);
+    await this.ctx.storage.put(`perm:${peerId}`, entry);
     return ok;
   }
 

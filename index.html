@@ -1039,6 +1039,7 @@
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
             border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
         }
+        .chat-line.is-pending .chat-bubble { opacity: 0.6; }
         .chat-line-time { font-size: 0.6rem; color: var(--theme-text-muted, #64748b); padding: 0.15rem 0.6rem 0; white-space: nowrap; }
         .chat-line-actions { align-self: center; display: flex; gap: 0.25rem; opacity: 0; transition: opacity 0.15s ease; }
         .chat-line:hover .chat-line-actions, .chat-line:focus-within .chat-line-actions { opacity: 1; }
@@ -2326,9 +2327,9 @@
     <script src="js/api/presence.js?v=2"></script>
     <script src="js/api/notifications.js?v=16"></script>
     <script src="js/api/friend-online-notify.js?v=3"></script>
-    <script src="js/api/chat.js?v=4"></script>
+    <script src="js/api/chat.js?v=5"></script>
     <script src="js/api/admin.js?v=16"></script>
-    <script src="js/ui/chat-box.js?v=5"></script>
+    <script src="js/ui/chat-box.js?v=6"></script>
     <script src="js/api/dwell.js?v=1"></script>
     <script src="js/ui/announcement.js?v=5"></script>
     <script src="js/ui/score-axis.js?v=2"></script>

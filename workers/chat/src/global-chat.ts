@@ -25,6 +25,7 @@ const PROFILE_TTL_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SOCKETS = 5000;
 const LEVEL_TTL_MS = 10 * 60_000;
+const RECENT_VERSION = 1;
 const REPORT_REASONS = ['Spam', 'Harassment', 'Hate speech', 'Inappropriate', 'Other'];
 
 function rowToMessage(row: Record<string, unknown>): GlobalMessage {
@@ -68,14 +69,13 @@ export class GlobalChat extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length >= MAX_SOCKETS) {
       return Response.json({ ok: false, error: 'busy' }, { status: 503 });
     }
-    if ((await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
-    }
+    this.ctx.waitUntil(this.ensureAlarm());
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ profile: null, profileAt: 0 } satisfies Attachment);
-    event(server, 'global.init', { messages: await this.withLevels(await this.latest()) });
+    // Finish the handshake first; the latest page follows right after (usually from local storage).
+    this.ctx.waitUntil(this.latest().then((messages) => event(server, 'global.init', { messages })).catch(() => {}));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -157,10 +157,14 @@ export class GlobalChat extends DurableObject<Env> {
     if (!this.limiter.hit(profile.userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
 
     const now = Date.now();
-    const row = await this.env.CHAT_DB
-      .prepare('INSERT INTO chat_global (user_id, public_id, username, avatar_url, body, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
-      .bind(profile.userId, profile.publicId, profile.name, profile.avatarUrl, cleaned.body, now)
-      .first<{ id: number }>();
+    // Store the message and look up the poster's level at the same time.
+    const [row] = await Promise.all([
+      this.env.CHAT_DB
+        .prepare('INSERT INTO chat_global (user_id, public_id, username, avatar_url, body, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+        .bind(profile.userId, profile.publicId, profile.name, profile.avatarUrl, cleaned.body, now)
+        .first<{ id: number }>(),
+      this.withLevels([{ id: 0, userId: profile.userId, publicId: '', name: '', avatarUrl: '', body: '', at: 0 }]),
+    ]);
     if (!row) return ack(ws, id, { ok: false, error: 'store_failed' });
 
     const message: GlobalMessage = {
@@ -172,12 +176,13 @@ export class GlobalChat extends DurableObject<Env> {
       body: cleaned.body,
       at: now,
     };
-    const recent = await this.latest();
-    recent.push(message);
-    if (recent.length > HISTORY_PAGE) recent.splice(0, recent.length - HISTORY_PAGE);
-    const [out] = await this.withLevels([message]);
+    const [out] = await this.withLevels([message]); // level is cached by now: no network
     ack(ws, id, { ok: true, message: out });
     this.broadcast('global.new', out, ws);
+    const recent = await this.latest();
+    recent.push(out);
+    if (recent.length > HISTORY_PAGE) recent.splice(0, recent.length - HISTORY_PAGE);
+    this.saveRecent();
   }
 
   private async handleDelete(ws: WebSocket, p: Record<string, unknown>, id: string): Promise<void> {
@@ -189,7 +194,10 @@ export class GlobalChat extends DurableObject<Env> {
       .prepare('UPDATE chat_global SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING user_id, body')
       .bind(Date.now(), messageId)
       .first<{ user_id: string; body: string }>();
-    if (this.recent) this.recent = this.recent.filter((m) => m.id !== messageId);
+    if (this.recent) {
+      this.recent = this.recent.filter((m) => m.id !== messageId);
+      this.saveRecent();
+    }
     ack(ws, id, { ok: true });
     this.broadcast('global.deleted', { id: messageId });
     if (row) {
@@ -269,10 +277,37 @@ export class GlobalChat extends DurableObject<Env> {
     }
   }
 
-  /** Latest page, oldest first. Cached in memory while the object is awake. */
+  /**
+   * Latest page (with levels), oldest first. Memory while awake; the object's own storage after
+   * it wakes from hibernation (no D1 or Supabase call); D1 only the very first time.
+   */
   private async latest(): Promise<GlobalMessage[]> {
-    if (!this.recent) this.recent = await this.history(0);
+    if (this.recent) return this.recent;
+    const stored = await this.ctx.storage.get<{ v: number; at: number; messages: GlobalMessage[] }>('recent');
+    if (stored && stored.v === RECENT_VERSION && Array.isArray(stored.messages)) {
+      this.recent = stored.messages;
+      // Levels in the stored copy may be old: refresh in the background for next time.
+      if (Date.now() - stored.at > LEVEL_TTL_MS) this.ctx.waitUntil(this.refreshRecentLevels());
+      return this.recent;
+    }
+    this.recent = await this.withLevels(await this.history(0));
+    this.saveRecent();
     return this.recent;
+  }
+
+  private saveRecent(): void {
+    if (!this.recent) return;
+    this.ctx.waitUntil(this.ctx.storage.put('recent', { v: RECENT_VERSION, at: Date.now(), messages: this.recent }).catch(() => {}));
+  }
+
+  private async refreshRecentLevels(): Promise<void> {
+    if (!this.recent) return;
+    this.recent = await this.withLevels(this.recent);
+    this.saveRecent();
+  }
+
+  private async ensureAlarm(): Promise<void> {
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
   }
 
   /** One page of messages older than `before` (or the newest page), oldest first. */
