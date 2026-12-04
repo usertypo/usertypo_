@@ -2421,7 +2421,16 @@
             e.stopPropagation();
             runBubbleAnimation(!bubbleOpen);
         });
-        expandingBubble.addEventListener('mouseleave', function() { if (bubbleOpen) runBubbleAnimation(false); });
+        // The header chat icon sits on top of the open menu, so moving onto it isn't leaving the menu.
+        // Only a click on it (which opens the chat) or leaving both closes the menu.
+        const headerChatBtn = expandingBubble.id === 'expanding-bubble' ? document.getElementById('header-chat-btn') : null;
+        function leftMenu(e) {
+            const to = e.relatedTarget;
+            if (to && (expandingBubble.contains(to) || (headerChatBtn && headerChatBtn.contains(to)))) return;
+            if (bubbleOpen) runBubbleAnimation(false);
+        }
+        expandingBubble.addEventListener('mouseleave', leftMenu);
+        if (headerChatBtn) headerChatBtn.addEventListener('mouseleave', leftMenu);
 
         // Window resized / zoomed while the menu is open: snap to the new content height.
         let bubbleResizeRaf = 0;
