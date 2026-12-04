@@ -12,6 +12,8 @@
 
     var MAX_CHARS = 500;
     var COMMUNITY = 'community';
+    var ADMIN = 'admin';
+    var REPORT_REASONS = ['Spam', 'Harassment', 'Hate speech', 'Inappropriate', 'Other'];
 
     var els = {};
     var isOpen = false;
@@ -34,6 +36,18 @@
     function communityIcon() {
         return '<span class="chat-row-icon">' + chat().icons.community('chat-icon') + '</span>';
     }
+
+    function adminIcon() {
+        return '<span class="chat-row-icon">' + chat().icons.admin('chat-icon') + '</span>';
+    }
+
+    function isAdmin() {
+        var c = chat();
+        return !!(c && c.getState().globalAuth.isAdmin);
+    }
+
+    /** Admin + Community both ride on the Community socket. */
+    function usesGlobal(target) { return target === COMMUNITY || target === ADMIN; }
 
     /**
      * Avatar with the level ring. `p` = {userId, name, avatarUrl, level, percentToNext}.
@@ -128,6 +142,11 @@
         var bottom = header ? header.getBoundingClientRect().bottom : 0;
         if (bottom > 0 && bottom < window.innerHeight / 3) els.modal.style.setProperty('--chat-top', Math.round(bottom + 8) + 'px');
         else els.modal.style.removeProperty('--chat-top');
+        // Leave room under the box for the footer (CSS keeps a minimum when it's hidden).
+        var footer = document.getElementById('spa-shell-footer');
+        var ft = footer && footer.offsetParent !== null ? footer.getBoundingClientRect().top : 0;
+        if (ft > window.innerHeight / 2) els.modal.style.setProperty('--chat-bottom', Math.round(window.innerHeight - ft + 6) + 'px');
+        else els.modal.style.removeProperty('--chat-bottom');
     }
 
     function close() {
@@ -137,6 +156,7 @@
         els.modal.setAttribute('aria-hidden', 'true');
         var btn = document.getElementById('header-chat-btn');
         if (btn) btn.classList.remove('is-active');
+        closeDialog();
         if (chat()) chat().releaseGlobal();
     }
 
@@ -162,7 +182,7 @@
             }
         } catch (_) { /* socket may still be connecting */ }
         renderList();
-        if (current !== COMMUNITY) {
+        if (!usesGlobal(current)) {
             renderThreadHeader();
             renderComposer();
         }
@@ -202,6 +222,9 @@
         if (!els.list) return;
         var q = search.trim().toLowerCase();
         var html = '';
+        if (isAdmin() && (!q || 'admin'.indexOf(q) !== -1)) {
+            html += rowHtml(ADMIN, adminIcon(), 'Admin', 'Flags and contact messages', chat().adminUnread() ? 1 : 0);
+        }
         if (!q || 'community'.indexOf(q) !== -1) {
             html += rowHtml(COMMUNITY, communityIcon(), 'Community', 'Everyone on usertypo_', 0);
         }
@@ -233,7 +256,10 @@
         renderThreadHeader();
         renderComposer();
 
-        if (target === COMMUNITY) {
+        if (target === ADMIN) {
+            c.connectGlobal();
+            if (c.getState().globalReady && isAdmin()) loadOlder(true);
+        } else if (target === COMMUNITY) {
             c.connectGlobal();
             if (c.getState().globalReady) loadOlder(true);
         } else {
@@ -241,12 +267,19 @@
             loadOlder(true);
             markRead(target);
         }
+        closeDialog();
         if (window.matchMedia('(min-width: 761px)').matches && !els.composer.classList.contains('hidden')) {
             els.input.focus();
         }
     }
 
     function renderThreadHeader() {
+        if (current === ADMIN) {
+            els.threadName.textContent = 'Admin';
+            els.threadSub.textContent = 'Flagged messages and contact-form messages. Only admins see this.';
+            els.threadAvatar.innerHTML = adminIcon();
+            return;
+        }
         if (current === COMMUNITY) {
             els.threadName.textContent = 'Community';
             els.threadSub.textContent = 'Be kind. Messages are visible to everyone.';
@@ -261,6 +294,7 @@
 
     function canSend() {
         var c = chat();
+        if (current === ADMIN) return { ok: false, note: 'New flags and contact messages show up here live.' };
         if (!c || !signedIn()) return { ok: false, note: '<a href="/signin" data-spa-link>Sign in</a> to chat.' };
         if (current === COMMUNITY) {
             var auth = c.getState().globalAuth;
@@ -294,8 +328,41 @@
         return current === COMMUNITY ? (m.userId || m.publicId || m.name) : m.from;
     }
 
+    function personLink(p) {
+        if (!p || !p.name) return '<span class="chat-admin-person">Unknown</span>';
+        var label = esc(p.name) + (p.publicId ? ' <span class="chat-admin-pid">#' + esc(p.publicId) + '</span>' : '');
+        return p.userId
+            ? '<button type="button" class="chat-admin-person" data-chat-profile="' + esc(p.userId) + '">' + label + '</button>'
+            : '<span class="chat-admin-person">' + label + '</span>';
+    }
+
+    /** Admin channel card: a flagged Community message or a contact-form message. */
+    function adminCardHtml(e) {
+        var m = e.meta || {};
+        var head, rows = '', actions = '';
+        if (e.kind === 'report') {
+            head = '<span class="chat-admin-chip is-report"><span class="material-symbols-outlined">flag</span>' + esc(m.reason || 'Flag') + '</span>';
+            rows += '<div class="chat-admin-row"><span>Message by</span>' + personLink(m.author) + '</div>';
+            rows += '<div class="chat-admin-row"><span>Flagged by</span>' + personLink(m.reporter) + '</div>';
+            if (m.note) rows += '<div class="chat-admin-row"><span>Why</span><em>' + esc(m.note) + '</em></div>';
+            if (m.messageId) actions += '<button type="button" class="chat-admin-btn" data-chat-delete="' + Number(m.messageId) + '"><span class="material-symbols-outlined">delete</span>Delete message</button>';
+        } else {
+            head = '<span class="chat-admin-chip is-contact"><span class="material-symbols-outlined">mail</span>' + esc(m.problem || e.title || 'Contact') + '</span>';
+            rows += '<div class="chat-admin-row"><span>From</span><span class="chat-admin-person">' + esc(m.name || '') + '</span></div>';
+            if (m.email) rows += '<div class="chat-admin-row"><span>Email</span><a class="chat-admin-person" href="mailto:' + esc(m.email) + '">' + esc(m.email) + '</a></div>';
+            if (m.sender) rows += '<div class="chat-admin-row"><span>Account</span>' + personLink(m.sender) + '</div>';
+        }
+        return '<div class="chat-admin-card" data-admin-id="' + e.id + '">' +
+            '<div class="chat-admin-head">' + head + '<span class="chat-line-time">' + esc(timeLabel(e.at)) + '</span></div>' +
+            '<div class="chat-admin-body">' + esc(e.body) + '</div>' +
+            '<div class="chat-admin-rows">' + rows + '</div>' +
+            (actions ? '<div class="chat-admin-actions">' + actions + '</div>' : '') +
+            '</div>';
+    }
+
     /** One message line: others on the left (Community adds avatar + name), mine on the right. */
     function messageHtml(m, prev) {
+        if (current === ADMIN) return adminCardHtml(m);
         var mine = isMine(m);
         var grouped = !!prev && senderKey(prev) === senderKey(m) && (m.at - prev.at) < GROUP_MS;
         var community = current === COMMUNITY;
@@ -330,9 +397,9 @@
         var prevHeight = el.scrollHeight;
         var prevTop = el.scrollTop;
         var html = '';
-        if (!thread.hasMore && thread.messages.length) html += '<div class="chat-start">Start of conversation</div>';
+        if (!thread.hasMore && thread.messages.length) html += '<div class="chat-start">' + (current === ADMIN ? 'Start of admin log' : 'Start of conversation') + '</div>';
         if (!thread.messages.length && !thread.loading) {
-            html += '<div class="chat-empty">' + (current === COMMUNITY ? 'No messages yet. Say hi!' : 'No messages yet. Say hi!') + '</div>';
+            html += '<div class="chat-empty">' + (current === ADMIN ? 'Nothing flagged yet.' : 'No messages yet. Say hi!') + '</div>';
         }
         thread.messages.forEach(function (m, i) { html += messageHtml(m, thread.messages[i - 1]); });
         el.innerHTML = html;
@@ -359,15 +426,17 @@
         var c = chat();
         thread.loading = true;
         try {
-            var res = current === COMMUNITY
-                ? await c.globalHistory(initial ? 0 : thread.oldestId)
-                : await c.dmHistory(current, initial ? 0 : thread.oldestId);
+            var before = initial ? 0 : thread.oldestId;
+            var res = current === ADMIN ? await c.adminHistory(before)
+                : current === COMMUNITY ? await c.globalHistory(before)
+                    : await c.dmHistory(current, before);
             if (key !== thread.key) return;
-            var list = (res && res.ok && res.messages) || [];
+            var list = (res && res.ok && (res.messages || res.entries)) || [];
             if (list.length < 50) thread.hasMore = false;
             addMessages(list, !initial);
             thread.loading = false;
             renderMessages(!initial);
+            if (current === ADMIN && thread.messages.length) seeAdmin();
         } catch (_) {
             if (key === thread.key) {
                 thread.loading = false;
@@ -434,30 +503,105 @@
 
     // ---------- moderation ----------
 
-    async function report(messageId) {
-        var m = thread.messages.find(function (x) { return x.id === messageId; });
-        if (!m || !window.usertypoAdmin || typeof window.usertypoAdmin.createReport !== 'function') return;
-        if (!window.confirm('Report this message from ' + m.name + '?')) return;
-        try {
-            await window.usertypoAdmin.createReport({
-                reason: 'Chat message',
-                reported_public_id: m.publicId || '',
-                details: 'Community chat message #' + m.id + ' (' + new Date(m.at).toISOString() + '):\n' + m.body,
-            });
-            toast('Thanks — the message was reported.');
-        } catch (_) {
-            toast('Report failed. Please try again.');
-        }
+    function seeAdmin() {
+        var last = thread.messages.length ? thread.messages[thread.messages.length - 1].id : 0;
+        chat().markAdminSeen(last);
+        renderList();
     }
 
-    async function removeMessage(messageId) {
-        if (!window.confirm('Delete this message for everyone?')) return;
-        try {
-            var res = await chat().deleteGlobal(messageId);
-            if (!res || !res.ok) toast('Delete failed.');
-        } catch (_) {
-            toast('Delete failed.');
-        }
+    // In-box popup (replaces window.confirm / alert). opts: {title, text, html, confirm, danger, onConfirm(dialogEl) → Promise<bool|void>}
+    function openDialog(opts) {
+        closeDialog();
+        var wrap = document.createElement('div');
+        wrap.id = 'chat-dialog';
+        wrap.innerHTML = '<div class="chat-dialog-card" role="dialog" aria-modal="true" aria-labelledby="chat-dialog-title">' +
+            '<div id="chat-dialog-title" class="chat-dialog-title">' + esc(opts.title) + '</div>' +
+            (opts.text ? '<p class="chat-dialog-text">' + esc(opts.text) + '</p>' : '') +
+            (opts.html || '') +
+            '<p class="chat-dialog-error" hidden></p>' +
+            '<div class="chat-dialog-actions">' +
+            '<button type="button" class="chat-dialog-btn" data-dialog-cancel>Cancel</button>' +
+            '<button type="button" class="chat-dialog-btn is-primary' + (opts.danger ? ' is-danger' : '') + '" data-dialog-ok>' + esc(opts.confirm || 'OK') + '</button>' +
+            '</div></div>';
+        els.box.appendChild(wrap);
+        var ok = wrap.querySelector('[data-dialog-ok]');
+        var err = wrap.querySelector('.chat-dialog-error');
+        wrap.addEventListener('click', function (ev) {
+            if (ev.target === wrap || ev.target.closest('[data-dialog-cancel]')) closeDialog();
+        });
+        wrap.addEventListener('keydown', function (ev) {
+            ev.stopPropagation();
+            if (ev.key === 'Escape') closeDialog();
+        });
+        ok.addEventListener('click', async function () {
+            ok.disabled = true;
+            err.hidden = true;
+            try {
+                var msg = await opts.onConfirm(wrap);
+                if (typeof msg === 'string') { err.textContent = msg; err.hidden = false; ok.disabled = false; return; }
+                closeDialog();
+            } catch (_) {
+                err.textContent = 'Something went wrong. Please try again.';
+                err.hidden = false;
+                ok.disabled = false;
+            }
+        });
+        var first = wrap.querySelector('input, textarea, [data-dialog-ok]');
+        if (first) first.focus();
+        return wrap;
+    }
+
+    function closeDialog() {
+        var d = document.getElementById('chat-dialog');
+        if (d) d.remove();
+    }
+
+    var REPORT_ERRORS = {
+        reason_required: 'Tell us why you’re flagging this message.',
+        rate_limited: 'You’ve flagged a lot of messages. Try again in a few minutes.',
+        own_message: 'You can’t flag your own message.',
+        not_found: 'That message was already removed.',
+        sign_in_required: 'Sign in to flag messages.',
+    };
+
+    function report(messageId) {
+        var m = thread.messages.find(function (x) { return x.id === messageId; });
+        if (!m) return;
+        var chips = REPORT_REASONS.map(function (r, i) {
+            return '<label class="chat-reason"><input type="radio" name="chat-reason" value="' + esc(r) + '"' + (i === 0 ? ' checked' : '') + '><span>' + esc(r) + '</span></label>';
+        }).join('');
+        openDialog({
+            title: 'Flag message',
+            text: 'Why are you flagging this message from ' + m.name + '?',
+            html: '<blockquote class="chat-dialog-quote">' + esc(m.body.length > 160 ? m.body.slice(0, 160) + '…' : m.body) + '</blockquote>' +
+                '<div class="chat-reasons">' + chips + '</div>' +
+                '<textarea class="chat-dialog-input" rows="3" maxlength="300" placeholder="Add details (optional, required for Other)"></textarea>',
+            confirm: 'Flag',
+            danger: true,
+            onConfirm: async function (dlg) {
+                var picked = dlg.querySelector('input[name="chat-reason"]:checked');
+                var reason = picked ? picked.value : 'Other';
+                var note = dlg.querySelector('.chat-dialog-input').value.trim();
+                if (reason === 'Other' && !note) return REPORT_ERRORS.reason_required;
+                var res = await chat().reportGlobal(messageId, reason, note);
+                if (!res || !res.ok) return REPORT_ERRORS[(res && res.error) || ''] || 'Couldn’t flag the message. Please try again.';
+                toast('Thanks — the message was flagged for review.');
+            },
+        });
+    }
+
+    function removeMessage(messageId) {
+        openDialog({
+            title: 'Delete message?',
+            text: 'This removes the message from Community for everyone.',
+            confirm: 'Delete',
+            danger: true,
+            onConfirm: async function () {
+                var res = await chat().deleteGlobal(messageId);
+                if (!res || !res.ok) return 'Delete failed. Please try again.';
+                toast('Message deleted.');
+            },
+        });
     }
 
     // ---------- live events ----------
@@ -472,10 +616,26 @@
             renderMessages(false);
         });
         c.on('global.auth', function () {
-            if (isOpen && current === COMMUNITY) {
+            if (!isOpen) return;
+            renderList();
+            if (current === COMMUNITY) {
                 renderComposer();
                 renderMessages(true);
+            } else if (current === ADMIN) {
+                if (isAdmin()) loadOlder(true);
+                else select(COMMUNITY);
             }
+        });
+        c.on('admin.new', function (e) {
+            if (isOpen && current === ADMIN) {
+                var stick = nearBottom();
+                addMessages([e], false);
+                renderMessages(!stick);
+                if (document.visibilityState === 'visible') seeAdmin();
+                return;
+            }
+            if (isOpen) renderList();
+            else toast((e.kind === 'report' ? 'Message flagged: ' : 'Contact: ') + String(e.body || '').slice(0, 60));
         });
         c.on('global.new', function (m) {
             if (!isOpen || current !== COMMUNITY) return;
@@ -484,6 +644,11 @@
             renderMessages(!stick);
         });
         c.on('global.deleted', function (p) {
+            if (current === ADMIN && isOpen) {
+                var card = els.messages.querySelector('[data-chat-delete="' + Number(p.id) + '"]');
+                if (card) card.outerHTML = '<span class="chat-admin-done">Message deleted</span>';
+                return;
+            }
             if (current !== COMMUNITY) return;
             thread.messages = thread.messages.filter(function (m) { return m.id !== p.id; });
             if (isOpen) renderMessages(true);
@@ -558,7 +723,14 @@
             if (t.closest('#header-chat-btn, .friend-chat-btn, #player-profile-overlay, #toast-container, .usertypo-toast')) return;
             close();
         }, true);
-        document.addEventListener('keydown', function (ev) { if (isOpen && ev.key === 'Escape') close(); });
+        document.addEventListener('keydown', function (ev) {
+            if (!isOpen || ev.key !== 'Escape') return;
+            // Esc closes the popup or the profile box first, not the whole chat.
+            if (document.getElementById('chat-dialog')) { closeDialog(); return; }
+            var prof = document.getElementById('player-profile-overlay');
+            if (prof && prof.getAttribute('aria-hidden') === 'false') return;
+            close();
+        });
         window.addEventListener('resize', function () { if (isOpen) placeBelowHeader(); });
 
         els.list.addEventListener('click', function (ev) {

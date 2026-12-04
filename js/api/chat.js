@@ -23,6 +23,7 @@
     var state = {
         unread: 0,
         globalAuth: { canPost: false, isAdmin: false, publicId: '' },
+        adminLatestId: 0,
         signedIn: false,
         userId: '',
     };
@@ -59,9 +60,42 @@
     function setUnread(total) {
         var n = Math.max(0, Number(total) || 0);
         state.unread = n;
-        var dot = document.getElementById('chat-unread-dot');
-        if (dot) dot.classList.toggle('hidden', n === 0);
+        updateDot();
         emit('unread', n);
+    }
+
+    // ---- Admin channel (admins only; rides on the Community socket) ----
+    var ADMIN_FLAG_KEY = 'usertypo.chat.admin';
+    var ADMIN_SEEN_KEY = 'usertypo.chat.adminSeen';
+
+    function adminSeenId() {
+        try { return Number(localStorage.getItem(ADMIN_SEEN_KEY + ':' + state.userId)) || 0; } catch (_) { return 0; }
+    }
+
+    function adminUnread() {
+        return state.globalAuth.isAdmin && state.adminLatestId > adminSeenId() ? 1 : 0;
+    }
+
+    function markAdminSeen(id) {
+        var n = Math.max(Number(id) || 0, state.adminLatestId);
+        try { localStorage.setItem(ADMIN_SEEN_KEY + ':' + state.userId, String(n)); } catch (_) { /* private mode */ }
+        updateDot();
+    }
+
+    function rememberAdmin(isAdmin) {
+        try {
+            if (isAdmin) localStorage.setItem(ADMIN_FLAG_KEY, state.userId);
+            else if (localStorage.getItem(ADMIN_FLAG_KEY) === state.userId) localStorage.removeItem(ADMIN_FLAG_KEY);
+        } catch (_) { /* private mode */ }
+    }
+
+    function knownAdmin() {
+        try { return !!state.userId && localStorage.getItem(ADMIN_FLAG_KEY) === state.userId; } catch (_) { return false; }
+    }
+
+    function updateDot() {
+        var dot = document.getElementById('chat-unread-dot');
+        if (dot) dot.classList.toggle('hidden', state.unread === 0 && !adminUnread());
     }
 
     async function getToken() {
@@ -131,6 +165,9 @@
             setUnread(p.unread);
         } else if (msg.e === 'dm.read' && p.unread != null) {
             setUnread(p.unread);
+        } else if (msg.e === 'admin.new' && p && p.id) {
+            state.adminLatestId = Math.max(state.adminLatestId, Number(p.id) || 0);
+            updateDot();
         } else if (msg.e === 'global.init') {
             global.ready = true;
         }
@@ -246,13 +283,17 @@
             var res = token ? await sendAuth(global, token) : null;
             if (res && res.ok) {
                 state.globalAuth = { canPost: !!res.canPost, isAdmin: !!res.isAdmin, publicId: String(res.publicId || '') };
+                state.adminLatestId = Number(res.adminLatestId) || 0;
+                rememberAdmin(!!res.isAdmin);
             }
         }
+        updateDot();
         emit('global.auth', state.globalAuth);
     }
 
     /** Keep Community connected briefly after leaving it, so quick tab switches don't reconnect. */
     function releaseGlobal() {
+        if (state.globalAuth.isAdmin || knownAdmin()) return;
         if (global.idleTimer) clearTimeout(global.idleTimer);
         global.idleTimer = setTimeout(function () {
             global.idleTimer = null;
@@ -272,6 +313,7 @@
         setUnread(0);
         if (signedIn) connectUser();
         if (global.ws) authGlobal();
+        else if (signedIn && knownAdmin()) connectGlobal();
         emit('auth', { signedIn: signedIn, userId: userId });
     }
 
@@ -295,6 +337,9 @@
         'M10 9.5h8.5a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-2.5 2.5H18v2.5l-3.3-2.5H10A2.5 2.5 0 0 1 7.5 16v-4A2.5 2.5 0 0 1 10 9.5z',
         'M15.5 6.5V6A2.5 2.5 0 0 0 13 3.5H5.5A2.5 2.5 0 0 0 3 6v4a2.5 2.5 0 0 0 2.5 2.5H6v2',
     ];
+    // Outline shield with a check: same stroke style as the chat icons.
+    var ADMIN_PATHS = ['M12 3.5l7 2.7v5.3c0 4.3-2.9 7.9-7 9-4.1-1.1-7-4.7-7-9V6.2z', 'M9 12l2.1 2.1L15.2 10'];
+
     function iconSvg(paths, cls) {
         return '<svg class="' + (cls || 'chat-icon') + '" ' + ICON_ATTRS + '>' +
             paths.map(function (d) { return '<path d="' + d + '"></path>'; }).join('') + '</svg>';
@@ -305,6 +350,7 @@
         icons: {
             chat: function (cls) { return iconSvg([CHAT_PATH], cls); },
             community: function (cls) { return iconSvg(COMMUNITY_PATHS, cls); },
+            admin: function (cls) { return iconSvg(ADMIN_PATHS, cls); },
         },
         on: on,
         off: off,
@@ -314,6 +360,7 @@
                 userId: state.userId,
                 unread: state.unread,
                 globalAuth: Object.assign({}, state.globalAuth),
+                adminLatestId: state.adminLatestId,
                 userReady: user.ready,
                 globalReady: global.ready,
             };
@@ -323,6 +370,30 @@
         globalHistory: function (before) { return request(global, 'global.history', { before: before || 0 }); },
         sendGlobal: function (body) { return request(global, 'global.send', { body: body }); },
         deleteGlobal: function (id) { return request(global, 'global.delete', { id: id }); },
+        /** Flag a Community message. reason: Spam | Harassment | Hate speech | Inappropriate | Other. */
+        reportGlobal: function (id, reason, note) { return request(global, 'global.report', { id: id, reason: reason, note: note || '' }); },
+        adminHistory: function (before) { return request(global, 'admin.history', { before: before || 0 }); },
+        markAdminSeen: markAdminSeen,
+        adminUnread: adminUnread,
+        /** Copy of a contact-form message for the Admin channel. Best effort; never throws. */
+        sendContactCopy: async function (payload) {
+            try {
+                if (!isConfigured()) return false;
+                var base = baseUrl().replace(/^ws/i, 'http');
+                var token = state.signedIn ? await getToken() : '';
+                var res = await fetch(base + '/contact', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: payload.name, email: payload.email, problem: payload.problem,
+                        description: payload.description, token: token || '',
+                    }),
+                });
+                return res.ok;
+            } catch (_) {
+                return false;
+            }
+        },
         listConversations: function () { return request(user, 'conv.list', {}); },
         dmHistory: function (peerId, before) { return request(user, 'dm.history', { peerId: peerId, before: before || 0 }); },
         sendDm: function (peerId, body) { return request(user, 'dm.send', { peerId: peerId, body: body }); },

@@ -56,3 +56,12 @@ Health: `https://usertypo-chat-dev.usertypo2026.workers.dev/health`
 ## Free plan budget
 
 D1 Free: 100k rows written/day (a DM is about 3 rows, a Community post 1). Durable Object sockets hibernate, so idle connections cost no duration. The tighter limit is 100k Worker requests/day across all workers; notification polling uses most of it today.
+
+## Admin channel
+
+Admins (`ADMIN_PUBLIC_IDS`) see an **Admin** row above Community in the chat box. It rides on the Community socket and lists:
+
+- **Flagged Community messages**: `global.report {id, reason, note}` (reason is Spam, Harassment, Hate speech, Inappropriate or Other; Other needs a note). Each flag is also written to `user_reports` so it still shows in the admin panel. Limit: 5 flags per user per 10 minutes.
+- **Contact-form messages**: `js/ui/contact.js` POSTs a copy to `POST /contact` (allowed origins only, 3 per IP per 10 minutes) alongside the formsubmit.co email.
+
+Entries are stored in the `GlobalChat` Durable Object's own SQLite storage (`admin_feed` table), not D1. Admin sockets get `admin.new` live; `admin.history {before}` pages back. Admins keep the Community socket open while signed in, so the header dot lights up for new entries.

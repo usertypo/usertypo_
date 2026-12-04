@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { getChatProfile, getLevels, verifyUserToken, writeAudit, type ChatProfile, type Env, type LevelInfo } from './auth';
+import { AdminFeed, cleanText, MAX_CONTACT_CHARS, MAX_REASON_CHARS } from './admin-feed';
+import { createUserReport, getChatProfile, getLevels, verifyUserToken, writeAudit, type ChatProfile, type Env, type LevelInfo } from './auth';
 import { cleanBody, createRateLimiter, GLOBAL_RETENTION_MS, HISTORY_PAGE, parseCursor } from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
@@ -24,6 +25,7 @@ const PROFILE_TTL_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SOCKETS = 5000;
 const LEVEL_TTL_MS = 10 * 60_000;
+const REPORT_REASONS = ['Spam', 'Harassment', 'Hate speech', 'Inappropriate', 'Other'];
 
 function rowToMessage(row: Record<string, unknown>): GlobalMessage {
   return {
@@ -45,13 +47,21 @@ export class GlobalChat extends DurableObject<Env> {
   private recent: GlobalMessage[] | null = null;
   private limiter = createRateLimiter();
   private levels = new Map<string, LevelInfo & { at: number }>();
+  private feed: AdminFeed;
+  private reportLimiter = createRateLimiter({ count: 5, windowMs: 10 * 60_000 });
+  private contactLimiter = createRateLimiter({ count: 3, windowMs: 10 * 60_000 });
+  private reported = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     keepAlive(ctx);
+    this.feed = new AdminFeed(ctx.storage.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === '/internal/contact' && request.method === 'POST') {
+      return this.handleContact(request);
+    }
     if (request.headers.get('Upgrade') !== 'websocket') {
       return Response.json({ ok: true, service: 'usertypo-chat-global' });
     }
@@ -87,6 +97,15 @@ export class GlobalChat extends DurableObject<Env> {
       case 'global.delete':
         await this.handleDelete(ws, msg.p, msg.id);
         return;
+      case 'global.report':
+        await this.handleReport(ws, msg.p, msg.id);
+        return;
+      case 'admin.history': {
+        const profile = await this.currentProfile(ws);
+        if (!profile?.isAdmin) return ack(ws, msg.id, { ok: false, error: 'forbidden' });
+        ack(ws, msg.id, { ok: true, entries: this.feed.history(parseCursor(msg.p.before)) });
+        return;
+      }
       default:
         ack(ws, msg.id, { ok: false, error: 'unknown_event' });
     }
@@ -107,7 +126,14 @@ export class GlobalChat extends DurableObject<Env> {
       const userId = await verifyUserToken(this.env, String(p.token || ''));
       const profile = await getChatProfile(this.env, userId);
       ws.serializeAttachment({ profile, profileAt: Date.now() } satisfies Attachment);
-      ack(ws, id, { ok: true, canPost: !profile.isBanned, isAdmin: profile.isAdmin, publicId: profile.publicId });
+      ack(ws, id, {
+        ok: true,
+        canPost: !profile.isBanned,
+        isAdmin: profile.isAdmin,
+        publicId: profile.publicId,
+        userId: profile.userId,
+        adminLatestId: profile.isAdmin ? this.feed.latestId() : 0,
+      });
     } catch {
       ack(ws, id, { ok: false, error: 'unauthorized' });
     }
@@ -171,6 +197,75 @@ export class GlobalChat extends DurableObject<Env> {
         message_id: messageId,
         body: row.body,
       });
+    }
+  }
+
+  /** A signed-in user flags a Community message. Goes to the Admin channel and user_reports. */
+  private async handleReport(ws: WebSocket, p: Record<string, unknown>, id: string): Promise<void> {
+    const profile = await this.currentProfile(ws);
+    if (!profile) return ack(ws, id, { ok: false, error: 'sign_in_required' });
+    const messageId = parseCursor(p.id);
+    if (!messageId) return ack(ws, id, { ok: false, error: 'bad_id' });
+    const reason = REPORT_REASONS.includes(String(p.reason)) ? String(p.reason) : 'Other';
+    const note = cleanText(p.note, MAX_REASON_CHARS);
+    if (reason === 'Other' && !note) return ack(ws, id, { ok: false, error: 'reason_required' });
+    const key = `${profile.userId}:${messageId}`;
+    if (this.reported.has(key)) return ack(ws, id, { ok: true, duplicate: true });
+    if (!this.reportLimiter.hit(profile.userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+
+    const row = await this.env.CHAT_DB
+      .prepare('SELECT id, user_id, public_id, username, body, created_at FROM chat_global WHERE id = ? AND deleted_at IS NULL')
+      .bind(messageId)
+      .first<Record<string, unknown>>();
+    if (!row) return ack(ws, id, { ok: false, error: 'not_found' });
+    if (String(row.user_id) === profile.userId) return ack(ws, id, { ok: false, error: 'own_message' });
+
+    this.reported.add(key);
+    if (this.reported.size > 20000) this.reported.clear();
+    const author = { userId: String(row.user_id), publicId: String(row.public_id || ''), name: String(row.username) };
+    const reporter = { userId: profile.userId, publicId: profile.publicId, name: profile.name };
+    const entry = this.feed.add('report', `Flagged: ${reason}`, String(row.body), {
+      reason, note, messageId, messageAt: Number(row.created_at), author, reporter,
+    });
+    ack(ws, id, { ok: true });
+    this.broadcastAdmins('admin.new', entry);
+    this.ctx.waitUntil(createUserReport(this.env, {
+      reporterUserId: profile.userId,
+      reportedUserId: author.userId,
+      reportedPublicId: author.publicId,
+      reason: 'Chat message',
+      details: `${reason}${note ? ` — ${note}` : ''}\nCommunity chat message #${messageId} (${new Date(Number(row.created_at)).toISOString()}):\n${row.body}`,
+    }));
+  }
+
+  /** Contact-form copy from the gateway (POST /contact). Rate limited per IP. */
+  private async handleContact(request: Request): Promise<Response> {
+    const ip = request.headers.get('X-Chat-Client-Ip') || 'unknown';
+    let body: Record<string, unknown> = {};
+    try { body = await request.json() as Record<string, unknown>; } catch { /* empty */ }
+    const name = cleanText(body.name, 80);
+    const email = cleanText(body.email, 160);
+    const problem = cleanText(body.problem, 80) || 'Contact';
+    const description = cleanText(body.description, MAX_CONTACT_CHARS);
+    if (!name || !email || !description) return Response.json({ ok: false, error: 'bad_request' }, { status: 400 });
+    if (!this.contactLimiter.hit(ip)) return Response.json({ ok: false, error: 'rate_limited' }, { status: 429 });
+    let sender: Record<string, unknown> | null = null;
+    const token = String(body.token || '');
+    if (token) {
+      try {
+        const profile = await getChatProfile(this.env, await verifyUserToken(this.env, token));
+        sender = { userId: profile.userId, publicId: profile.publicId, name: profile.name };
+      } catch { /* sent as a guest */ }
+    }
+    const entry = this.feed.add('contact', problem, description, { name, email, problem, sender });
+    this.broadcastAdmins('admin.new', entry);
+    return Response.json({ ok: true });
+  }
+
+  private broadcastAdmins(e: string, p: unknown): void {
+    for (const sock of this.ctx.getWebSockets()) {
+      const att = sock.deserializeAttachment() as Attachment | null;
+      if (att?.profile?.isAdmin) event(sock, e, p);
     }
   }
 

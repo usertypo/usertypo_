@@ -326,6 +326,11 @@
             (isErrorTone ? 'text-error' : 'text-primary') +
             ' text-[18px] shrink-0';
         icon.textContent = iconText;
+        // Chat toasts use the same outline chat icon as the header button and chat box.
+        if (iconText === 'chat' && window.usertypoChat && window.usertypoChat.icons) {
+            icon.className = 'text-primary shrink-0 inline-flex';
+            icon.innerHTML = window.usertypoChat.icons.chat('chat-toast-icon');
+        }
         var message = document.createElement('span');
         message.className = 'notification-toast-message text-sm font-semibold ' +
             (isErrorTone ? 'text-error' : 'text-slate-100');

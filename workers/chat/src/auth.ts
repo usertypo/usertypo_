@@ -170,6 +170,35 @@ export async function canDirectMessage(env: Env, a: string, b: string): Promise<
   }
 }
 
+/** Best-effort insert into user_reports, so chat flags also show in the admin panel's Reports tab. */
+export async function createUserReport(env: Env, report: {
+  reporterUserId: string;
+  reportedUserId: string;
+  reportedPublicId: string;
+  reason: string;
+  details: string;
+}): Promise<void> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers) return;
+  try {
+    await fetch(`${base}/rest/v1/user_reports`, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        reporter_user_id: report.reporterUserId,
+        reported_user_id: report.reportedUserId || null,
+        reported_public_id: report.reportedPublicId || null,
+        reason: report.reason,
+        details: report.details,
+        status: 'open',
+      }),
+    });
+  } catch (err) {
+    console.warn('[chat] report write failed', err);
+  }
+}
+
 /** Best-effort write to admin_audit_log (same table the admin worker uses). */
 export async function writeAudit(
   env: Env,

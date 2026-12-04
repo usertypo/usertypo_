@@ -278,8 +278,19 @@
         setBusy(true);
         setStatus('Sending…');
 
+        // A copy also goes to the Admin channel in chat (js/api/chat.js). If the email fails
+        // but the copy arrived, the message still reached the team, so count it as sent.
+        var copy = window.usertypoChat && typeof window.usertypoChat.sendContactCopy === 'function'
+            ? window.usertypoChat.sendContactCopy(payload)
+            : Promise.resolve(false);
+
         try {
-            await sendContact(payload);
+            try {
+                await sendContact(payload);
+            } catch (emailErr) {
+                if (!(await copy)) throw emailErr;
+                console.warn('[usertypo contact] email failed; delivered to the admin chat only', emailErr);
+            }
             if (payload.problem === 'Report a User' && window.usertypoAdmin && typeof window.usertypoAdmin.createReport === 'function') {
                 try {
                     await window.usertypoAdmin.createReport({
