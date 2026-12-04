@@ -24,6 +24,7 @@
 
     var readyPromise = null;
     var listeners = [];
+    var lastIdentityKey = null;
     var pendingSignUp = null;
     var pendingSignIn = null;
     var pendingSignInFactor = null;
@@ -51,6 +52,21 @@
             user: (clerk && clerk.user) || null,
             clerk: clerk,
         };
+    }
+
+    // Who is signed in, and which session/profile version. Token refreshes do not change this.
+    function identityKey() {
+        var clerk = getClerk();
+        var user = clerk && clerk.user;
+        if (!user) return 'signed-out';
+        var session = clerk.session;
+        return [
+            user.id,
+            user.updatedAt && typeof user.updatedAt.getTime === 'function'
+                ? String(user.updatedAt.getTime())
+                : String(user.updatedAt || ''),
+            session && session.id ? session.id : '',
+        ].join('|');
     }
 
     function formatError(err) {
@@ -160,11 +176,17 @@
 
         if (window.Clerk && typeof window.Clerk.addListener === 'function') {
             window.Clerk.addListener(function () {
+                // Clerk fires this on every token refresh. Only notify when the signed-in
+                // user, their profile version or the session actually changed.
+                var key = identityKey();
+                if (key === lastIdentityKey) return;
+                lastIdentityKey = key;
                 notify(getState());
             });
         }
 
         var state = getState();
+        lastIdentityKey = identityKey();
         notify(state);
         console.info(
             '[usertypo auth] Clerk ready. Signed in:',

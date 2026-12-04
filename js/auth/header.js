@@ -489,7 +489,7 @@
                 window.usertypoProgression &&
                 typeof window.usertypoProgression.getMine === 'function'
             ) {
-                window.usertypoProgression.getMine({ force: true }).catch(function () { /* ignore */ });
+                window.usertypoProgression.getMine().catch(function () { /* ignore */ });
             }
         }).catch(function () {
             updateHeader({ isSignedIn: false, user: null });
