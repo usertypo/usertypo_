@@ -155,6 +155,7 @@
             container.classList.toggle('is-open', isOpen);
             panel.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
             toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            toggle.classList.toggle('scale-110', isOpen); // same as the invite button when open
             if (isOpen) {
                 setUnread(0);
                 updateCount();

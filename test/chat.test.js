@@ -75,7 +75,7 @@ test('room chat: real box replaces the placeholder, server handles race:chat eve
     assert.match(room, /id="room-chat-container"/);
     assert.doesNotMatch(room, /lobby-chat-toggle-btn|Chat coming soon/);
     // Shown in lobby + stats, hidden while racing.
-    assert.match(room, /body:has\(#test-view:not\(\.hidden\)\) #room-chat-container/);
+    assert.match(room, /body:has\(#test-view:not\(\.hidden\) #room-text-container\) #room-chat-container/);
     const hub = read('workers', 'multiplayer', 'src', 'hub.ts');
     assert.match(hub, /event === 'race:chat-send'/);
     assert.match(hub, /dropClosedRoomChats/);

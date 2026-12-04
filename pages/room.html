@@ -225,7 +225,7 @@
             pointer-events: none;
         }
         /* Hidden while racing (lobby + stats only). */
-        body:has(#test-view:not(.hidden)) #room-chat-container { display: none; }
+        body:has(#test-view:not(.hidden) #room-text-container) #room-chat-container { display: none; }
         #room-chat-panel {
             width: min(92vw, 24rem); height: min(30rem, calc(100vh - 12rem));
             display: flex; flex-direction: column; overflow: hidden;
@@ -271,15 +271,8 @@
         #room-chat-send:disabled { opacity: 0.35; cursor: not-allowed; }
         #room-chat-send .material-symbols-outlined { font-size: 1.1rem; }
         .rc-note { font-size: 0.65rem; color: var(--theme-text-muted, #64748b); text-align: center; padding: 0 0.75rem 0.55rem; flex-shrink: 0; }
-        #room-chat-toggle-btn {
-            pointer-events: auto; position: relative;
-            width: 3.5rem; height: 3.5rem; border-radius: 9999px !important;
-            display: inline-flex; align-items: center; justify-content: center;
-            color: var(--theme-primary, #fff);
-            transition: transform 0.3s ease, color 0.2s ease, box-shadow 0.3s ease;
-        }
-        #room-chat-toggle-btn:hover { transform: scale(1.1); color: var(--theme-text, #ccc); box-shadow: 0 0 20px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25); }
-        #room-chat-container.is-open #room-chat-toggle-btn { transform: scale(1.1); }
+        /* Button shape + hover come from the same classes as #invite-toggle-btn (markup). */
+        #room-chat-toggle-btn { position: relative; color: var(--theme-primary, #fff); }
         #room-chat-toggle-icon { display: inline-flex; }
         #room-chat-toggle-icon svg { width: 1.6rem; height: 1.6rem; }
         #room-chat-badge {
@@ -1057,7 +1050,7 @@
             </form>
             <p class="rc-note">Chat disappears when the room closes.</p>
         </div>
-        <button type="button" id="room-chat-toggle-btn" class="panel-surface" aria-label="Open room chat" aria-expanded="false" title="Room chat">
+        <button type="button" id="room-chat-toggle-btn" class="pointer-events-auto w-14 h-14 flex items-center justify-center rounded-full panel-surface transition-all duration-300 hover:scale-110 hover:shadow-[0_0_20px_rgba(0,208,255,0.4)] hover:border-primary/50 group" aria-label="Open room chat" aria-expanded="false" title="Room chat">
             <span id="room-chat-toggle-icon"></span>
             <span id="room-chat-badge" hidden></span>
         </button>
