@@ -273,6 +273,10 @@
             rematch_unavailable: 'Rematch is no longer available for this match.',
             connect_race_socket: 'Lost connection to the race. Reconnecting — try again.',
             missing_room: 'Room not found. Check the Room ID and try again.',
+            chat_rate_limited: 'Slow down — you can send 5 messages every 10 seconds.',
+            chat_too_long: 'Messages can be up to 500 characters.',
+            chat_empty: 'Type a message first.',
+            not_in_room: 'You’re no longer in this room.',
         };
         return messages[code] || String(code || 'Multiplayer request failed.');
     }
@@ -590,7 +594,7 @@
         [
             'race:joined', 'race:countdown', 'race:start', 'race:progress', 'race:cursor',
             'race:finished', 'race:player-left', 'race:invalid', 'race:rematch-state',
-            'race:rematch-start', 'room:state',
+            'race:rematch-start', 'race:chat', 'room:state',
             'room:return-lobby-state', 'room:returned-to-lobby',
         ].forEach(function (eventName) {
             activeSocket.on(eventName, function (payload) {
@@ -1004,6 +1008,15 @@
         return emitAck('room:remove-player', { roomId: roomId, targetUserId: targetUserId });
     }
 
+    // Room chat: everyone in the room; lives on the room's race server and is deleted with the room.
+    function roomChatHistory(roomId) {
+        return emitAck('race:chat-history', { roomId: String(roomId || '') });
+    }
+
+    function sendRoomChat(roomId, body) {
+        return emitAck('race:chat-send', { roomId: String(roomId || ''), body: String(body || '') });
+    }
+
     if (window.usertypoAuth) {
         window.usertypoAuth.onChange(function (authState) {
             var identity = !authState || !authState.isLoaded
@@ -1083,6 +1096,8 @@
         startRoom: startRoom,
         inviteToRoom: inviteToRoom,
         removeRoomPlayer: removeRoomPlayer,
+        roomChatHistory: roomChatHistory,
+        sendRoomChat: sendRoomChat,
         navigateToRoom: navigateToRoom,
         navigateToMatch: navigateToMatch,
         ensureRaceConnected: function (roomId) {

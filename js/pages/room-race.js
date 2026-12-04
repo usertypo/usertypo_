@@ -1204,15 +1204,20 @@
                 }, { signal: signal });
             }
 
-            var chatToggle = document.getElementById('lobby-chat-toggle-btn');
-            if (chatToggle) {
-                chatToggle.setAttribute('data-coming-soon', 'Chat coming soon');
-                chatToggle.removeAttribute('title');
-                chatToggle.addEventListener('click', function (event) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    window.usertypoNotifications?.showToast('Chat coming soon', 'chat_bubble');
-                }, { signal: signal });
+            // Room chat (js/ui/room-chat.js): lobby + stats views; torn down with this controller.
+            if (window.usertypoRoomChat) {
+                window.usertypoRoomChat.mount({
+                    signal: signal,
+                    getRoomId: function () { return roomId; },
+                    getSelfId: function () {
+                        if (!selfUserId && window.usertypoMultiplayer && window.usertypoMultiplayer.getReadyState) {
+                            var rs = window.usertypoMultiplayer.getReadyState();
+                            if (rs && rs.userId) selfUserId = rs.userId;
+                        }
+                        return selfUserId;
+                    },
+                    getPlayers: function () { return room && Array.isArray(room.players) ? room.players : []; },
+                });
             }
 
             var startCancel = document.getElementById('start-confirm-cancel');

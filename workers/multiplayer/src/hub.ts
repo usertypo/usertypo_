@@ -186,6 +186,36 @@ function shortId(bytes = 9): string {
   return btoa(String.fromCharCode(...arr)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** Room chat message. Lives only as long as the room (stored under `chat:<roomId>`, deleted with it). */
+interface RoomChatMessage {
+  id: number;
+  userId: string;
+  name: string;
+  avatarUrl: string;
+  level: number;
+  percentToNext: number;
+  body: string;
+  at: number;
+}
+
+const ROOM_CHAT_MAX_CHARS = 500;
+const ROOM_CHAT_KEEP = 100;
+const ROOM_CHAT_RATE_COUNT = 5;
+const ROOM_CHAT_RATE_WINDOW_MS = 10_000;
+
+/** Same rules as the site chat: no control/bidi characters, at most 2 blank lines, 1–500 chars. */
+function cleanRoomChatBody(input: unknown): string {
+  const text = String(input == null ? '' : input)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!text) throw new Error('chat_empty');
+  if (Array.from(text).length > ROOM_CHAT_MAX_CHARS) throw new Error('chat_too_long');
+  return text;
+}
+
 function safeAck(ws: WebSocket, id: string | undefined, value: Record<string, unknown>) {
   if (!id) return;
   ws.send(JSON.stringify({ t: 'ack', id, ...value }));
@@ -211,6 +241,9 @@ export class MultiplayerHub implements DurableObject {
   /** lobby = matchmaking; race = one duel DO (idFromName room:{id}) */
   private role: 'lobby' | 'race' | 'unknown' = 'unknown';
   private boundRoomId = '';
+  /** Room chat, loaded lazily from storage (`chat:<roomId>`). */
+  private roomChats = new Map<string, RoomChatMessage[]>();
+  private roomChatHits = new Map<string, number[]>();
 
   constructor(private ctx: DurableObjectState, env: Env) {
     this.env = env;
@@ -364,6 +397,43 @@ export class MultiplayerHub implements DurableObject {
     return ids;
   }
 
+  private async loadRoomChat(roomId: string): Promise<RoomChatMessage[]> {
+    let list = this.roomChats.get(roomId);
+    if (!list) {
+      list = (await this.ctx.storage.get<RoomChatMessage[]>(`chat:${roomId}`)) || [];
+      this.roomChats.set(roomId, list);
+    }
+    return list;
+  }
+
+  /** Chat dies with the room: remove stored chat for any room this object no longer holds. */
+  private async dropClosedRoomChats() {
+    const keys = await this.ctx.storage.list({ prefix: 'chat:' });
+    const stale: string[] = [];
+    for (const key of keys.keys()) {
+      const roomId = key.slice('chat:'.length);
+      const room = this.rooms.get(roomId);
+      if (!room || room.state === 'disposed') stale.push(key);
+    }
+    for (const roomId of [...this.roomChats.keys()]) {
+      const room = this.rooms.get(roomId);
+      if (!room || room.state === 'disposed') this.roomChats.delete(roomId);
+    }
+    if (stale.length) await this.ctx.storage.delete(stale);
+  }
+
+  private roomChatAllowed(userId: string): boolean {
+    const now = Date.now();
+    const hits = (this.roomChatHits.get(userId) || []).filter((t) => now - t < ROOM_CHAT_RATE_WINDOW_MS);
+    if (hits.length >= ROOM_CHAT_RATE_COUNT) {
+      this.roomChatHits.set(userId, hits);
+      return false;
+    }
+    hits.push(now);
+    this.roomChatHits.set(userId, hits);
+    return true;
+  }
+
   private attachSocket(ws: WebSocket, userId: string) {
     this.wsToUser.set(ws, userId);
     if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Set());
@@ -381,7 +451,10 @@ export class MultiplayerHub implements DurableObject {
       publicRooms: [...this.publicRooms.values()],
     };
     await this.ctx.storage.put('snapshot', snapshot);
-    if (this.role === 'race') this.syncPublicRoomListing();
+    if (this.role === 'race') {
+      this.syncPublicRoomListing();
+      await this.dropClosedRoomChats();
+    }
   }
 
   /** Race DO: note a player action in this custom room (drives the inactivity close). */
@@ -2600,6 +2673,47 @@ export class MultiplayerHub implements DurableObject {
           config: meta.config,
         });
         safeAck(ws, reqId, { ok: true });
+        return;
+      }
+      // ---- Room chat (custom rooms; everyone in the room; gone when the room closes) ----
+      if (event === 'race:chat-history' || event === 'race:chat-send') {
+        const p = (payload && typeof payload === 'object' ? payload : {}) as { roomId?: unknown; body?: unknown };
+        const room = this.rooms.get(String(p.roomId || '') || this.userToRoom.get(userId) || '');
+        if (!room || room.type !== 'custom' || room.state === 'disposed' || !room.allowedUserIds.includes(userId)) {
+          throw new Error('room_not_found');
+        }
+        const list = await this.loadRoomChat(room.id);
+        if (event === 'race:chat-history') {
+          safeAck(ws, reqId, { ok: true, messages: list });
+          return;
+        }
+        const player = room.players[userId];
+        if (!player || player.status === 'left') throw new Error('not_in_room');
+        const body = cleanRoomChatBody(p.body);
+        if (!this.roomChatAllowed(userId)) throw new Error('chat_rate_limited');
+        const message: RoomChatMessage = {
+          id: (list.length ? list[list.length - 1].id : 0) + 1,
+          userId,
+          name: player.name,
+          avatarUrl: player.avatarUrl || '',
+          level: player.level || 1,
+          percentToNext: player.percentToNext || 0,
+          body,
+          at: Date.now(),
+        };
+        list.push(message);
+        if (list.length > ROOM_CHAT_KEEP) list.splice(0, list.length - ROOM_CHAT_KEEP);
+        safeAck(ws, reqId, { ok: true, message });
+        for (const uid of room.allowedUserIds) {
+          if (uid !== userId) this.emitToUser(uid, 'race:chat', message);
+        }
+        // The sender's other tabs.
+        const own = this.userSockets.get(userId);
+        if (own) {
+          const msg = JSON.stringify({ t: 'ev', e: 'race:chat', p: message });
+          for (const sock of own) if (sock !== ws) { try { sock.send(msg); } catch { /* ignore */ } }
+        }
+        await this.ctx.storage.put(`chat:${room.id}`, list);
         return;
       }
       if (event === 'room:ready') {

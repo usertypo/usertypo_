@@ -6,6 +6,15 @@ Real-time multiplayer runs on a **Cloudflare Worker + Durable Object** (`usertyp
 
 Frontend config: `js/config/public.js` → `multiplayer.url` + `transport: 'cf'`.
 
+## Room chat
+
+Custom rooms have one chat for everyone in the room (no DMs), in the lobby and stats views (hidden while racing).
+
+- Events (race socket): `race:chat-history {roomId}` and `race:chat-send {roomId, body}`; pushes `race:chat`.
+- Rules: 1–500 characters (control/bidi characters stripped), 5 messages per 10 s per player, only players still in the room can send.
+- Storage: the room's race Durable Object keeps the last 100 messages under `chat:<roomId>`. Every `persist()` deletes chat for rooms that are gone or disposed, so the chat disappears when the room closes.
+- Client: `js/ui/room-chat.js` (mounted by `js/pages/room-race.js`), markup in `pages/room.html`.
+
 ## Secrets
 
 From `workers/multiplayer`:

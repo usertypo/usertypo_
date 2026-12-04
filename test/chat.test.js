@@ -69,3 +69,16 @@ test('header has the chat button and the friends page bubble is gone', () => {
     assert.match(friends, /friend-chat-btn/);
     assert.match(friends, /usertypoChat\.open\(\{ peerId: friend\.user_id \}\)/);
 });
+
+test('room chat: real box replaces the placeholder, server handles race:chat events', () => {
+    const room = read('pages', 'room.html');
+    assert.match(room, /id="room-chat-container"/);
+    assert.doesNotMatch(room, /lobby-chat-toggle-btn|Chat coming soon/);
+    // Shown in lobby + stats, hidden while racing.
+    assert.match(room, /body:has\(#test-view:not\(\.hidden\)\) #room-chat-container/);
+    const hub = read('workers', 'multiplayer', 'src', 'hub.ts');
+    assert.match(hub, /event === 'race:chat-send'/);
+    assert.match(hub, /dropClosedRoomChats/);
+    const router = read('js', 'router.js');
+    assert.match(router, /js\/ui\/room-chat\.js/);
+});
