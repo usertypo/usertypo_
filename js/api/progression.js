@@ -146,10 +146,22 @@
         return { skipped: false, client: client, userId: state.user.id };
     }
 
-    async function getMine(options) {
-        var force = !!(options && options.force);
-        if (!force && cached) return cached;
+    var inFlightMine = null;
+    var lastMineFetchAt = 0;
+    var MINE_MIN_GAP_MS = 10000; // never fetch my progression more than once per 10s, even when forced
 
+    function getMine(options) {
+        var force = !!(options && options.force);
+        if (inFlightMine) return inFlightMine;
+        if (cached && (!force || Date.now() - lastMineFetchAt < MINE_MIN_GAP_MS)) {
+            return Promise.resolve(cached);
+        }
+        lastMineFetchAt = Date.now();
+        inFlightMine = fetchMine().finally(function () { inFlightMine = null; });
+        return inFlightMine;
+    }
+
+    async function fetchMine() {
         var auth = await requireAuthClient();
         if (auth.skipped) return null;
 

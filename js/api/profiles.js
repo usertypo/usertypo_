@@ -535,7 +535,16 @@
     function bindAuthSync() {
         if (!window.usertypoAuth) return;
 
+        var lastSyncedKey = null;
         window.usertypoAuth.onChange(function (state) {
+            // Sync when the user changes or their profile is updated (e.g. after the username
+            // step during sign-up), not on every auth notification such as token refreshes.
+            var key = state && state.isSignedIn && state.user
+                ? state.user.id + '|' + String(state.user.updatedAt || '')
+                : null;
+            if (key === lastSyncedKey) return;
+            lastSyncedKey = key;
+
             if (!state || !state.isSignedIn || !state.user) {
                 clearProfileCache();
                 return;
