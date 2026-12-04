@@ -845,6 +845,17 @@
             transition: transform 0.2s ease;
         }
         #header-chat-btn:hover .header-chat-icon { transform: scale(1.06); }
+        /* Menu open: the bubble grows over the chat button, so drop the button's own glass
+           and keep just the icon on top, sitting in the menu's top row next to the X. */
+        #header-chat-btn { transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease; }
+        #header-left:has(#expanding-bubble.is-open) #header-chat-btn {
+            z-index: 41;
+            background: transparent !important;
+            border-color: transparent;
+            box-shadow: none;
+            -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+        }
         #chat-unread-dot {
             position: absolute;
             top: 2px;
