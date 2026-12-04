@@ -1,17 +1,21 @@
 import { DurableObject } from 'cloudflare:workers';
-import { getChatProfile, verifyUserToken, writeAudit, type ChatProfile, type Env } from './auth';
+import { getChatProfile, getLevels, verifyUserToken, writeAudit, type ChatProfile, type Env, type LevelInfo } from './auth';
 import { cleanBody, createRateLimiter, GLOBAL_RETENTION_MS, HISTORY_PAGE, parseCursor } from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
 /** Message as sent to clients. */
 export type GlobalMessage = {
   id: number;
-  /** Public profile id (never the Clerk id, which guests should not see). */
+  /** Clerk user id — already public on leaderboards; used to open the profile box. */
+  userId: string;
   publicId: string;
   name: string;
   avatarUrl: string;
   body: string;
   at: number;
+  /** Filled from user_progression when sent out (level ring). */
+  level?: number;
+  percentToNext?: number;
 };
 
 type Attachment = { profile: ChatProfile | null; profileAt: number };
@@ -19,10 +23,12 @@ type Attachment = { profile: ChatProfile | null; profileAt: number };
 const PROFILE_TTL_MS = 5 * 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_SOCKETS = 5000;
+const LEVEL_TTL_MS = 10 * 60_000;
 
 function rowToMessage(row: Record<string, unknown>): GlobalMessage {
   return {
     id: Number(row.id),
+    userId: String(row.user_id || ''),
     publicId: String(row.public_id || ''),
     name: String(row.username),
     avatarUrl: String(row.avatar_url || ''),
@@ -38,6 +44,7 @@ function rowToMessage(row: Record<string, unknown>): GlobalMessage {
 export class GlobalChat extends DurableObject<Env> {
   private recent: GlobalMessage[] | null = null;
   private limiter = createRateLimiter();
+  private levels = new Map<string, LevelInfo & { at: number }>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -58,7 +65,7 @@ export class GlobalChat extends DurableObject<Env> {
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ profile: null, profileAt: 0 } satisfies Attachment);
-    event(server, 'global.init', { messages: await this.latest() });
+    event(server, 'global.init', { messages: await this.withLevels(await this.latest()) });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -72,7 +79,7 @@ export class GlobalChat extends DurableObject<Env> {
     if (msg.t !== 'req') return;
     switch (msg.e) {
       case 'global.history':
-        ack(ws, msg.id, { ok: true, messages: await this.history(parseCursor(msg.p.before)) });
+        ack(ws, msg.id, { ok: true, messages: await this.withLevels(await this.history(parseCursor(msg.p.before))) });
         return;
       case 'global.send':
         await this.handleSend(ws, msg.p, msg.id);
@@ -132,6 +139,7 @@ export class GlobalChat extends DurableObject<Env> {
 
     const message: GlobalMessage = {
       id: Number(row.id),
+      userId: profile.userId,
       publicId: profile.publicId,
       name: profile.name,
       avatarUrl: profile.avatarUrl,
@@ -141,8 +149,9 @@ export class GlobalChat extends DurableObject<Env> {
     const recent = await this.latest();
     recent.push(message);
     if (recent.length > HISTORY_PAGE) recent.splice(0, recent.length - HISTORY_PAGE);
-    ack(ws, id, { ok: true, message });
-    this.broadcast('global.new', message, ws);
+    const [out] = await this.withLevels([message]);
+    ack(ws, id, { ok: true, message: out });
+    this.broadcast('global.new', out, ws);
   }
 
   private async handleDelete(ws: WebSocket, p: Record<string, unknown>, id: string): Promise<void> {
@@ -175,13 +184,31 @@ export class GlobalChat extends DurableObject<Env> {
   private async history(before: number): Promise<GlobalMessage[]> {
     const stmt = before
       ? this.env.CHAT_DB.prepare(
-        'SELECT id, public_id, username, avatar_url, body, created_at FROM chat_global WHERE deleted_at IS NULL AND id < ? ORDER BY id DESC LIMIT ?',
+        'SELECT id, user_id, public_id, username, avatar_url, body, created_at FROM chat_global WHERE deleted_at IS NULL AND id < ? ORDER BY id DESC LIMIT ?',
       ).bind(before, HISTORY_PAGE)
       : this.env.CHAT_DB.prepare(
-        'SELECT id, public_id, username, avatar_url, body, created_at FROM chat_global WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ?',
+        'SELECT id, user_id, public_id, username, avatar_url, body, created_at FROM chat_global WHERE deleted_at IS NULL ORDER BY id DESC LIMIT ?',
       ).bind(HISTORY_PAGE);
     const { results } = await stmt.all<Record<string, unknown>>();
     return (results || []).map(rowToMessage).reverse();
+  }
+
+  /** Copies of `messages` with each poster's level (cached 10 min). Never throws. */
+  private async withLevels(messages: GlobalMessage[]): Promise<GlobalMessage[]> {
+    const now = Date.now();
+    const missing = [...new Set(messages.map((m) => m.userId).filter((id) => {
+      const hit = id && this.levels.get(id);
+      return id && (!hit || now - hit.at > LEVEL_TTL_MS);
+    }))];
+    if (missing.length) {
+      const found = await getLevels(this.env, missing);
+      for (const id of missing) this.levels.set(id, { ...(found[id] || { level: 1, percentToNext: 0 }), at: now });
+      if (this.levels.size > 5000) this.levels.clear();
+    }
+    return messages.map((m) => {
+      const info = this.levels.get(m.userId);
+      return info ? { ...m, level: info.level, percentToNext: info.percentToNext } : { ...m };
+    });
   }
 
   private broadcast(e: string, p: unknown, except?: WebSocket): void {

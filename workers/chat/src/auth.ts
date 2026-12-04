@@ -110,6 +110,39 @@ export async function getChatProfile(env: Env, userId: string): Promise<ChatProf
   }
 }
 
+export interface LevelInfo { level: number; percentToNext: number }
+
+/** Same curve as public.xp_needed_for_level / js/api/progression.js. */
+function xpNeededForLevel(level: number): number {
+  return Math.max(1, Math.floor(100 * Math.pow(Math.max(1, level), 1.45)));
+}
+
+/** Levels for the level ring, keyed by user id. Missing users are left out. Never throws. */
+export async function getLevels(env: Env, userIds: string[]): Promise<Record<string, LevelInfo>> {
+  const out: Record<string, LevelInfo> = {};
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  const ids = userIds.filter((id) => /^[A-Za-z0-9_]+$/.test(id)).slice(0, 100);
+  if (!base || !headers || !ids.length) return out;
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/user_progression?select=user_id,level,xp_into_level&user_id=in.(${ids.map(encodeURIComponent).join(',')})`,
+      { headers },
+    );
+    if (!res.ok) return out;
+    const rows = await res.json() as Array<Record<string, unknown>>;
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const level = Math.max(1, Math.floor(Number(row.level) || 1));
+      const into = Math.max(0, Number(row.xp_into_level) || 0);
+      out[String(row.user_id)] = {
+        level,
+        percentToNext: Math.min(100, Math.round((into / xpNeededForLevel(level)) * 1000) / 10),
+      };
+    }
+  } catch { /* ring falls back to level 1 */ }
+  return out;
+}
+
 /** True when both users are friends and neither has blocked the other. Fails closed. */
 export async function canDirectMessage(env: Env, a: string, b: string): Promise<boolean> {
   if (!a || !b || a === b) return false;

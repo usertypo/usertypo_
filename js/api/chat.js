@@ -326,7 +326,13 @@
         listConversations: function () { return request(user, 'conv.list', {}); },
         dmHistory: function (peerId, before) { return request(user, 'dm.history', { peerId: peerId, before: before || 0 }); },
         sendDm: function (peerId, body) { return request(user, 'dm.send', { peerId: peerId, body: body }); },
-        markRead: function (peerId) { return request(user, 'dm.read', { peerId: peerId }); },
+        // The hub only broadcasts dm.read to *other* tabs, so take the new total from the ack here.
+        markRead: function (peerId) {
+            return request(user, 'dm.read', { peerId: peerId }).then(function (res) {
+                if (res && res.ok && res.unread != null) setUnread(res.unread);
+                return res;
+            });
+        },
         /** Opens the chat box: {view:'community'} or {peerId}. */
         open: function (opts) {
             if (window.usertypoChatBox && typeof window.usertypoChatBox.open === 'function') {
