@@ -124,21 +124,16 @@ export async function getProfile(env: Env, userId: string): Promise<Profile> {
   }
 
   let row: Record<string, unknown> = {};
-  let prog: Record<string, unknown> = {};
 
-  // Prefer service-role for profiles + progression; fall back to public RPC for levels.
+  // Profile via service role (falls back to anon). Level via the public progression RPC:
+  // it returns the same level/xp for any user, and service_role has no SELECT grant on
+  // user_progression in production, so a direct table read only ever returned 403.
   const primary = service || anon!;
-  const [profileRes, progRes, rpcProg] = await Promise.all([
+  const [profileRes, rpcProg] = await Promise.all([
     fetch(
       `${base}/rest/v1/profiles?select=user_id,username,display_name,avatar_url&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
       { headers: primary },
     ).catch(() => null),
-    service
-      ? fetch(
-        `${base}/rest/v1/user_progression?select=level,xp_into_level&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
-        { headers: service },
-      ).catch(() => null)
-      : Promise.resolve(null),
     fetchProgressionViaRpc(env, userId),
   ]);
 
@@ -146,17 +141,9 @@ export async function getProfile(env: Env, userId: string): Promise<Profile> {
     const profiles = await profileRes.json() as unknown;
     if (Array.isArray(profiles) && profiles[0]) row = profiles[0] as Record<string, unknown>;
   }
-  if (progRes && progRes.ok) {
-    const progs = await progRes.json() as unknown;
-    if (Array.isArray(progs) && progs[0]) prog = progs[0] as Record<string, unknown>;
-  }
 
-  let level = Math.max(1, Math.floor(Number(prog.level) || 1));
-  let xpInto = Math.max(0, Math.floor(Number(prog.xp_into_level) || 0));
-  if ((level <= 1 && xpInto <= 0) && rpcProg) {
-    level = rpcProg.level;
-    xpInto = rpcProg.xpInto;
-  }
+  const level = rpcProg ? rpcProg.level : 1;
+  const xpInto = rpcProg ? rpcProg.xpInto : 0;
 
   const username = String(row.username || '').trim();
   // Always prefer the app username — never surface Google/OAuth display names.
