@@ -26,10 +26,10 @@ test('presence: any visible tab is online, all hidden is away, none is offline',
     assert.ok(PRESENCE_GRACE_MS >= 5000, 'grace covers a reload');
 });
 
-test('notifications worker binds the chat UserHub on dev only (prod chat worker not deployed yet)', () => {
+test('notifications worker binds each env to its own chat UserHub', () => {
     const toml = read('workers', 'notifications', 'wrangler.toml');
     assert.match(toml, /\[\[env\.dev\.durable_objects\.bindings\]\][^[]*script_name = "usertypo-chat-dev"/);
-    assert.doesNotMatch(toml, /env\.production\.durable_objects/);
+    assert.match(toml, /\[\[env\.production\.durable_objects\.bindings\]\][^[]*script_name = "usertypo-chat"\s/);
 });
 
 function makeChatEnv(t) {
@@ -334,4 +334,13 @@ test('a held toast shows once the tab gets focus', () => {
     assert.deepEqual([...tab.toasts()], []);
     tab.focus();
     assert.deepEqual([...tab.toasts()], ['n3']);
+});
+
+test('notifications worker prod env keeps its vars on the env too', () => {
+    const toml = read('workers', 'notifications', 'wrangler.toml');
+    const prod = toml.slice(toml.indexOf('[env.production]'), toml.indexOf('[env.dev]'));
+    const varsAt = prod.search(/^vars = \{/m);
+    const firstTable = prod.search(/^\[\[env\.production\./m);
+    assert.ok(varsAt > 0 && varsAt < firstTable, 'prod vars must come before the first [[env.production.*]] table');
+    assert.match(prod.slice(0, firstTable), /skebosepedaxnvcaizka/);
 });

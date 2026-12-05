@@ -71,8 +71,8 @@ window.USERTYPO_CONFIG = {
     },
     features: {
         leaderboards: true,
-        // Turn on once the production chat Worker + D1 are deployed.
-        chat: false,
+        // Community chat, DMs, room chat and live presence (production chat Worker + D1, v1.3.0).
+        chat: true,
     },
     analytics: {
         // GA4 Measurement ID, e.g. 'G-XXXXXXXX'. Empty = do not load analytics.
