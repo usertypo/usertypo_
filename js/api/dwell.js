@@ -1,11 +1,17 @@
 /**
- * Signed-in dwell tracking (time on site) via admin Worker presence endpoints.
+ * Signed-in dwell tracking (time on site) via the admin Worker.
  * Public API: window.usertypoDwell
+ *
+ * The browser times the visit itself and sends ONE report when the tab is hidden or
+ * closed, instead of a heartbeat every 30s. Only visible time counts. Coming back within
+ * VISIT_IDLE_MS continues the same visit (same id, the server updates that row);
+ * a longer gap starts a new visit, matching the server's 3-minute idle rule.
  */
 (function () {
-    var timer = null;
-    var INTERVAL_MS = 30000;
-    var started = false;
+    var VISIT_IDLE_MS = 3 * 60 * 1000;
+    // { id, startedAt, visibleMs, visibleSince, hiddenAt }; visibleSince/hiddenAt are null when unset.
+    var visit = null;
+    var bound = false;
 
     function adminUrl() {
         var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.admin) || {};
@@ -22,92 +28,105 @@
         return true;
     }
 
-    async function beat() {
-        if (!adminUrl()) return;
-        if (!analyticsAllowed()) return;
-        if (!window.usertypoAuth || !window.usertypoAdmin) return;
-        try {
-            await window.usertypoAuth.ready();
-            var state = window.usertypoAuth.getState();
-            if (!state.isSignedIn || !state.user) return;
-            await window.usertypoAdmin.workerFetch('/presence/heartbeat', {
-                method: 'POST',
-                body: '{}',
-            });
-        } catch (err) {
-            console.warn('[usertypo dwell] heartbeat failed', err);
+    function isSignedIn() {
+        var state = window.usertypoAuth && window.usertypoAuth.getState();
+        return !!(state && state.isSignedIn && state.user);
+    }
+
+    function isTabVisible() {
+        return document.visibilityState !== 'hidden';
+    }
+
+    function newVisitId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        // RFC 4122 v4 fallback for older browsers.
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (ch) {
+            var r = Math.floor(Math.random() * 16);
+            return (ch === 'x' ? r : ((r & 0x3) | 0x8)).toString(16);
+        });
+    }
+
+    /** Begin (or resume) counting visible time. */
+    function resume() {
+        if (!adminUrl() || !isSignedIn() || !isTabVisible()) return;
+        var now = Date.now();
+        if (!visit || (visit.hiddenAt !== null && now - visit.hiddenAt >= VISIT_IDLE_MS)) {
+            visit = { id: newVisitId(), startedAt: now, visibleMs: 0, visibleSince: now, hiddenAt: null };
+            return;
+        }
+        if (visit.visibleSince === null) {
+            visit.visibleSince = now;
+            visit.hiddenAt = null;
         }
     }
 
-    function endBeacon() {
+    /** Stop counting and send one report for this visit. */
+    function pauseAndReport() {
+        if (!visit || visit.visibleSince === null) return;
+        var now = Date.now();
+        visit.visibleMs += Math.max(0, now - visit.visibleSince);
+        visit.visibleSince = null;
+        visit.hiddenAt = now;
+        report(visit);
+    }
+
+    function report(v) {
         var base = adminUrl();
-        if (!base || !window.usertypoDb) return;
+        var seconds = Math.floor(v.visibleMs / 1000);
+        if (!base || seconds < 1 || !analyticsAllowed()) return;
+        if (!window.usertypoDb || typeof window.usertypoDb.getClerkToken !== 'function') return;
+        var body = JSON.stringify({
+            visit_id: v.id,
+            started_at: new Date(v.startedAt).toISOString(),
+            duration_seconds: seconds,
+        });
         window.usertypoDb.getClerkToken().then(function (token) {
             if (!token) return;
             try {
-                fetch(base + '/presence/end', {
+                fetch(base + '/presence/visit', {
                     method: 'POST',
                     headers: {
                         Authorization: 'Bearer ' + token,
                         'Content-Type': 'application/json',
                         Accept: 'application/json',
                     },
-                    body: '{}',
-                    keepalive: true,
+                    body: body,
+                    keepalive: true, // lets the request finish while the page unloads
                 }).catch(function () { /* ignore */ });
             } catch (e) { /* ignore */ }
         }).catch(function () { /* ignore */ });
     }
 
-    function stop() {
-        if (timer) {
-            clearInterval(timer);
-            timer = null;
-        }
-        started = false;
-    }
-
-    function start() {
-        if (!adminUrl()) return;
-        stop();
-        started = true;
-        beat();
-        timer = setInterval(function () {
-            if (document.visibilityState === 'hidden') return;
-            beat();
-        }, INTERVAL_MS);
-    }
-
     function onVisibility() {
-        if (document.visibilityState === 'visible') {
-            var state = window.usertypoAuth && window.usertypoAuth.getState();
-            if (state && state.isSignedIn) {
-                if (!started) start();
-                else beat();
-            }
-        }
+        if (isTabVisible()) resume();
+        else pauseAndReport();
     }
 
     function bind() {
-        if (!window.usertypoAuth) return;
+        if (bound || !window.usertypoAuth) return;
+        bound = true;
         window.usertypoAuth.onChange(function (state) {
-            if (state && state.isSignedIn && state.user) start();
-            else {
-                if (started) endBeacon();
-                stop();
+            if (state && state.isSignedIn && state.user) {
+                resume();
+            } else {
+                pauseAndReport(); // best effort: the token may already be gone on sign-out
+                visit = null;
             }
         });
         document.addEventListener('visibilitychange', onVisibility);
-        window.addEventListener('pagehide', function () {
-            if (started) endBeacon();
-            stop();
-        });
+        // pagehide covers closes and navigations that skip the hidden state.
+        window.addEventListener('pagehide', pauseAndReport);
+        window.addEventListener('pageshow', resume);
+        if (typeof window.usertypoAuth.ready === 'function') {
+            window.usertypoAuth.ready().then(resume).catch(function () { /* ignore */ });
+        }
     }
 
     window.usertypoDwell = {
-        start: start,
-        stop: stop,
-        beat: beat,
+        start: resume,
+        stop: pauseAndReport,
     };
 
     if (document.readyState === 'loading') {

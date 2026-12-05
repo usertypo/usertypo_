@@ -351,6 +351,70 @@ async function handlePresenceHeartbeat(env: Env, request: Request): Promise<Resp
   return json(env, 200, { ok: true, visit_id: visitId, continued: false }, request);
 }
 
+const VISIT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_VISIT_SECONDS = 24 * 60 * 60;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * One report per visit segment (sent when the tab is hidden or closed), replacing the
+ * 30s heartbeat. The browser sends its own visit id, start time and visible seconds.
+ * Updates the caller's existing row for that id, or inserts it: usually a single write.
+ */
+async function handlePresenceVisit(env: Env, request: Request): Promise<Response> {
+  const session = await requireSignedIn(env, request);
+  const userId = session.userId;
+  const body = await readJson(request);
+
+  const visitId = String(body.visit_id || '');
+  if (!VISIT_ID_RE.test(visitId)) return json(env, 400, { error: 'bad_visit_id' }, request);
+
+  const now = Date.now();
+  const startedMs = Date.parse(String(body.started_at || ''));
+  if (!Number.isFinite(startedMs)) return json(env, 400, { error: 'bad_started_at' }, request);
+  // Reject start times in the future or older than a day (clock skew allowed).
+  if (startedMs > now + CLOCK_SKEW_MS || startedMs < now - MAX_VISIT_SECONDS * 1000 - CLOCK_SKEW_MS) {
+    return json(env, 400, { error: 'bad_started_at' }, request);
+  }
+
+  // Visible time can never exceed the time since the visit started.
+  const elapsedSeconds = Math.floor((now - startedMs + CLOCK_SKEW_MS) / 1000);
+  const reported = Math.floor(Number(body.duration_seconds) || 0);
+  const duration = Math.max(0, Math.min(reported, elapsedSeconds, MAX_VISIT_SECONDS));
+  const nowIso = new Date(now).toISOString();
+  const fields = { ended_at: nowIso, last_heartbeat_at: nowIso, duration_seconds: duration };
+
+  // Only ever touch the caller's own row for this id.
+  const updated = await supabaseRest<Record<string, unknown>[]>(
+    env,
+    `visit_sessions?id=eq.${encodeURIComponent(visitId)}&user_id=eq.${encodeURIComponent(userId)}&select=id`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(fields),
+    },
+  );
+  if (Array.isArray(updated) && updated.length > 0) {
+    return json(env, 200, { ok: true, visit_id: visitId, continued: true }, request);
+  }
+
+  try {
+    await supabaseRest(env, 'visit_sessions', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        id: visitId,
+        user_id: userId,
+        started_at: new Date(Math.min(startedMs, now)).toISOString(),
+        ...fields,
+      }),
+    });
+  } catch {
+    // The id already belongs to another user's row (a forged or colliding id): ignore it.
+    return json(env, 409, { error: 'visit_conflict' }, request);
+  }
+  return json(env, 200, { ok: true, visit_id: visitId, continued: false }, request);
+}
+
 async function handlePresenceEnd(env: Env, request: Request): Promise<Response> {
   const session = await requireSignedIn(env, request);
   const userId = session.userId;
@@ -439,6 +503,11 @@ export default {
       }
       if (path === '/presence/end' && request.method === 'POST') {
         return await handlePresenceEnd(env, request);
+      }
+      // One report per visit segment. /presence/heartbeat and /presence/end stay for
+      // browsers still running the old cached dwell.js.
+      if (path === '/presence/visit' && request.method === 'POST') {
+        return await handlePresenceVisit(env, request);
       }
 
       // ---- Public report create (optional auth) ----

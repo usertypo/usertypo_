@@ -1,5 +1,6 @@
 /**
  * Presence heartbeat — marks the signed-in user as online via profiles.last_seen_at.
+ * Beats every 15s only while the tab is visible; nothing is sent from a background tab.
  * Clears presence on tab close so friends see offline quickly.
  * Public API: window.usertypoPresence
  */
@@ -81,11 +82,24 @@
         }
     }
 
+    function isTabVisible() {
+        return document.visibilityState !== 'hidden';
+    }
+
+    // Heartbeats only run while this tab is visible. In a background tab nothing is sent,
+    // so friends see the user go offline once last_seen_at is older than the online cutoff.
     function start() {
         goingOffline = false;
         stop();
+        if (!isTabVisible()) return;
         beat();
-        timer = setInterval(beat, INTERVAL_MS);
+        timer = setInterval(function () {
+            if (!isTabVisible()) {
+                stop();
+                return;
+            }
+            beat();
+        }, INTERVAL_MS);
     }
 
     function onPageHide() {
@@ -111,9 +125,12 @@
         });
 
         document.addEventListener('visibilitychange', function () {
-            if (document.visibilityState === 'visible') {
-                goingOffline = false;
-                beat();
+            var state = window.usertypoAuth && window.usertypoAuth.getState();
+            var signedIn = !!(state && state.isSignedIn && state.user);
+            if (!isTabVisible()) {
+                stop();
+            } else if (signedIn) {
+                start(); // beats immediately, then every INTERVAL_MS while visible
             }
         });
 
