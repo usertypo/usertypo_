@@ -15,7 +15,7 @@
         var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.supabase) || {};
         return {
             url: String(cfg.url || '').replace(/\/+$/, ''),
-            key: cfg.publishableKey || cfg.anonKey || '',
+            key: cfg.publishableKey || '',
         };
     }
 

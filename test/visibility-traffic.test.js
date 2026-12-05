@@ -29,7 +29,7 @@ function makeEnv(t, { enableTimers = true } = {}) {
     const window = {
         USERTYPO_CONFIG: {
             admin: { url: 'https://admin.example' },
-            supabase: { url: 'https://db.example', anonKey: 'anon' },
+            supabase: { url: 'https://db.example', publishableKey: 'sb_publishable_test' },
         },
         crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}` },
         addEventListener: on(listeners.window),

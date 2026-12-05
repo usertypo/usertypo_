@@ -117,7 +117,6 @@ function maybeInjectPublicConfig(source) {
         ['CLERK_PUBLISHABLE_KEY', /publishableKey:\s*'[^']*'/, 'publishableKey'],
         ['CLERK_FRONTEND_API', /frontendApi:\s*'[^']*'/, 'frontendApi'],
         ['SUPABASE_URL', /url:\s*'[^']*'/, 'url'],
-        ['SUPABASE_ANON_KEY', /anonKey:\s*'[^']*'/, 'anonKey'],
         ['MULTIPLAYER_SERVER_URL', /multiplayer:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'multiplayer'],
         ['LEADERBOARDS_WORKER_URL', /leaderboards:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'leaderboards'],
         ['CHAT_WORKER_URL', /chat:\s*\{[^}]*url:\s*'[^']*'[^}]*\}/s, 'chat'],

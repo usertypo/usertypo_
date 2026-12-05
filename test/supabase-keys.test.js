@@ -29,8 +29,8 @@ test('worker configs use publishable keys, not legacy anon JWTs', () => {
   }
 });
 
-test('the site prefers the publishable key', () => {
-  for (const f of ['js/api/supabase.js', 'js/api/presence.js', 'js/api/progression.js']) {
-    assert.match(read(f), /cfg\.publishableKey \|\| cfg\.anonKey/, f);
+test('the site only uses the publishable key (legacy keys are disabled)', () => {
+  for (const f of ['js/api/supabase.js', 'js/api/presence.js', 'js/api/progression.js', 'js/config/public.js']) {
+    assert.doesNotMatch(read(f), /anonKey|eyJhbGciOi/, f);
   }
 });

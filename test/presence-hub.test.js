@@ -152,7 +152,7 @@ test('presence heartbeat is skipped while the chat hub carries presence', async 
     let live = true;
     const document = { visibilityState: 'visible', readyState: 'complete', addEventListener() {} };
     const window = {
-        USERTYPO_CONFIG: { supabase: { url: 'https://db.example', anonKey: 'anon' } },
+        USERTYPO_CONFIG: { supabase: { url: 'https://db.example', publishableKey: 'sb_publishable_test' } },
         addEventListener() {},
         usertypoChat: { isLive: () => live },
         usertypoAuth: {

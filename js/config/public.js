@@ -37,9 +37,7 @@ window.USERTYPO_CONFIG = {
     },
     supabase: {
         url: 'https://skebosepedaxnvcaizka.supabase.co',
-        // Prefer new publishable key; anon kept as fallback for older clients
         publishableKey: 'sb_publishable_NvfpUKNOtSQ8KuIP1H-JkA_ZriwgB72',
-        anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNrZWJvc2VwZWRheG52Y2FpemthIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQwMjc5MDEsImV4cCI6MjA5OTYwMzkwMX0.OhFRFJQfzlL3DJJXtv-lKWZYDWnrkJ5cQhu3dwduDFI',
     },
     multiplayer: {
         url: 'https://usertypo-mp.usertypo2026.workers.dev',
@@ -108,7 +106,6 @@ window.USERTYPO_CONFIG = {
         cfg.supabase = {
             url: 'https://dzpbkyqsshdruwhffwhw.supabase.co',
             publishableKey: 'sb_publishable_nnRcpE_zT8Vtv0Z4MNTBKw_TqJhGC10',
-            anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR6cGJreXFzc2hkcnV3aGZmd2h3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc5Nzg5NDMsImV4cCI6MjEwMzU1NDk0M30.xeBQz3lc7FukiptPcEl4cDsBD16aCatYytk7vWsWmEM',
         };
         cfg.multiplayer = {
             url: 'https://usertypo-mp-dev.usertypo2026.workers.dev',

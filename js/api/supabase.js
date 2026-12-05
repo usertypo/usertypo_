@@ -10,8 +10,7 @@
         var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.supabase) || {};
         return {
             url: cfg.url || '',
-            // New publishable key first; the legacy anon JWT is only a fallback until it is removed
-            key: cfg.publishableKey || cfg.anonKey || '',
+            key: cfg.publishableKey || '',
         };
     }
 

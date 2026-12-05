@@ -57,7 +57,7 @@ Useful scripts:
 | `CLERK_PUBLISHABLE_KEY` | Browser / `.env` | No |
 | `CLERK_SECRET_KEY` | Cloudflare Worker secrets | **Yes** |
 | `SUPABASE_URL` | Browser + workers | No (URL) |
-| `SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_ANON_KEY` | Browser | No |
+| `SUPABASE_PUBLISHABLE_KEY` | Browser | No |
 | `SUPABASE_SERVICE_ROLE_KEY` | Cloudflare Worker secrets | **Yes** |
 | `ALLOWED_ORIGINS` | Worker `wrangler.toml` | No |
 | `MULTIPLAYER_SERVER_URL` | Local `.env` override | No |
