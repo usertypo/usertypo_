@@ -28,9 +28,9 @@
     var SELF_HEAL_MS = 30000;
     var lastSelfHealAt = 0;
     // While the chat hub socket is live, new notifications are pushed over it, so the
-    // inbox poll drops to a slow safety net and the Supabase self-heal runs only on
+    // inbox poll (Cloudflare D1, not Supabase) drops to a 10s safety net and the Supabase self-heal runs only on
     // load, on reconnect and on returning to the tab.
-    var LIVE_POLL_MS = 60000;
+    var LIVE_POLL_MS = 10000;
     var lastPollAt = 0;
 
     function hubLive() {

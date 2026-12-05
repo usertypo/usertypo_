@@ -244,3 +244,13 @@ test('friend alerts: away friends are left out on arrival and announced when the
     await change('friend_a', 'online');
     assert.deepEqual(toasts.slice(2), ['Ann is online'], 'a new online stretch after going offline is announced again');
 });
+
+test('notifications worker dev env keeps its vars on the env (not swallowed by the hub binding table)', () => {
+    const toml = read('workers', 'notifications', 'wrangler.toml');
+    const dev = toml.slice(toml.indexOf('[env.dev]'));
+    const varsAt = dev.search(/^vars = \{/m);
+    const firstTable = dev.search(/^\[\[env\.dev\./m);
+    assert.ok(varsAt > 0, 'env.dev has vars');
+    assert.ok(varsAt < firstTable, 'vars must come before the first [[env.dev.*]] table, or TOML attaches them to it');
+    assert.match(dev.slice(0, firstTable), /SUPABASE_URL/);
+});
