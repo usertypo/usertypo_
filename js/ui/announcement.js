@@ -4,10 +4,14 @@
  */
 (function () {
     var DISMISS_KEY = 'usertypo_announcement_dismissed';
-    var POLL_MS = 60 * 1000;
+    // The chat worker's SiteHub sends the announcement when this tab connects and again
+    // whenever an admin publishes or removes one, so nothing polls. Supabase is asked
+    // directly (once) only when that socket can't deliver.
+    var PING_MS = 50 * 1000;
+    var FALLBACK_MS = 8000;
     var current = null;
-    var pollTimer = null;
     var inFlight = null;
+    var site = { ws: null, attempt: 0, timer: null, ping: null, received: false };
 
     function $(id) { return document.getElementById(id); }
 
@@ -147,11 +151,72 @@
         render();
     }
 
-    function startPolling() {
-        if (pollTimer) return;
-        pollTimer = setInterval(function () {
-            if (document.visibilityState === 'visible') refresh();
-        }, POLL_MS);
+    function apply(value) {
+        current = value && value.id ? { id: String(value.id), message: String(value.message || '') } : null;
+        render();
+    }
+
+    // ── Live updates (SiteHub socket) ──
+
+    function siteUrl() {
+        var cfg = window.USERTYPO_CONFIG || {};
+        if (cfg.features && cfg.features.chat === false) return '';
+        var base = cfg.chat && cfg.chat.url ? String(cfg.chat.url) : '';
+        if (!base || typeof WebSocket !== 'function') return '';
+        return base.replace(/\/+$/, '').replace(/^http/i, 'ws') + '/site/ws';
+    }
+
+    function scheduleReconnect() {
+        if (site.timer) return;
+        var delay = Math.min(30000, 1000 * Math.pow(2, Math.min(site.attempt++, 5))) + Math.floor(Math.random() * 1000);
+        site.timer = setTimeout(function () {
+            site.timer = null;
+            connect();
+        }, delay);
+    }
+
+    function connect() {
+        var url = siteUrl();
+        if (!url) return false;
+        if (site.ws && site.ws.readyState <= 1) return true;
+        var ws;
+        try {
+            ws = new WebSocket(url);
+        } catch (e) {
+            scheduleReconnect();
+            return true;
+        }
+        site.ws = ws;
+        ws.addEventListener('open', function () {
+            site.attempt = 0;
+            if (site.ping) clearInterval(site.ping);
+            site.ping = setInterval(function () {
+                if (ws.readyState === 1) {
+                    try { ws.send('ping'); } catch (e) { /* ignore */ }
+                }
+            }, PING_MS);
+        });
+        ws.addEventListener('message', function (ev) {
+            var msg = null;
+            try { msg = JSON.parse(String(ev.data || '')); } catch (e) { return; }
+            if (!msg || msg.t !== 'ev' || msg.e !== 'announcement') return;
+            site.received = true;
+            apply(msg.p);
+        });
+        ws.addEventListener('close', function () {
+            if (site.ws === ws) site.ws = null;
+            if (site.ping) { clearInterval(site.ping); site.ping = null; }
+            scheduleReconnect();
+        });
+        return true;
+    }
+
+    // Back from sleep or offline: reconnect now instead of waiting out the backoff.
+    function reconnectSoon() {
+        if (site.ws && site.ws.readyState <= 1) return;
+        if (site.timer) { clearTimeout(site.timer); site.timer = null; }
+        site.attempt = 0;
+        connect();
     }
 
     function init() {
@@ -161,11 +226,18 @@
             if (current) positionBox();
         });
         window.addEventListener('usertypo:boot-overlay-hidden', render);
-        document.addEventListener('visibilitychange', function () {
-            if (document.visibilityState === 'visible') refresh();
-        });
-        refresh();
-        startPolling();
+        if (connect()) {
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') reconnectSoon();
+            });
+            window.addEventListener('online', reconnectSoon);
+            // Socket blocked or slow: check once ourselves.
+            setTimeout(function () {
+                if (!site.received) refresh();
+            }, FALLBACK_MS);
+        } else {
+            refresh();
+        }
     }
 
     window.usertypoAnnouncement = {

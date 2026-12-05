@@ -1,8 +1,9 @@
 import { verifyUserToken, type Env } from './auth';
 import { GlobalChat } from './global-chat';
+import { SiteHub } from './site-hub';
 import { UserHub } from './user-hub';
 
-export { GlobalChat, UserHub };
+export { GlobalChat, SiteHub, UserHub };
 
 const PROTOCOL = 'usertypo-chat';
 
@@ -82,6 +83,12 @@ export default {
     // Community chat: guests welcome (read-only); sign-in happens over the socket.
     if (url.pathname === '/global/ws') {
       const stub = env.GLOBAL_CHAT.get(env.GLOBAL_CHAT.idFromName('global'));
+      return stub.fetch(request);
+    }
+
+    // Site-wide pushes (announcement) for every tab, signed in or not.
+    if (url.pathname === '/site/ws') {
+      const stub = env.SITE_HUB.get(env.SITE_HUB.idFromName('site'));
       return stub.fetch(request);
     }
 

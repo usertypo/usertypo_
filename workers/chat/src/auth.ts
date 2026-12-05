@@ -14,6 +14,7 @@ export interface Env {
   ADMIN_PUBLIC_IDS?: string;
   USER_HUB: DurableObjectNamespace;
   GLOBAL_CHAT: DurableObjectNamespace;
+  SITE_HUB: DurableObjectNamespace;
   CHAT_DB: D1Database;
 }
 
@@ -167,6 +168,27 @@ export async function canDirectMessage(env: Env, a: string, b: string): Promise<
     return Array.isArray(rows) && rows.length > 0 && !blocked;
   } catch {
     return false;
+  }
+}
+
+export type Announcement = { id: string; message: string };
+
+/** The active site announcement, null when there is none, undefined when Supabase can't be reached. */
+export async function getActiveAnnouncement(env: Env): Promise<Announcement | null | undefined> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers) return undefined;
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/site_announcements?active=is.true&select=id,message&order=updated_at.desc&limit=1`,
+      { headers },
+    );
+    if (!res.ok) return undefined;
+    const rows = await res.json() as Array<{ id?: unknown; message?: unknown }>;
+    const row = Array.isArray(rows) ? rows[0] : null;
+    return row && row.id ? { id: String(row.id), message: String(row.message || '') } : null;
+  } catch {
+    return undefined;
   }
 }
 

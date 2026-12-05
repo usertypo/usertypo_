@@ -284,6 +284,25 @@ async function activeAnnouncement(env: Env) {
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
 
+/** Tell every open tab (chat worker's SiteHub). Best effort: tabs also check on page load. */
+async function pushAnnouncement(env: Env, announcement: Record<string, unknown> | null) {
+  if (!env.SITE_HUB) return;
+  try {
+    const stub = env.SITE_HUB.get(env.SITE_HUB.idFromName('site'));
+    await stub.fetch('https://chat.internal/internal/announcement', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        announcement: announcement && announcement.id
+          ? { id: String(announcement.id), message: String(announcement.message || '') }
+          : null,
+      }),
+    });
+  } catch (err) {
+    console.warn('announcement push failed', err);
+  }
+}
+
 async function progressionFor(env: Env, userId: string) {
   const rows = await supabaseRest<Record<string, unknown>[]>(
     env,
@@ -938,6 +957,7 @@ export default {
           body: JSON.stringify({ message, active: true, created_by: effectiveAdminId }),
         });
         const announcement = Array.isArray(created) ? created[0] : created;
+        await pushAnnouncement(env, announcement ?? null);
         await writeAudit(env, effectiveAdminId, 'announcement_publish', null, { message });
         return json(env, 200, { ok: true, announcement }, request);
       }
@@ -948,6 +968,7 @@ export default {
           headers: { Prefer: 'return=minimal' },
           body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }),
         });
+        await pushAnnouncement(env, null);
         await writeAudit(env, effectiveAdminId, 'announcement_remove', null, {});
         return json(env, 200, { ok: true, announcement: null }, request);
       }

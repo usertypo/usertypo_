@@ -11,12 +11,17 @@ compatibility_date = "2026-07-27"
 [durable_objects]
 bindings = [
   { name = "USER_HUB", class_name = "UserHub" },
-  { name = "GLOBAL_CHAT", class_name = "GlobalChat" }
+  { name = "GLOBAL_CHAT", class_name = "GlobalChat" },
+  { name = "SITE_HUB", class_name = "SiteHub" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserHub", "GlobalChat"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SiteHub"]
 
 [[d1_databases]]
 binding = "CHAT_DB"
@@ -39,12 +44,17 @@ vars = { ENVIRONMENT = "production", PUBLIC_SITE_URL = "https://usertypo.com", A
 [env.production.durable_objects]
 bindings = [
   { name = "USER_HUB", class_name = "UserHub" },
-  { name = "GLOBAL_CHAT", class_name = "GlobalChat" }
+  { name = "GLOBAL_CHAT", class_name = "GlobalChat" },
+  { name = "SITE_HUB", class_name = "SiteHub" }
 ]
 
 [[env.production.migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserHub", "GlobalChat"]
+
+[[env.production.migrations]]
+tag = "v2"
+new_sqlite_classes = ["SiteHub"]
 
 [[env.production.d1_databases]]
 binding = "CHAT_DB"
@@ -58,12 +68,17 @@ vars = { ENVIRONMENT = "dev", PUBLIC_SITE_URL = "https://dev.usertypo.com", ALLO
 [env.dev.durable_objects]
 bindings = [
   { name = "USER_HUB", class_name = "UserHub" },
-  { name = "GLOBAL_CHAT", class_name = "GlobalChat" }
+  { name = "GLOBAL_CHAT", class_name = "GlobalChat" },
+  { name = "SITE_HUB", class_name = "SiteHub" }
 ]
 
 [[env.dev.migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserHub", "GlobalChat"]
+
+[[env.dev.migrations]]
+tag = "v2"
+new_sqlite_classes = ["SiteHub"]
 
 [[env.dev.d1_databases]]
 binding = "CHAT_DB"
