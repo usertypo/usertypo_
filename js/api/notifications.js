@@ -27,10 +27,11 @@
     // Self-heal lookups hit Supabase; emits already land in the D1 inbox polled every POLL_MS.
     var SELF_HEAL_MS = 30000;
     var lastSelfHealAt = 0;
-    // While the chat hub socket is live, new notifications are pushed over it, so the
-    // inbox poll (Cloudflare D1, not Supabase) drops to a 10s safety net and the Supabase self-heal runs only on
-    // load, on reconnect and on returning to the tab.
-    var LIVE_POLL_MS = 10000;
+    // While the chat hub socket is live, new notifications are pushed over it when they
+    // happen, so nothing polls. The inbox (Cloudflare D1) is reloaded on page load, when
+    // the hub reconnects and when you come back to the tab; the Supabase self-heal runs
+    // only at those moments too. Without the hub (chat off, or socket down) the old
+    // POLL_MS poll runs as before.
     var lastPollAt = 0;
 
     function hubLive() {
@@ -937,7 +938,7 @@
                 stopPolling();
                 return;
             }
-            if (hubLive() && Date.now() - lastPollAt < LIVE_POLL_MS) return;
+            if (hubLive()) return; // pushes cover it
             refresh({ toastNew: true }).catch(function (err) {
                 console.warn('[usertypo notifications] poll failed', err);
             });
