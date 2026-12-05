@@ -642,7 +642,35 @@ export class MultiplayerHub implements DurableObject {
       await this.handleBotTick(payload.roomId);
     } else if (payload.kind === 'room-inactivity' && payload.roomId) {
       await this.handleInactivityCheck(payload.roomId);
+    } else if (payload.kind === 'player-disconnect' && payload.roomId && payload.userId) {
+      await this.handlePlayerDisconnect(payload.roomId, payload.userId);
     }
+  }
+
+  /** Race DO: the player's last socket closed (tab closed, crash, lost network). */
+  private schedulePlayerDisconnect(userId: string) {
+    if (this.role !== 'race') return;
+    const room = this.rooms.get(this.boundRoomId);
+    if (!room || room.state === 'disposed') return;
+    const player = room.players[userId];
+    if (!player || player.status === 'left') return;
+    void this.scheduleAlarm(LIMITS.reconnectGraceMs, { kind: 'player-disconnect', roomId: room.id, userId });
+  }
+
+  /** Still gone after the grace period (a reload reconnects well inside it): leave for them. */
+  private async handlePlayerDisconnect(roomId: string, userId: string) {
+    if (this.isOnline(userId)) return;
+    const room = this.rooms.get(roomId);
+    if (!room || room.state === 'disposed') return;
+    const player = room.players[userId];
+    if (!player || player.status === 'left') return;
+    if (room.type === 'custom') {
+      await this.handleCustomRaceLeave(userId, room, true);
+    } else {
+      await this.handleDualRaceLeave(room, userId);
+      await this.notifyLobbyMembershipClear(roomId, [userId]);
+    }
+    await this.persist();
   }
 
   private promptListingChoice(listingId: string) {
@@ -960,6 +988,8 @@ export class MultiplayerHub implements DurableObject {
         if (this.role !== 'race') {
           this.broadcastAll('multiplayer:presence', [userId, 0]);
           if (this.isPublicRoomMember(userId)) this.broadcastPublicRooms();
+        } else {
+          this.schedulePlayerDisconnect(userId);
         }
       }
     }

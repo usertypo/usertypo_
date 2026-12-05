@@ -9,7 +9,8 @@ export const LIMITS = Object.freeze({
   inviteTtlMs: 30_000,
   listingTtlMs: 30_000,
   joinTtlMs: 60_000,
-  reconnectGraceMs: 5_000,
+  /** A race player whose sockets all close is removed after this long unless they reconnect. */
+  reconnectGraceMs: 10_000,
   finishedRoomTtlMs: 5 * 60_000,
   /** Custom rooms close after this long with no player action. */
   roomInactivityMs: 15 * 60_000,
