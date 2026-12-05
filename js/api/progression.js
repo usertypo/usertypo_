@@ -352,7 +352,7 @@
         try {
             var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.supabase) || {};
             var base = String(cfg.url || '').replace(/\/+$/, '');
-            var anon = String(cfg.anonKey || cfg.publishableKey || '').trim();
+            var anon = String(cfg.publishableKey || cfg.anonKey || '').trim();
             if (base && anon) {
                 var res = await fetch(base + '/rest/v1/rpc/get_public_progression_batch', {
                     method: 'POST',

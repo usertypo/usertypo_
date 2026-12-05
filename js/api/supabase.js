@@ -10,8 +10,8 @@
         var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.supabase) || {};
         return {
             url: cfg.url || '',
-            // Legacy anon JWT is the safest apikey for REST until publishable keys are fully universal
-            key: cfg.anonKey || cfg.publishableKey || '',
+            // New publishable key first; the legacy anon JWT is only a fallback until it is removed
+            key: cfg.publishableKey || cfg.anonKey || '',
         };
     }
 

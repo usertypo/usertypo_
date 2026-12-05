@@ -139,7 +139,7 @@ async function supabaseServiceGet<T>(
   const res = await fetch(`${base}/rest/v1/${path}?${query}`, {
     method: 'GET',
     headers: {
-      apikey: env.SUPABASE_ANON_KEY,
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
     },
   });
@@ -161,7 +161,7 @@ async function supabaseServiceCount(env: Env, userId: string): Promise<number> {
   const res = await fetch(`${base}/rest/v1/typing_sessions?${query}`, {
     method: 'HEAD',
     headers: {
-      apikey: env.SUPABASE_ANON_KEY,
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
       Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
       Prefer: 'count=exact',
     },

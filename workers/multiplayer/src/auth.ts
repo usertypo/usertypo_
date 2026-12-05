@@ -81,7 +81,7 @@ function serviceHeaders(env: Env): Record<string, string> | null {
   const key = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!key) return null;
   return {
-    apikey: env.SUPABASE_ANON_KEY || key,
+    apikey: key,
     Authorization: `Bearer ${key}`,
     'Content-Type': 'application/json',
   };
@@ -163,7 +163,7 @@ export async function areFriends(env: Env, userId: string, friendId: string): Pr
   if (!base || !key) return env.ENVIRONMENT !== 'production';
   const res = await fetch(
     `${base}/rest/v1/friendships?select=user_id&user_id=eq.${encodeURIComponent(userId)}&friend_id=eq.${encodeURIComponent(friendId)}&limit=1`,
-    { headers: { apikey: env.SUPABASE_ANON_KEY || key, Authorization: `Bearer ${key}` } },
+    { headers: { apikey: key, Authorization: `Bearer ${key}` } },
   );
   const rows = await res.json() as unknown[];
   return Array.isArray(rows) && rows.length > 0;
@@ -177,7 +177,7 @@ export async function areBlocked(env: Env, a: string, b: string): Promise<boolea
   const res = await fetch(`${base}/rest/v1/rpc/_block_exists`, {
     method: 'POST',
     headers: {
-      apikey: env.SUPABASE_ANON_KEY || key,
+      apikey: key,
       Authorization: `Bearer ${key}`,
       'Content-Type': 'application/json',
     },
@@ -195,7 +195,7 @@ export async function hasBlocked(env: Env, blockerId: string, blockedId: string)
   if (!base || !key) return false;
   const res = await fetch(
     `${base}/rest/v1/user_blocks?select=blocker_id&blocker_id=eq.${encodeURIComponent(blockerId)}&blocked_id=eq.${encodeURIComponent(blockedId)}&limit=1`,
-    { headers: { apikey: env.SUPABASE_ANON_KEY || key, Authorization: `Bearer ${key}` } },
+    { headers: { apikey: key, Authorization: `Bearer ${key}` } },
   );
   const rows = await res.json() as unknown[];
   return Array.isArray(rows) && rows.length > 0;

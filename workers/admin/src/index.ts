@@ -680,7 +680,7 @@ export default {
           const res = await fetch(`${base}/rest/v1/profiles?select=user_id`, {
             method: 'HEAD',
             headers: {
-              apikey: String(env.SUPABASE_ANON_KEY || key),
+              apikey: key,
               Authorization: `Bearer ${key}`,
               Prefer: 'count=exact',
             },
@@ -698,7 +698,7 @@ export default {
           const res = await fetch(`${base}/rest/v1/user_reports?status=eq.open&select=id`, {
             method: 'HEAD',
             headers: {
-              apikey: String(env.SUPABASE_ANON_KEY || key),
+              apikey: key,
               Authorization: `Bearer ${key}`,
               Prefer: 'count=exact',
             },
@@ -715,7 +715,7 @@ export default {
           const res = await fetch(`${base}/rest/v1/profiles?is_banned=eq.true&select=user_id`, {
             method: 'HEAD',
             headers: {
-              apikey: String(env.SUPABASE_ANON_KEY || key),
+              apikey: key,
               Authorization: `Bearer ${key}`,
               Prefer: 'count=exact',
             },

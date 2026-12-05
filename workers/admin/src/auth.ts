@@ -112,7 +112,7 @@ export function serviceHeaders(env: Env): Record<string, string> {
   const key = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!key) throw new Error('supabase_not_configured');
   return {
-    apikey: String(env.SUPABASE_ANON_KEY || '').trim() || key,
+    apikey: key,
     Authorization: `Bearer ${key}`,
     'Content-Type': 'application/json',
     Prefer: 'return=representation',
