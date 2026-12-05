@@ -12,8 +12,8 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
 
-function makeEnv(t) {
-    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+function makeEnv(t, { enableTimers = true } = {}) {
+    if (enableTimers) t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
     const listeners = { document: {}, window: {} };
     const on = (bag) => (type, fn) => { (bag[type] = bag[type] || []).push(fn); };
     const fire = (bag, type) => (bag[type] || []).forEach((fn) => fn());
@@ -102,6 +102,36 @@ test('dwell continues the same visit within 3 minutes and starts a new one after
     assert.equal(reports.length, 3);
     assert.notEqual(reports[2].body.visit_id, reports[0].body.visit_id, 'new visit');
     assert.equal(reports[2].body.duration_seconds, 20);
+});
+
+test('dwell continues the same visit across a reload within 3 minutes', async (t) => {
+    const env = makeEnv(t);
+    const storage = new Map();
+    env.window.sessionStorage = {
+        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: (k) => storage.delete(k),
+    };
+    env.load('dwell.js');
+    await env.flush();
+    t.mock.timers.tick(40 * 1000);
+    env.pagehide(); // reload: the old page goes away
+    await env.flush();
+
+    // The reloaded page: same tab storage, fresh script.
+    const env2 = makeEnv(t, { enableTimers: false });
+    env2.window.sessionStorage = env.window.sessionStorage;
+    t.mock.timers.tick(5 * 1000);
+    env2.load('dwell.js');
+    await env2.flush();
+    t.mock.timers.tick(20 * 1000);
+    env2.hide();
+    await env2.flush();
+
+    const first = visitReports(env)[0].body;
+    const second = visitReports(env2)[0].body;
+    assert.equal(second.visit_id, first.visit_id, 'reload continues the visit');
+    assert.equal(second.duration_seconds, 60, '40s before the reload + 20s after');
 });
 
 test('presence beats every 15s while visible and sends nothing from a background tab', async (t) => {

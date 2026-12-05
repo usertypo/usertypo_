@@ -28,13 +28,41 @@
         return true;
     }
 
-    function isSignedIn() {
+    function currentUserId() {
         var state = window.usertypoAuth && window.usertypoAuth.getState();
-        return !!(state && state.isSignedIn && state.user);
+        return state && state.isSignedIn && state.user ? String(state.user.id || '') : '';
+    }
+
+    function isSignedIn() {
+        return !!currentUserId();
     }
 
     function isTabVisible() {
         return document.visibilityState !== 'hidden';
+    }
+
+    // The visit survives reloads in this tab (sessionStorage is per tab), so a reload
+    // within VISIT_IDLE_MS continues the same visit instead of starting a new one.
+    var STORE_KEY = 'usertypo_dwell_visit';
+
+    function saveVisit() {
+        try {
+            if (visit) window.sessionStorage.setItem(STORE_KEY, JSON.stringify(visit));
+            else window.sessionStorage.removeItem(STORE_KEY);
+        } catch (e) { /* storage blocked: visits just do not survive reloads */ }
+    }
+
+    function restoreVisit() {
+        try {
+            var saved = JSON.parse(window.sessionStorage.getItem(STORE_KEY) || 'null');
+            if (saved && typeof saved.id === 'string' && saved.userId === currentUserId()
+                && typeof saved.startedAt === 'number'
+                && typeof saved.visibleMs === 'number' && typeof saved.hiddenAt === 'number') {
+                saved.visibleSince = null; // it was paused when the old page went away
+                return saved;
+            }
+        } catch (e) { /* ignore */ }
+        return null;
     }
 
     function newVisitId() {
@@ -52,8 +80,16 @@
     function resume() {
         if (!adminUrl() || !isSignedIn() || !isTabVisible()) return;
         var now = Date.now();
+        if (!visit) visit = restoreVisit();
         if (!visit || (visit.hiddenAt !== null && now - visit.hiddenAt >= VISIT_IDLE_MS)) {
-            visit = { id: newVisitId(), startedAt: now, visibleMs: 0, visibleSince: now, hiddenAt: null };
+            visit = {
+                id: newVisitId(),
+                userId: currentUserId(),
+                startedAt: now,
+                visibleMs: 0,
+                visibleSince: now,
+                hiddenAt: null,
+            };
             return;
         }
         if (visit.visibleSince === null) {
@@ -69,6 +105,7 @@
         visit.visibleMs += Math.max(0, now - visit.visibleSince);
         visit.visibleSince = null;
         visit.hiddenAt = now;
+        saveVisit();
         report(visit);
     }
 
@@ -113,6 +150,7 @@
             } else {
                 pauseAndReport(); // best effort: the token may already be gone on sign-out
                 visit = null;
+                saveVisit(); // clears it, so the next account does not continue this visit
             }
         });
         document.addEventListener('visibilitychange', onVisibility);
