@@ -212,13 +212,14 @@
         var rows = friends.map(function (f) {
             seen[f.user_id] = true;
             var cv = convs[f.user_id] || {};
-            return { id: f.user_id, friend: f, name: friendName(f), avatarUrl: f.avatar_url, online: !!f.is_online, lastBody: cv.lastBody || '', lastAt: cv.lastAt || 0, unread: cv.unread || 0 };
+            var presence = presenceOf(f);
+            return { id: f.user_id, friend: f, name: friendName(f), avatarUrl: f.avatar_url, presence: presence, online: presence !== 'offline', lastBody: cv.lastBody || '', lastAt: cv.lastAt || 0, unread: cv.unread || 0 };
         });
         // Past conversations with people who are no longer friends (read-only).
         Object.keys(convs).forEach(function (id) {
             if (seen[id]) return;
             var cv = convs[id];
-            rows.push({ id: id, name: 'Former friend', avatarUrl: '', online: false, lastBody: cv.lastBody, lastAt: cv.lastAt, unread: cv.unread });
+            rows.push({ id: id, name: 'Former friend', avatarUrl: '', presence: 'offline', online: false, lastBody: cv.lastBody, lastAt: cv.lastAt, unread: cv.unread });
         });
         rows.sort(function (a, b) {
             if (b.lastAt !== a.lastAt) return b.lastAt - a.lastAt;
@@ -257,8 +258,9 @@
         else if (!q) html += '<p class="chat-list-note">Add friends to start a private chat.</p>';
         rows.forEach(function (r) {
             var icon = '<span class="chat-row-avatar">' + avatar(r.friend ? friendAvatarData(r.friend) : { name: r.name }, 'sm', false) +
-                (r.online ? '<span class="chat-online-dot"></span>' : '') + '</span>';
-            html += rowHtml(r.id, icon, r.name, r.lastBody || (r.online ? 'Online' : 'Offline'), r.unread);
+                (r.presence === 'away' ? '<span class="chat-online-dot is-away" title="Away"></span>'
+                    : r.online ? '<span class="chat-online-dot"></span>' : '') + '</span>';
+            html += rowHtml(r.id, icon, r.name, r.lastBody || presenceLabel(r.presence), r.unread);
         });
         els.list.innerHTML = html;
     }
@@ -313,7 +315,7 @@
         }
         var f = friendById(current);
         els.threadName.textContent = friendName(f);
-        els.threadSub.textContent = f ? (f.is_online ? 'Online' : 'Offline') : 'You are no longer friends';
+        els.threadSub.textContent = f ? presenceLabel(presenceOf(f)) : 'You are no longer friends';
         els.threadAvatar.innerHTML = avatar(friendAvatarData(f), 'sm', !!f);
     }
 
@@ -746,6 +748,26 @@
         c.on('hub.ready', function () {
             if (isOpen) refreshList();
         });
+        c.on('presence', function () {
+            if (!isOpen) return;
+            renderList();
+            if (current !== ADMIN && current !== COMMUNITY) renderThreadHeader();
+        });
+        c.on('friends.changed', function () {
+            if (isOpen) refreshList();
+        });
+    }
+
+    /** 'online' | 'away' | 'offline' for a friend row (live when the hub is connected). */
+    function presenceOf(f) {
+        if (!f) return 'offline';
+        var c = chat();
+        if (c && typeof c.presenceOf === 'function') return c.presenceOf(f.user_id, !!f.is_online);
+        return f.is_online ? 'online' : 'offline';
+    }
+
+    function presenceLabel(p) {
+        return p === 'away' ? 'Away' : (p === 'online' ? 'Online' : 'Offline');
     }
 
     // ---------- setup ----------

@@ -60,7 +60,7 @@ window.usertypoFirstBarVisit = (function () {
         var jobs = [];
         if (path === '/room') {
             jobs.push(loadScriptOnce('js/ui/room-chat.js?v=2'));
-            jobs.push(loadScriptOnce('js/pages/room-race.js?v=86'));
+            jobs.push(loadScriptOnce('js/pages/room-race.js?v=87'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);

@@ -1012,6 +1012,15 @@
         .chat-row-sub { display: block; font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .chat-row-avatar { position: relative; flex-shrink: 0; display: inline-flex; }
         .chat-online-dot { position: absolute; right: 1px; bottom: 1px; z-index: 2; width: 0.65rem; height: 0.65rem; border-radius: 9999px; background: #22c55e; border: 2px solid var(--theme-bg, #000); }
+        /* Away (friend's tabs are all in the background): amber dot with a pause sign. */
+        .chat-online-dot.is-away, .presence-away-dot { background: #f59e0b; }
+        .chat-online-dot.is-away { width: 0.8rem; height: 0.8rem; right: 0; bottom: 0; }
+        .chat-online-dot.is-away::before, .presence-away-dot::before {
+            content: ''; position: absolute; inset: 0; margin: auto; width: 46%; height: 50%;
+            background: linear-gradient(90deg, var(--theme-bg, #000) 0 34%, transparent 34% 66%, var(--theme-bg, #000) 66% 100%);
+        }
+        .presence-away-text { color: #fbbf24; }
+        .presence-away-badge { color: #fbbf24; background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.2); }
         .chat-row-icon {
             width: 2.6rem; height: 2.6rem; border-radius: 9999px;
             display: inline-flex; align-items: center; justify-content: center;
@@ -2334,13 +2343,13 @@
     <script src="js/api/adapt-refine.js?v=1"></script>
     <script src="js/api/test-activity.js?v=3"></script>
     <script src="js/api/leaderboards.js?v=20"></script>
-    <script src="js/api/friends.js?v=6"></script>
-    <script src="js/api/presence.js?v=3"></script>
-    <script src="js/api/notifications.js?v=16"></script>
-    <script src="js/api/friend-online-notify.js?v=3"></script>
-    <script src="js/api/chat.js?v=5"></script>
+    <script src="js/api/friends.js?v=7"></script>
+    <script src="js/api/presence.js?v=4"></script>
+    <script src="js/api/notifications.js?v=17"></script>
+    <script src="js/api/friend-online-notify.js?v=4"></script>
+    <script src="js/api/chat.js?v=6"></script>
     <script src="js/api/admin.js?v=16"></script>
-    <script src="js/ui/chat-box.js?v=6"></script>
+    <script src="js/ui/chat-box.js?v=7"></script>
     <script src="js/api/dwell.js?v=3"></script>
     <script src="js/ui/announcement.js?v=5"></script>
     <script src="js/ui/score-axis.js?v=2"></script>
@@ -2349,9 +2358,9 @@
     <!-- room-race / dual-race / performance-chart / avatar-editor load on demand via router. -->
     <script src="js/api/multiplayer.js?v=63"></script>
     <script src="dual.js?v=15"></script>
-    <script src="js/page-fragments.js?v=408"></script>
+    <script src="js/page-fragments.js?v=409"></script>
     <script src="js/page-scrollbar.js?v=2"></script>
-    <script src="js/router.js?v=149"></script>
+    <script src="js/router.js?v=150"></script>
 
     <script>
     window.usertypoInitExpandingBubble = function (expandingBubble, bubbleToggle) {

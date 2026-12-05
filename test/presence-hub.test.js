@@ -1,0 +1,183 @@
+'use strict';
+
+// Live presence over the chat hub socket (online / away / offline) and the
+// pieces that stop polling Supabase while it is connected.
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { pathToFileURL } = require('url');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const root = path.resolve(__dirname, '..');
+const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+const loadRules = () => import(pathToFileURL(path.join(root, 'workers', 'chat', 'src', 'rules.mjs')).href);
+
+test('presence: any visible tab is online, all hidden is away, none is offline', async () => {
+    const { aggregatePresence, cleanTabState, PRESENCE_GRACE_MS } = await loadRules();
+    assert.equal(aggregatePresence([]), 'offline');
+    assert.equal(aggregatePresence(['away']), 'away');
+    assert.equal(aggregatePresence(['away', 'away']), 'away');
+    assert.equal(aggregatePresence(['away', 'online']), 'online');
+    assert.equal(cleanTabState('away'), 'away');
+    assert.equal(cleanTabState('offline'), 'online', 'a tab can only say online or away');
+    assert.equal(cleanTabState(undefined), 'online');
+    assert.ok(PRESENCE_GRACE_MS >= 5000, 'grace covers a reload');
+});
+
+test('notifications worker binds the chat UserHub on dev only (prod chat worker not deployed yet)', () => {
+    const toml = read('workers', 'notifications', 'wrangler.toml');
+    assert.match(toml, /\[\[env\.dev\.durable_objects\.bindings\]\][^[]*script_name = "usertypo-chat-dev"/);
+    assert.doesNotMatch(toml, /env\.production\.durable_objects/);
+});
+
+function makeChatEnv(t) {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+    const docListeners = {};
+    const document = {
+        visibilityState: 'visible',
+        readyState: 'complete',
+        addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); },
+        getElementById: () => null,
+    };
+    const sockets = [];
+    class FakeWebSocket {
+        constructor(url) {
+            this.url = url;
+            this.readyState = 0;
+            this.sent = [];
+            this.listeners = {};
+            sockets.push(this);
+        }
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+        send(data) { this.sent.push(data); }
+        close() { this.readyState = 3; (this.listeners.close || []).forEach((fn) => fn()); }
+        open() { this.readyState = 1; (this.listeners.open || []).forEach((fn) => fn()); }
+        receive(obj) { (this.listeners.message || []).forEach((fn) => fn({ data: JSON.stringify(obj) })); }
+        requests(e) { return this.sent.map((s) => { try { return JSON.parse(s); } catch (_) { return null; } }).filter((m) => m && m.e === e); }
+    }
+    let authListener = null;
+    const window = {
+        USERTYPO_CONFIG: { chat: { url: 'https://chat.example' } },
+        usertypoAuth: {
+            onChange: (fn) => { authListener = fn; },
+            getState: () => ({ isSignedIn: true, user: { id: 'me' }, clerk: { session: { getToken: async () => 'tok' } } }),
+        },
+    };
+    const context = vm.createContext({
+        window, document, WebSocket: FakeWebSocket, console: { warn() {} },
+        setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, Object, String, Number,
+        localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    });
+    vm.runInContext(read('js', 'api', 'chat.js'), context);
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+    return {
+        window, document, sockets, flush,
+        chat: window.usertypoChat,
+        signIn: () => authListener({ isSignedIn: true, user: { id: 'me' } }),
+        setVisibility: (v) => { document.visibilityState = v; (docListeners.visibilitychange || []).forEach((fn) => fn()); },
+    };
+}
+
+test('chat client: tab state on connect, snapshot, live updates and one message per tab switch', async (t) => {
+    const env = makeChatEnv(t);
+    const events = [];
+    env.chat.on('presence', (e) => events.push(e));
+
+    env.signIn();
+    await env.flush();
+    const ws = env.sockets[0];
+    assert.match(ws.url, /\/user\/ws\?state=online$/);
+    ws.open();
+
+    // Before the hub answers, the server flag is the fallback.
+    assert.equal(env.chat.presenceOf('friend_a', true), 'online');
+    assert.equal(env.chat.presenceOf('friend_a', false), 'offline');
+
+    ws.receive({ t: 'ev', e: 'hub.ready', p: { userId: 'me', unread: 0 } });
+    assert.equal(env.chat.isLive(), true);
+    const snap = ws.requests('presence.snapshot');
+    assert.equal(snap.length, 1);
+    ws.receive({ t: 'ack', id: snap[0].id, ok: true, presence: { friend_a: 'away', friend_b: 'online', friend_c: 'nonsense' } });
+    await env.flush();
+
+    assert.equal(env.chat.isPresenceLive(), true);
+    assert.equal(env.chat.presenceOf('friend_a', true), 'away', 'live state beats the server flag');
+    assert.equal(env.chat.presenceOf('friend_b', false), 'online');
+    assert.equal(env.chat.presenceOf('friend_c', true), 'offline');
+    assert.equal(env.chat.presenceOf('stranger', true), 'offline');
+    assert.ok(events.some((e) => e.snapshot));
+
+    ws.receive({ t: 'ev', e: 'presence.update', p: { userId: 'friend_c', state: 'online' } });
+    assert.deepEqual({ ...events[events.length - 1] }, { userId: 'friend_c', state: 'online', prev: 'offline' });
+    const count = events.length;
+    ws.receive({ t: 'ev', e: 'presence.update', p: { userId: 'friend_c', state: 'online' } });
+    assert.equal(events.length, count, 'no event when nothing changed');
+
+    const setsBefore = ws.requests('presence.set').length;
+    env.setVisibility('hidden');
+    env.setVisibility('visible');
+    const sets = ws.requests('presence.set').slice(setsBefore);
+    assert.deepEqual(sets.map((m) => m.p.state), ['away', 'online']);
+
+    // Socket drops: back to the server flag until the next snapshot.
+    ws.close();
+    assert.equal(env.chat.isLive(), false);
+    assert.equal(env.chat.isPresenceLive(), false);
+    assert.equal(env.chat.presenceOf('friend_a', true), 'online');
+});
+
+test('chat client: a background tab connects as away; friends.changed refreshes the snapshot', async (t) => {
+    const env = makeChatEnv(t);
+    env.document.visibilityState = 'hidden';
+    env.signIn();
+    await env.flush();
+    const ws = env.sockets[0];
+    assert.match(ws.url, /\?state=away$/);
+    ws.open();
+    ws.receive({ t: 'ev', e: 'hub.ready', p: { userId: 'me', unread: 0 } });
+    assert.equal(ws.requests('presence.snapshot').length, 1);
+
+    env.chat.friendsChanged('friend_x');
+    assert.deepEqual(ws.requests('friends.changed').map((m) => m.p.peerId), ['friend_x']);
+    ws.receive({ t: 'ev', e: 'friends.changed', p: { userId: 'friend_y' } });
+    t.mock.timers.tick(1000);
+    assert.equal(ws.requests('presence.snapshot').length, 2, 'one debounced snapshot for both changes');
+});
+
+test('presence heartbeat is skipped while the chat hub carries presence', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+    const rpcs = [];
+    let live = true;
+    const document = { visibilityState: 'visible', readyState: 'complete', addEventListener() {} };
+    const window = {
+        USERTYPO_CONFIG: { supabase: { url: 'https://db.example', anonKey: 'anon' } },
+        addEventListener() {},
+        usertypoChat: { isLive: () => live },
+        usertypoAuth: {
+            ready: async () => {},
+            getState: () => ({ isSignedIn: true, user: { id: 'me' } }),
+            onChange() {},
+        },
+        usertypoDb: {
+            getClerkToken: async () => 'tok',
+            getClient: async () => ({ rpc: async (name) => { rpcs.push(name); return { error: null }; } }),
+        },
+    };
+    const context = vm.createContext({
+        window, document, console: { warn() {} }, fetch: () => Promise.resolve({ ok: true }),
+        setTimeout, setInterval, clearInterval, clearTimeout, Promise, JSON, Math, Date,
+    });
+    vm.runInContext(read('js', 'api', 'presence.js'), context);
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+    await flush();
+    t.mock.timers.tick(60000);
+    await flush();
+    assert.equal(rpcs.filter((n) => n === 'heartbeat').length, 0, 'no Supabase heartbeats while live');
+
+    live = false; // hub dropped
+    t.mock.timers.tick(15000);
+    await flush();
+    assert.equal(rpcs.filter((n) => n === 'heartbeat').length, 1, 'heartbeat resumes as the fallback');
+});

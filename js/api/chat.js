@@ -29,6 +29,55 @@
         userId: '',
     };
 
+    // ---- Presence (rides on the user socket) ----
+    // friend user id -> 'online' | 'away' | 'offline'. Trusted only while presenceReady.
+    var presence = {};
+    var presenceReady = false;
+    var snapshotTimer = null;
+
+    function tabState() {
+        return document.visibilityState === 'hidden' ? 'away' : 'online';
+    }
+
+    function cleanPresence(value) {
+        return value === 'online' || value === 'away' ? value : 'offline';
+    }
+
+    async function loadPresenceSnapshot() {
+        try {
+            var res = await request(user, 'presence.snapshot', {});
+            if (!res || !res.ok) return;
+            var next = {};
+            Object.keys(res.presence || {}).forEach(function (id) { next[id] = cleanPresence(res.presence[id]); });
+            presence = next;
+            presenceReady = true;
+            emit('presence', { snapshot: true });
+        } catch (_) { /* socket closed; the next hub.ready retries */ }
+    }
+
+    /** Friend list changed: refresh the snapshot once things settle. */
+    function scheduleSnapshot() {
+        if (snapshotTimer) clearTimeout(snapshotTimer);
+        snapshotTimer = setTimeout(function () {
+            snapshotTimer = null;
+            if (user.ready) loadPresenceSnapshot();
+        }, 1000);
+    }
+
+    function resetPresence() {
+        if (snapshotTimer) clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+        var had = presenceReady;
+        presence = {};
+        presenceReady = false;
+        if (had) emit('presence', { reset: true });
+    }
+
+    function sendTabState() {
+        if (!user.ws || user.ws.readyState !== 1) return;
+        request(user, 'presence.set', { state: tabState() }).catch(function () { /* reconnect resends it */ });
+    }
+
     function baseUrl() {
         var cfg = window.USERTYPO_CONFIG || {};
         var url = cfg.chat && cfg.chat.url ? String(cfg.chat.url) : '';
@@ -162,6 +211,16 @@
         if (msg.e === 'hub.ready') {
             user.ready = true;
             setUnread(p.unread);
+            // The tab may have been switched while connecting.
+            sendTabState();
+            loadPresenceSnapshot();
+        } else if (msg.e === 'presence.update' && p.userId) {
+            var prev = presence[p.userId] || 'offline';
+            var next = cleanPresence(p.state);
+            presence[p.userId] = next;
+            if (presenceReady && prev !== next) emit('presence', { userId: p.userId, state: next, prev: prev });
+        } else if (msg.e === 'friends.changed') {
+            scheduleSnapshot();
         } else if (msg.e === 'dm.new' && p.unread != null) {
             setUnread(p.unread);
         } else if (msg.e === 'dm.read' && p.unread != null) {
@@ -224,7 +283,7 @@
         }
         var ws;
         try {
-            ws = new WebSocket(baseUrl() + '/user/ws', ['usertypo-chat', token]);
+            ws = new WebSocket(baseUrl() + '/user/ws?state=' + tabState(), ['usertypo-chat', token]);
         } catch (_) {
             scheduleReconnect(user, connectUser);
             return;
@@ -241,6 +300,7 @@
             user.ready = false;
             stopHeartbeat(user);
             rejectPending(user, 'closed');
+            resetPresence();
             emit('status', { user: 'closed' });
             scheduleReconnect(user, connectUser);
         });
@@ -311,6 +371,7 @@
         state.signedIn = signedIn;
         state.userId = userId;
         closeConn(user);
+        resetPresence();
         setUnread(0);
         if (signedIn) connectUser();
         if (global.ws) authGlobal();
@@ -327,7 +388,10 @@
             if (document.visibilityState === 'visible' && state.signedIn && !user.ws) {
                 user.attempt = 0;
                 connectUser();
+                return;
             }
+            // One message per tab switch: friends see "away" while this tab is in the background.
+            sendTabState();
         });
     }
 
@@ -365,6 +429,23 @@
                 userReady: user.ready,
                 globalReady: global.ready,
             };
+        },
+        /** True while the user socket is up, so live presence and pushes are flowing. */
+        isLive: function () { return user.ready; },
+        /**
+         * A friend's presence: 'online' | 'away' | 'offline'. Uses live presence when it is
+         * available, otherwise the server's is_online flag passed as the fallback.
+         */
+        presenceOf: function (userId, fallbackOnline) {
+            if (presenceReady) return presence[userId] || 'offline';
+            return fallbackOnline ? 'online' : 'offline';
+        },
+        isPresenceLive: function () { return presenceReady; },
+        /** Tell the other user's open tabs that our friendship or a request changed. Best effort. */
+        friendsChanged: function (peerId) {
+            if (!peerId || !user.ws || user.ws.readyState !== 1) return;
+            request(user, 'friends.changed', { peerId: String(peerId) }).catch(function () { /* ignore */ });
+            scheduleSnapshot();
         },
         connectGlobal: connectGlobal,
         releaseGlobal: releaseGlobal,

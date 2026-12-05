@@ -386,8 +386,27 @@ function statusForAuthError(err: unknown): number {
   return 400;
 }
 
+/**
+ * Live delivery through the chat worker's per-user hub (Durable Object binding to
+ * that script). Best effort: the inbox row is already stored, and clients still
+ * reload the inbox when they reconnect or come back to the tab.
+ */
+async function pushToUserHub(env: Env, recipientId: string, notification: ReturnType<typeof toClientRow>): Promise<void> {
+  if (!env.USER_HUB || !recipientId) return;
+  try {
+    const hub = env.USER_HUB.get(env.USER_HUB.idFromName(`user:${recipientId}`));
+    await hub.fetch('https://chat.internal/internal/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notification }),
+    });
+  } catch (err) {
+    console.warn('[notifications] hub push failed', err);
+  }
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') {
       const headers: Record<string, string> = {};
       applyCors(env, request, headers);
@@ -449,6 +468,10 @@ export default {
         const token = bearerToken(request);
         if (!token) return json(env, 401, { ok: false, error: 'missing_token' }, request);
         const result = await emitFriendNotification(env, userId, token, body);
+        // Deliver live to the recipient's open tabs (their own friend_online notices come back in this response).
+        if (result.notification.user_id !== userId) {
+          ctx.waitUntil(pushToUserHub(env, result.notification.user_id, result.notification));
+        }
         return json(env, 200, result, request);
       }
 

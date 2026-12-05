@@ -55,10 +55,17 @@
         };
     }
 
-    function emitFriendsChanged() {
+    // request id -> the other user's id, from the last dashboard load.
+    var requestPeers = {};
+
+    /** Refresh this tab's friend views and, through the chat hub, the other user's open tabs. */
+    function emitFriendsChanged(peerId) {
         try {
             window.dispatchEvent(new CustomEvent('usertypo:friends-changed'));
         } catch (e) { /* ignore */ }
+        if (peerId && window.usertypoChat && typeof window.usertypoChat.friendsChanged === 'function') {
+            window.usertypoChat.friendsChanged(peerId);
+        }
     }
 
     async function requireAuth() {
@@ -118,28 +125,30 @@
         return { requestId: requestId };
     }
 
-    async function acceptRequest(requestId) {
+    /** peerId (optional): the requester, when the caller knows it (e.g. from the notification). */
+    async function acceptRequest(requestId, peerId) {
         await requireAuth();
         var client = await getClient();
         var result = await client.rpc('accept_friend_request', {
             p_request_id: requestId,
         });
         if (result.error) throw result.error;
-        emitFriendsChanged();
+        // Also refreshes this hub's friend list, so the new friend gets presence updates right away.
+        emitFriendsChanged(peerId || requestPeers[requestId]);
         if (requestId) {
             await emitNotification({ type: 'friend_accepted', request_id: requestId });
         }
         return { ok: true };
     }
 
-    async function declineRequest(requestId) {
+    async function declineRequest(requestId, peerId) {
         await requireAuth();
         var client = await getClient();
         var result = await client.rpc('decline_friend_request', {
             p_request_id: requestId,
         });
         if (result.error) throw result.error;
-        emitFriendsChanged();
+        emitFriendsChanged(peerId || requestPeers[requestId]);
         return { ok: true };
     }
 
@@ -150,7 +159,7 @@
             p_request_id: requestId,
         });
         if (result.error) throw result.error;
-        emitFriendsChanged();
+        emitFriendsChanged(requestPeers[requestId]);
         return { ok: true };
     }
 
@@ -161,7 +170,7 @@
             p_friend_user_id: friendUserId,
         });
         if (result.error) throw result.error;
-        emitFriendsChanged();
+        emitFriendsChanged(friendUserId);
         return { ok: true };
     }
 
@@ -172,7 +181,7 @@
             p_user_id: userId,
         });
         if (result.error) throw result.error;
-        emitFriendsChanged();
+        emitFriendsChanged(userId);
         return { ok: true };
     }
 
@@ -207,11 +216,16 @@
         if (result.error) throw result.error;
 
         var data = result.data || {};
-        return {
+        var dash = {
             friends: Array.isArray(data.friends) ? data.friends : [],
             incoming: Array.isArray(data.incoming) ? data.incoming : [],
             outgoing: Array.isArray(data.outgoing) ? data.outgoing : [],
         };
+        requestPeers = {};
+        dash.incoming.concat(dash.outgoing).forEach(function (r) {
+            if (r && r.request_id && r.user_id) requestPeers[r.request_id] = r.user_id;
+        });
+        return dash;
     }
 
     window.usertypoFriends = {

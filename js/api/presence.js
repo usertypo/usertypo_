@@ -1,6 +1,7 @@
 /**
  * Presence heartbeat — marks the signed-in user as online via profiles.last_seen_at.
  * Beats every 15s only while the tab is visible; nothing is sent from a background tab.
+ * Skipped entirely while the chat hub socket is live (it carries presence instead).
  * Clears presence on tab close so friends see offline quickly.
  * Public API: window.usertypoPresence
  */
@@ -28,8 +29,15 @@
         return cachedToken;
     }
 
+    // While the chat hub socket is up it carries presence (online / away / offline) live,
+    // so the Supabase heartbeat is skipped. It resumes by itself if that socket drops,
+    // or where chat is turned off.
+    function hubCarriesPresence() {
+        return !!(window.usertypoChat && typeof window.usertypoChat.isLive === 'function' && window.usertypoChat.isLive());
+    }
+
     async function beat() {
-        if (goingOffline) return;
+        if (goingOffline || hubCarriesPresence()) return;
         if (!window.usertypoAuth || !window.usertypoDb) return;
         await window.usertypoAuth.ready();
         var state = window.usertypoAuth.getState();
@@ -106,7 +114,8 @@
         var state = window.usertypoAuth && window.usertypoAuth.getState();
         if (!state || !state.isSignedIn || !state.user) return;
         stop();
-        goOfflineBeacon();
+        // The hub marks the user offline itself after its short grace period.
+        if (!hubCarriesPresence()) goOfflineBeacon();
     }
 
     function bind() {

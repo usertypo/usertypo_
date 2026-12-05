@@ -13,6 +13,8 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
   SUPABASE_ANON_KEY?: string;
   DB: D1Database;
+  /** The chat worker's UserHub, for live pushes. Optional until that worker exists in the environment. */
+  USER_HUB?: DurableObjectNamespace;
 }
 
 function authorizedParties(env: Env): string[] {

@@ -553,10 +553,19 @@
                 var data = await window.usertypoFriends.loadDashboard();
                 var inRoom = {};
                 (room && room.players || []).forEach(function (player) { inRoom[player.userId] = true; });
+                var chat = window.usertypoChat;
+                var presenceOf = function (friend) {
+                    if (chat && typeof chat.presenceOf === 'function') return chat.presenceOf(friend.user_id, !!friend.is_online);
+                    return friend.is_online ? 'online' : 'offline';
+                };
+                // Online first, then away (on another tab, can still accept an invite).
+                var rank = { online: 2, away: 1, offline: 0 };
                 var friends = (data.friends || []).filter(function (friend) {
-                    return friend && friend.user_id && friend.is_online && !inRoom[friend.user_id];
+                    if (!friend || !friend.user_id || inRoom[friend.user_id]) return false;
+                    friend._presence = presenceOf(friend);
+                    return friend._presence !== 'offline';
                 }).sort(function (a, b) {
-                    return (b.is_online ? 1 : 0) - (a.is_online ? 1 : 0);
+                    return rank[b._presence] - rank[a._presence];
                 });
                 if (window.usertypoProgression && typeof window.usertypoProgression.attachToList === 'function') {
                     await window.usertypoProgression.attachToList(friends, 'user_id');
@@ -575,7 +584,12 @@
                             percentToNext: friend.percent_to_next != null ? friend.percent_to_next : friend.percentToNext,
                             userId: friend.user_id,
                         }, 'sm') +
-                        '<span class="flex-1 text-sm font-semibold text-on-surface truncate">' + escapeHtml(friend.username || 'Friend') + '</span>' +
+                        '<span class="flex-1 min-w-0 text-sm font-semibold text-on-surface truncate">' + escapeHtml(friend.username || 'Friend') +
+                            (friend._presence === 'away'
+                                ? ' <span class="presence-away-text" style="font-size:11px;font-weight:500" title="On another tab">' +
+                                  '<span class="presence-away-dot" style="position:relative;display:inline-block;width:0.7rem;height:0.7rem;border-radius:9999px;vertical-align:-1px"></span> Away</span>'
+                                : '') +
+                        '</span>' +
                         '<button type="button" class="room-invite-friend-btn text-xs font-bold uppercase tracking-wider px-3 py-1.5 rounded-lg border transition-all ' +
                             (invited
                                 ? 'bg-white/5 text-slate-500 border-white/10 cursor-default'

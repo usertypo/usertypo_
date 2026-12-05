@@ -27,6 +27,15 @@
     // Self-heal lookups hit Supabase; emits already land in the D1 inbox polled every POLL_MS.
     var SELF_HEAL_MS = 30000;
     var lastSelfHealAt = 0;
+    // While the chat hub socket is live, new notifications are pushed over it, so the
+    // inbox poll drops to a slow safety net and the Supabase self-heal runs only on
+    // load, on reconnect and on returning to the tab.
+    var LIVE_POLL_MS = 60000;
+    var lastPollAt = 0;
+
+    function hubLive() {
+        return !!(window.usertypoChat && typeof window.usertypoChat.isLive === 'function' && window.usertypoChat.isLive());
+    }
 
     function notificationsWorkerUrl() {
         var cfg = (window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.notifications) || {};
@@ -163,10 +172,16 @@
         return Math.floor(hours / 24) + 'd ago';
     }
 
+    // A push often arrives as both notify.new and friends.changed: refresh friends once.
+    var friendsChangedTimer = null;
     function notifyFriendsChanged() {
-        try {
-            window.dispatchEvent(new CustomEvent('usertypo:friends-changed'));
-        } catch (e) { /* ignore */ }
+        if (friendsChangedTimer) return;
+        friendsChangedTimer = nativeSetTimeout(function () {
+            friendsChangedTimer = null;
+            try {
+                window.dispatchEvent(new CustomEvent('usertypo:friends-changed'));
+            } catch (e) { /* ignore */ }
+        }, 250);
     }
 
     async function requireAuth() {
@@ -251,12 +266,14 @@
             : [];
         if (custom.length) return custom;
         var requestId = requestIdFromNotification(notification);
+        var fromUserId = notification && notification.data && typeof notification.data === 'object'
+            ? notification.data.from_user_id : null;
         if (!notification || notification.type !== 'friend_request' || !requestId || !window.usertypoFriends) return [];
         return [
             {
                 label: 'Accept',
                 run: function () {
-                    return window.usertypoFriends.acceptRequest(requestId).then(function () {
+                    return window.usertypoFriends.acceptRequest(requestId, fromUserId).then(function () {
                         notifyFriendsChanged();
                         showToast('Friend request accepted', 'check_circle');
                     });
@@ -265,7 +282,7 @@
             {
                 label: 'Decline',
                 run: function () {
-                    return window.usertypoFriends.declineRequest(requestId).then(function () {
+                    return window.usertypoFriends.declineRequest(requestId, fromUserId).then(function () {
                         notifyFriendsChanged();
                         showToast('Friend request declined', 'cancel');
                     });
@@ -747,6 +764,7 @@
     async function refresh(opts) {
         opts = opts || {};
         await requireAuth();
+        lastPollAt = Date.now();
 
         var rows = [];
         try {
@@ -804,7 +822,7 @@
 
         // Self-heal missed emits even when the Worker list/sync path fails.
         var now = Date.now();
-        if (opts.forceSync || now - lastSelfHealAt >= SELF_HEAL_MS) {
+        if (opts.forceSync || !lastSelfHealAt || (!hubLive() && now - lastSelfHealAt >= SELF_HEAL_MS)) {
             lastSelfHealAt = now;
             try {
                 await syncFriendRequestsViaWorker({ toastNew: !!opts.toastNew, force: !!opts.forceSync });
@@ -919,6 +937,7 @@
                 stopPolling();
                 return;
             }
+            if (hubLive() && Date.now() - lastPollAt < LIVE_POLL_MS) return;
             refresh({ toastNew: true }).catch(function (err) {
                 console.warn('[usertypo notifications] poll failed', err);
             });
@@ -932,11 +951,32 @@
         }
     }
 
+    // chat.js loads after this file, so this is retried until window.usertypoChat exists.
+    var hubBound = false;
+    function bindHubPushes() {
+        var chat = window.usertypoChat;
+        if (hubBound || !chat || typeof chat.on !== 'function') return;
+        hubBound = true;
+        chat.on('notify.new', function (p) {
+            if (p && p.notification) ingestNotification(p.notification, { toast: true });
+        });
+        chat.on('friends.changed', notifyFriendsChanged);
+        // Back online after a drop: catch up on anything sent meanwhile (D1 inbox only).
+        chat.on('hub.ready', function () {
+            var s = window.usertypoAuth && window.usertypoAuth.getState();
+            if (!s || !s.isSignedIn || !s.user || !started || !lastPollAt) return;
+            refresh({ toastNew: true }).catch(function () { /* ignore */ });
+        });
+    }
+
     async function start() {
         if (started) return;
         started = true;
         if (!window.usertypoAuth) return;
+        bindHubPushes();
+        window.addEventListener('load', bindHubPushes);
         await window.usertypoAuth.ready();
+        bindHubPushes();
 
         window.usertypoAuth.onChange(function (state) {
             if (!state || !state.isSignedIn || !state.user) {

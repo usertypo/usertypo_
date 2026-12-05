@@ -170,6 +170,49 @@ export async function canDirectMessage(env: Env, a: string, b: string): Promise<
   }
 }
 
+/** The user's friends' ids (capped). Returns null when Supabase can't be reached, so callers keep their cache. */
+export async function getFriendIds(env: Env, userId: string): Promise<string[] | null> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers || !userId) return null;
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/friendships?select=friend_id&user_id=eq.${encodeURIComponent(userId)}&limit=500`,
+      { headers },
+    );
+    if (!res.ok) return null;
+    const rows = await res.json() as Array<{ friend_id?: unknown }>;
+    return (Array.isArray(rows) ? rows : [])
+      .map((r) => String(r.friend_id || ''))
+      .filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps profiles in step with live presence, once per session edge (not a heartbeat):
+ * coming online stamps last_active_at; going offline also clears last_seen_at,
+ * the same as the go_offline RPC. Best effort.
+ */
+export async function recordPresenceEdge(env: Env, userId: string, online: boolean): Promise<void> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers || !userId) return;
+  const now = new Date().toISOString();
+  const patch: Record<string, unknown> = { last_active_at: now };
+  if (!online) patch.last_seen_at = null;
+  try {
+    await fetch(`${base}/rest/v1/profiles?user_id=eq.${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify(patch),
+    });
+  } catch (err) {
+    console.warn('[chat] presence write failed', err);
+  }
+}
+
 /** Best-effort insert into user_reports, so chat flags also show in the admin panel's Reports tab. */
 export async function createUserReport(env: Env, report: {
   reporterUserId: string;

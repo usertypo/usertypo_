@@ -1,5 +1,7 @@
 /**
- * Friend online alerts — one summary toast on first website load only.
+ * Friend online alerts — one summary toast on first website load, then (with the chat
+ * hub connected) a short toast when a friend comes online from offline. Going away
+ * (another tab) or coming back from away doesn't alert.
  * Public API: window.usertypoFriendOnlineNotify
  */
 (function () {
@@ -51,16 +53,86 @@
         }
     }
 
+    // ---- live presence (chat hub) ----
+    var LIVE_ALERT_GAP_MS = 10 * 60 * 1000;
+    var friendNames = {};
+    var lastLiveAlertAt = {};
+    var liveBound = false;
+
+    function chat() {
+        var c = window.usertypoChat;
+        return c && typeof c.isConfigured === 'function' && c.isConfigured() ? c : null;
+    }
+
+    function presenceOf(friend) {
+        var c = chat();
+        if (c && typeof c.presenceOf === 'function') return c.presenceOf(friend.user_id, !!friend.is_online);
+        return friend.is_online ? 'online' : 'offline';
+    }
+
+    /** Resolves once live presence has arrived (or after a few seconds without it). */
+    function waitForLivePresence() {
+        var c = chat();
+        if (!c || typeof c.isPresenceLive !== 'function' || c.isPresenceLive()) return Promise.resolve();
+        return new Promise(function (resolve) {
+            var off = null;
+            var timer = setTimeout(done, 6000);
+            function done() {
+                clearTimeout(timer);
+                if (off) off();
+                resolve();
+            }
+            off = c.on('presence', function (e) { if (e && e.snapshot) done(); });
+        });
+    }
+
+    function rememberNames(friends) {
+        (friends || []).forEach(function (f) { if (f && f.user_id) friendNames[f.user_id] = friendLabel(f); });
+    }
+
+    /** A friend came online from offline (not from away): one short toast, at most every 10 minutes each. */
+    async function onLivePresence(e) {
+        if (!e || !e.userId || !sessionActive || !summaryShownThisLoad) return;
+        if (e.prev !== 'offline' || e.state === 'offline') return;
+        var now = Date.now();
+        if (now - (lastLiveAlertAt[e.userId] || 0) < LIVE_ALERT_GAP_MS) return;
+        lastLiveAlertAt[e.userId] = now;
+        var name = friendNames[e.userId];
+        if (!name && window.usertypoFriends) {
+            try {
+                rememberNames(((await window.usertypoFriends.loadDashboard()) || {}).friends);
+                name = friendNames[e.userId];
+            } catch (_) { /* ignore */ }
+        }
+        if (!name || !window.usertypoNotifications || typeof window.usertypoNotifications.addEphemeral !== 'function') return;
+        // Local only: no inbox write for a passing "is online" notice.
+        window.usertypoNotifications.addEphemeral({
+            type: 'friend_online',
+            title: formatOnlineTitle([name]),
+            body: '',
+            data: { kind: 'live', friend_user_ids: [e.userId], names: [name] },
+        });
+    }
+
+    function bindLive() {
+        var c = chat();
+        if (liveBound || !c || typeof c.on !== 'function') return;
+        liveBound = true;
+        c.on('presence', onLivePresence);
+    }
+
     /** Once per full page load: toast + save who's currently online. */
     async function showOnlineSummaryIfAny() {
         if (summaryShownThisLoad) return;
         summaryShownThisLoad = true;
         try {
             if (!window.usertypoFriends) return;
-            var dash = await window.usertypoFriends.loadDashboard();
+            var results = await Promise.all([window.usertypoFriends.loadDashboard(), waitForLivePresence()]);
+            var dash = results[0];
             var friends = (dash && dash.friends) || [];
+            rememberNames(friends);
 
-            var online = friends.filter(function (f) { return f && f.is_online; });
+            var online = friends.filter(function (f) { return f && presenceOf(f) !== 'offline'; });
             if (!online.length) return;
 
             var names = online.map(friendLabel);
@@ -113,7 +185,10 @@
         started = true;
 
         if (!window.usertypoAuth) return;
+        // chat.js loads after this file.
+        window.addEventListener('load', bindLive);
         window.usertypoAuth.ready().then(function () {
+            bindLive();
             bindAuth();
         });
     }

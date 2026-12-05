@@ -678,8 +678,17 @@ window.__spaPageInit = function() {
                 return days + 'd ago';
             }
 
+            /** 'online' | 'away' | 'offline': live from the chat hub when connected, else the server's is_online. */
+            function friendPresence(friend) {
+                if (!friend) return 'offline';
+                if (window.usertypoChat && typeof window.usertypoChat.presenceOf === 'function') {
+                    return window.usertypoChat.presenceOf(friend.user_id, !!friend.is_online);
+                }
+                return friend.is_online ? 'online' : 'offline';
+            }
+
             function lastOnlineText(friend) {
-                if (friend && friend.is_online) return 'Last Online now';
+                if (friendPresence(friend) !== 'offline') return 'Last Online now';
                 var rel = relativeTime(friend && friend.last_seen_at);
                 return rel ? ('Last Online ' + rel) : 'Last Online —';
             }
@@ -699,7 +708,7 @@ window.__spaPageInit = function() {
             }
 
             function updatePendingBadge() {
-                var onlineCount = friendsState.friends.filter(function (f) { return !!f.is_online; }).length;
+                var onlineCount = friendsState.friends.filter(function (f) { return friendPresence(f) !== 'offline'; }).length;
                 var allCount = friendsState.friends.length;
                 var pendingCount = friendsState.incoming.length + friendsState.outgoing.length;
 
@@ -738,7 +747,10 @@ window.__spaPageInit = function() {
 
             function renderFriendCard(friend) {
                 var name = displayName(friend);
-                var isOnline = !!friend.is_online;
+                var presence = friendPresence(friend);
+                // Away friends are still on the site (another tab), so they count as online for actions and the Online tab.
+                var isOnline = presence !== 'offline';
+                var isAway = presence === 'away';
                 var avatarUrl = friend.avatar_url || '';
                 var card = document.createElement('div');
                 card.className = 'friend-card flex flex-row items-center gap-2 sm:gap-4 px-3 sm:px-5 py-2.5 sm:py-3 rounded-full hover:border-primary/25 transition-colors group';
@@ -751,8 +763,10 @@ window.__spaPageInit = function() {
                 var avatarOpacity = isOnline ? '' : ' is-dimmed';
                 var avatarBlock = levelAvatarHtml(friend, 'lg', avatarOpacity.trim());
 
-                var statusDot = isOnline ? 'bg-green-500' : 'bg-slate-500';
-                var statusBadge = isOnline
+                var statusDot = isAway ? 'presence-away-dot' : (isOnline ? 'bg-green-500' : 'bg-slate-500');
+                var statusBadge = isAway
+                    ? '<span class="text-xs presence-away-badge px-2 py-0.5 rounded-full border shrink-0" title="On another tab">Away</span>'
+                    : isOnline
                     ? '<span class="text-xs text-green-400 bg-green-400/10 px-2 py-0.5 rounded-full border border-green-400/20 shrink-0">Online</span>'
                     : '<span class="text-xs text-slate-400 bg-slate-400/10 px-2 py-0.5 rounded-full border border-slate-400/20 shrink-0">Offline</span>';
 
@@ -784,7 +798,8 @@ window.__spaPageInit = function() {
 
                 card.innerHTML =
                     '<div class="relative shrink-0">' + avatarBlock +
-                    '<div class="absolute top-0 right-0 w-3.5 h-3.5 ' + statusDot + ' border-2 border-background-dark rounded-full z-[3]"></div></div>' +
+                    '<div class="absolute top-0 right-0 w-3.5 h-3.5 ' + statusDot + ' border-2 border-background-dark rounded-full z-[3]"' +
+                    (isAway ? ' title="Away" aria-label="Away"' : '') + '></div></div>' +
                     '<div class="flex-1 min-w-0' + (isOnline ? '' : ' opacity-90') + '">' +
                     '<div class="flex items-center gap-2 mb-0.5 min-w-0"><h3 class="font-bold text-slate-100 truncate">' + escapeHtml(name) + '</h3>' +
                     statusBadge + '</div>' +
@@ -999,7 +1014,29 @@ window.__spaPageInit = function() {
                 }
 
                 await refreshFriends();
+                var chat = window.usertypoChat;
+                var liveUpdates = function () {
+                    return !!(chat && typeof chat.isPresenceLive === 'function' && chat.isPresenceLive());
+                };
+                if (chat && typeof chat.on === 'function') {
+                    // Presence changes arrive over the hub: just redraw, no refetch.
+                    var redrawTimer = null;
+                    var offPresence = chat.on('presence', function () {
+                        if (redrawTimer) return;
+                        redrawTimer = setTimeout(function () {
+                            redrawTimer = null;
+                            renderFriendsList();
+                        }, 100);
+                    });
+                    // Leaving this SPA page aborts __pageSignal; drop the listener with it.
+                    if (typeof __pageSignal !== 'undefined' && __pageSignal) {
+                        __pageSignal.addEventListener('abort', offPresence);
+                    }
+                }
+                // Friend requests and list changes are pushed (usertypo:friends-changed), so this
+                // fallback poll only runs while the hub isn't connected.
                 setInterval(function () {
+                    if (liveUpdates()) return;
                     refreshFriends().catch(function () { /* ignore */ });
                 }, 15000);
             }

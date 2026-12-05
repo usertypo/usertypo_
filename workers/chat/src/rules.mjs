@@ -77,3 +77,28 @@ export function parseCursor(value) {
   const n = Number.parseInt(String(value ?? ''), 10);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
+
+// ---- Presence ----
+
+/** How long a user with no open sockets still counts as present (covers reloads and page changes). */
+export const PRESENCE_GRACE_MS = 10_000;
+
+/**
+ * A tab's own state as reported by the client. Anything unexpected counts as online.
+ * @param {unknown} value
+ * @returns {'online' | 'away'}
+ */
+export function cleanTabState(value) {
+  return value === 'away' ? 'away' : 'online';
+}
+
+/**
+ * A user's presence from their open tabs: online if any tab is visible,
+ * away if every tab is in the background, offline with no tabs.
+ * @param {Array<'online' | 'away'>} tabStates
+ * @returns {'online' | 'away' | 'offline'}
+ */
+export function aggregatePresence(tabStates) {
+  if (!tabStates.length) return 'offline';
+  return tabStates.some((s) => s !== 'away') ? 'online' : 'away';
+}

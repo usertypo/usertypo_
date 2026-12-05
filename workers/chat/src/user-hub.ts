@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { canDirectMessage, getChatProfile, type ChatProfile, type Env } from './auth';
-import { cleanBody, convKey, createRateLimiter, HISTORY_PAGE, parseCursor } from './rules.mjs';
+import { canDirectMessage, getChatProfile, getFriendIds, recordPresenceEdge, type ChatProfile, type Env } from './auth';
+import {
+  aggregatePresence, cleanBody, cleanTabState, convKey, createRateLimiter, HISTORY_PAGE, parseCursor, PRESENCE_GRACE_MS,
+} from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
 /** DM as sent to clients. */
@@ -12,22 +14,32 @@ export type DirectMessage = {
   at: number;
 };
 
-type Attachment = { userId: string };
+type TabState = 'online' | 'away';
+type Presence = TabState | 'offline';
+type Attachment = { userId: string; state?: TabState };
 
 const MAX_SOCKETS_PER_USER = 8;
 const PROFILE_TTL_MS = 5 * 60_000;
 const PERMISSION_TTL_MS = 60_000;
 const MAX_CONVERSATIONS = 200;
+const FRIENDS_TTL_MS = 10 * 60_000;
+const MAX_PRESENCE_PEERS = 200;
+const FRIENDS_CHANGED_LIMIT = { count: 10, windowMs: 10_000 };
 
 /**
  * One per signed-in user (`user:<clerkId>`). Holds that user's live sockets.
  *
- * Chat uses the `dm.*` / `conv.*` events. The router is deliberately generic so
- * other per-user pushes (friend online/offline, friend requests, notifications)
- * can be added here later instead of opening another socket.
+ * - Chat: `dm.*` / `conv.*`.
+ * - Presence: each tab reports online (visible) or away (background). The user is
+ *   online if any tab is visible, away if all are hidden, and offline once no tab
+ *   has been connected for PRESENCE_GRACE_MS. Only changes are sent, hub to hub,
+ *   to friends' hubs (`presence.update`). Nothing polls.
+ * - Pushes: `notify.new` (a new inbox notification, from the notifications worker)
+ *   and `friends.changed` (friend list or requests changed; refetch them).
  */
 export class UserHub extends DurableObject<Env> {
   private limiter = createRateLimiter();
+  private friendsLimiter = createRateLimiter(FRIENDS_CHANGED_LIMIT);
   private profile: { value: ChatProfile; at: number } | null = null;
   private permissions = new Map<string, { ok: boolean; at: number }>();
 
@@ -50,6 +62,44 @@ export class UserHub extends DurableObject<Env> {
       return Response.json({ ok: true });
     }
 
+    // A friend's presence changed (sent by their hub).
+    if (url.pathname === '/internal/presence' && request.method === 'POST') {
+      const body = await request.json() as { from?: string; state?: string };
+      const from = String(body.from || '');
+      const state = body.state === 'online' || body.state === 'away' ? body.state : 'offline';
+      if (from) this.broadcast('presence.update', { userId: from, state });
+      return Response.json({ ok: true });
+    }
+
+    // A friend's hub asking for this user's presence (snapshot on connect).
+    if (url.pathname === '/internal/presence-state') {
+      return Response.json({ ok: true, state: await this.currentPresence() });
+    }
+
+    // The other side of a friend action (request, accept, decline, remove, block).
+    if (url.pathname === '/internal/friends-changed' && request.method === 'POST') {
+      const body = await request.json() as { from?: string };
+      await this.forgetFriend(String(body.from || ''));
+      this.broadcast('friends.changed', { userId: String(body.from || '') });
+      return Response.json({ ok: true });
+    }
+
+    // A notification the notifications worker just stored for this user.
+    if (url.pathname === '/internal/notify' && request.method === 'POST') {
+      const body = await request.json() as { notification?: { type?: string; data?: Record<string, unknown> } };
+      const notification = body.notification;
+      if (notification) {
+        this.broadcast('notify.new', { notification });
+        if (notification.type === 'friend_request' || notification.type === 'friend_accepted') {
+          const data = notification.data || {};
+          const from = String(data.from_user_id || data.friend_user_id || '');
+          await this.forgetFriend(from);
+          this.broadcast('friends.changed', { userId: from });
+        }
+      }
+      return Response.json({ ok: true });
+    }
+
     if (request.headers.get('Upgrade') !== 'websocket') {
       return Response.json({ ok: true, service: 'usertypo-chat-user' });
     }
@@ -66,8 +116,11 @@ export class UserHub extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ userId } satisfies Attachment);
+    // The tab says whether it starts visible, so a background tab doesn't flash "online".
+    server.serializeAttachment({ userId, state: cleanTabState(url.searchParams.get('state')) } satisfies Attachment);
+    await this.ctx.storage.put('presence:me', userId);
     event(server, 'hub.ready', { userId, unread: await this.unreadTotal(userId) });
+    this.ctx.waitUntil(this.presenceChanged().catch((err) => console.warn('[chat] presence failed', err)));
     return new Response(null, {
       status: 101,
       webSocket: client,
@@ -111,6 +164,17 @@ export class UserHub extends DurableObject<Env> {
       case 'dm.send':
         await this.handleSend(ws, userId, peerId, msg.p.body, msg.id);
         return;
+      case 'presence.set':
+        ws.serializeAttachment({ userId, state: cleanTabState(msg.p.state) } satisfies Attachment);
+        ack(ws, msg.id, { ok: true });
+        await this.presenceChanged();
+        return;
+      case 'presence.snapshot':
+        ack(ws, msg.id, { ok: true, presence: await this.friendsPresence(userId) });
+        return;
+      case 'friends.changed':
+        await this.handleFriendsChanged(ws, userId, peerId, msg.id);
+        return;
       default:
         ack(ws, msg.id, { ok: false, error: 'unknown_event' });
     }
@@ -118,6 +182,132 @@ export class UserHub extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     try { ws.close(code >= 1000 && code !== 1005 && code !== 1006 && code !== 1015 ? code : 1000, 'closed'); } catch { /* already closed */ }
+    await this.presenceChanged(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    try { ws.close(1011, 'error'); } catch { /* already closed */ }
+    await this.presenceChanged(ws);
+  }
+
+  /** Runs PRESENCE_GRACE_MS after the last tab closed: still nobody here means offline. */
+  async alarm(): Promise<void> {
+    if (this.liveSockets().length) return;
+    if (await this.publishPresence('offline')) {
+      const me = await this.ctx.storage.get<string>('presence:me');
+      if (me) await recordPresenceEdge(this.env, me, false);
+    }
+  }
+
+  // ---- presence ----
+
+  private liveSockets(except?: WebSocket): WebSocket[] {
+    return this.ctx.getWebSockets().filter((s) => s !== except && s.readyState <= 1);
+  }
+
+  private tabPresence(sockets: WebSocket[]): Presence {
+    return aggregatePresence(sockets.map((s) => {
+      const att = s.deserializeAttachment() as Attachment | null;
+      return cleanTabState(att?.state);
+    }));
+  }
+
+  /** What friends should see now. In the grace period after the last tab closes, the last state holds. */
+  private async currentPresence(): Promise<Presence> {
+    const live = this.liveSockets();
+    if (live.length) return this.tabPresence(live);
+    const last = (await this.ctx.storage.get<Presence>('presence:last')) || 'offline';
+    if (last === 'offline') return last;
+    const emptyAt = await this.ctx.storage.get<number>('presence:emptyAt');
+    // Safety net in case the alarm never ran.
+    if (!emptyAt || Date.now() - emptyAt > PRESENCE_GRACE_MS * 3) return 'offline';
+    return last;
+  }
+
+  /** Recompute after a tab opened, closed or changed visibility. */
+  private async presenceChanged(closing?: WebSocket): Promise<void> {
+    const live = this.liveSockets(closing);
+    if (!live.length) {
+      // Don't announce offline yet: a reload or page change reconnects within a second or two.
+      await this.ctx.storage.put('presence:emptyAt', Date.now());
+      await this.ctx.storage.setAlarm(Date.now() + PRESENCE_GRACE_MS);
+      return;
+    }
+    await this.ctx.storage.delete('presence:emptyAt');
+    const wasOffline = ((await this.ctx.storage.get<Presence>('presence:last')) || 'offline') === 'offline';
+    if (await this.publishPresence(this.tabPresence(live)) && wasOffline) {
+      const me = await this.ctx.storage.get<string>('presence:me');
+      if (me) this.ctx.waitUntil(recordPresenceEdge(this.env, me, true));
+    }
+  }
+
+  /** Sends a new state to every friend's hub. Returns false when nothing changed. */
+  private async publishPresence(next: Presence): Promise<boolean> {
+    const last = (await this.ctx.storage.get<Presence>('presence:last')) || 'offline';
+    if (last === next) return false;
+    await this.ctx.storage.put('presence:last', next);
+    const me = await this.ctx.storage.get<string>('presence:me');
+    if (!me) return true;
+    const ids = (await this.friendIds(me)).slice(0, MAX_PRESENCE_PEERS);
+    await Promise.allSettled(ids.map((id) => this.hub(id).fetch('https://chat.internal/internal/presence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: me, state: next }),
+    })));
+    return true;
+  }
+
+  /** Each friend's presence, asked of their hubs directly (in parallel). */
+  private async friendsPresence(userId: string): Promise<Record<string, Presence>> {
+    const ids = (await this.friendIds(userId)).slice(0, MAX_PRESENCE_PEERS);
+    const out: Record<string, Presence> = {};
+    await Promise.all(ids.map(async (id) => {
+      try {
+        const res = await this.hub(id).fetch('https://chat.internal/internal/presence-state');
+        const body = await res.json() as { state?: string };
+        out[id] = body.state === 'online' || body.state === 'away' ? body.state : 'offline';
+      } catch {
+        out[id] = 'offline';
+      }
+    }));
+    return out;
+  }
+
+  /** Friend ids, cached in this object's storage. A failed refresh keeps the old list. */
+  private async friendIds(userId: string): Promise<string[]> {
+    const cached = await this.ctx.storage.get<{ ids: string[]; at: number }>('friends');
+    if (cached && Date.now() - cached.at < FRIENDS_TTL_MS) return cached.ids;
+    const ids = await getFriendIds(this.env, userId);
+    if (!ids) return cached ? cached.ids : [];
+    await this.ctx.storage.put('friends', { ids, at: Date.now() });
+    return ids;
+  }
+
+  /** Drops cached friend data so the next use rereads it from Supabase. */
+  private async forgetFriend(peerId: string): Promise<void> {
+    await this.ctx.storage.delete('friends');
+    if (peerId) {
+      this.permissions.delete(peerId);
+      await this.ctx.storage.delete(`perm:${peerId}`);
+    }
+  }
+
+  /** The client changed a friendship with peerId: refresh both sides. */
+  private async handleFriendsChanged(ws: WebSocket, userId: string, peerId: string, id: string): Promise<void> {
+    if (!peerId || peerId === userId) return ack(ws, id, { ok: false, error: 'bad_peer' });
+    if (!this.friendsLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+    await this.forgetFriend(peerId);
+    ack(ws, id, { ok: true });
+    this.broadcast('friends.changed', { userId: peerId }, ws);
+    this.ctx.waitUntil(this.hub(peerId).fetch('https://chat.internal/internal/friends-changed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: userId }),
+    }).catch((err) => console.warn('[chat] friends-changed failed', err)));
+  }
+
+  private hub(userId: string): DurableObjectStub {
+    return this.env.USER_HUB.get(this.env.USER_HUB.idFromName(`user:${userId}`));
   }
 
   private async handleSend(
