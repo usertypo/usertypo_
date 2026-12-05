@@ -181,3 +181,66 @@ test('presence heartbeat is skipped while the chat hub carries presence', async 
     await flush();
     assert.equal(rpcs.filter((n) => n === 'heartbeat').length, 1, 'heartbeat resumes as the fallback');
 });
+
+test('friend alerts: away friends are left out on arrival and announced when they come back', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const live = { friend_a: 'away', friend_b: 'online', friend_c: 'offline' };
+    const handlers = [];
+    const summaries = [];
+    const toasts = [];
+    const document = { readyState: 'complete', addEventListener() {} };
+    const window = {
+        addEventListener() {},
+        usertypoChat: {
+            isConfigured: () => true,
+            isPresenceLive: () => true,
+            presenceOf: (id) => live[id] || 'offline',
+            on: (e, fn) => { if (e === 'presence') handlers.push(fn); return () => {}; },
+        },
+        usertypoFriends: {
+            loadDashboard: async () => ({ friends: [
+                { user_id: 'friend_a', username: 'Ann' },
+                { user_id: 'friend_b', username: 'Bo' },
+                { user_id: 'friend_c', username: 'Cy' },
+            ] }),
+        },
+        usertypoNotifications: {
+            emitFriendOnlineNotification: async (n) => { summaries.push(n.title); },
+            addEphemeral: (n) => { toasts.push(n.title); },
+        },
+        usertypoAuth: {
+            ready: async () => {},
+            onChange: (fn) => fn({ isSignedIn: true, user: { id: 'me' } }),
+        },
+    };
+    const context = vm.createContext({ window, document, console: { warn() {} }, setTimeout, clearTimeout, Promise, Date, Object });
+    vm.runInContext(read('js', 'api', 'friend-online-notify.js'), context);
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+    const change = async (userId, state) => {
+        const prev = live[userId];
+        live[userId] = state;
+        handlers.forEach((fn) => fn({ userId, state, prev }));
+        await flush();
+    };
+    await flush();
+    assert.deepEqual(summaries, ['Bo is online'], 'away Ann is not in the arrival summary');
+
+    await change('friend_a', 'online');
+    assert.deepEqual(toasts, ['Ann is online'], 'Ann is announced when she comes back to her tab');
+
+    await change('friend_a', 'away');
+    await change('friend_a', 'online');
+    await change('friend_b', 'away');
+    await change('friend_b', 'online');
+    assert.equal(toasts.length, 1, 'away and back after being announced stays quiet');
+
+    await change('friend_c', 'away');
+    assert.equal(toasts.length, 1, 'arriving on a background tab is not announced yet');
+    await change('friend_c', 'online');
+    assert.deepEqual(toasts.slice(1), ['Cy is online']);
+
+    t.mock.timers.tick(11 * 60 * 1000);
+    await change('friend_a', 'offline');
+    await change('friend_a', 'online');
+    assert.deepEqual(toasts.slice(2), ['Ann is online'], 'a new online stretch after going offline is announced again');
+});

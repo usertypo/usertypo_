@@ -1,7 +1,9 @@
 /**
- * Friend online alerts — one summary toast on first website load, then (with the chat
- * hub connected) a short toast when a friend comes online from offline. Going away
- * (another tab) or coming back from away doesn't alert.
+ * Friend online alerts — one summary toast on first website load (friends on a visible
+ * tab only), then (with the chat hub connected) a short toast when a friend becomes
+ * actively online and you haven't been told since they were last offline. So a friend
+ * who is away when you arrive is announced when they come back to their tab. Going
+ * away never alerts.
  * Public API: window.usertypoFriendOnlineNotify
  */
 (function () {
@@ -58,6 +60,10 @@
     var friendNames = {};
     var lastLiveAlertAt = {};
     var liveBound = false;
+    // Friends already announced as online since they were last offline. Away doesn't
+    // count: an away friend is announced when they come back to a visible tab.
+    var announced = {};
+    var summaryReady = false;
 
     function chat() {
         var c = window.usertypoChat;
@@ -90,12 +96,30 @@
         (friends || []).forEach(function (f) { if (f && f.user_id) friendNames[f.user_id] = friendLabel(f); });
     }
 
-    /** A friend came online from offline (not from away): one short toast, at most every 10 minutes each. */
+    /**
+     * A friend became actively online (visible tab) and you haven't been told yet since
+     * they were last offline: one short toast. Away → online after they were already
+     * announced stays quiet; going away never alerts. At most every 10 minutes each.
+     */
     async function onLivePresence(e) {
-        if (!e || !e.userId || !sessionActive || !summaryShownThisLoad) return;
-        if (e.prev !== 'offline' || e.state === 'offline') return;
+        if (e && e.snapshot) {
+            // Fresh snapshot (e.g. after a reconnect): forget friends who went offline meanwhile.
+            var c = chat();
+            Object.keys(announced).forEach(function (id) {
+                if (c && c.presenceOf(id, false) === 'offline') delete announced[id];
+            });
+            return;
+        }
+        if (!e || !e.userId) return;
+        if (e.state === 'offline') {
+            delete announced[e.userId];
+            return;
+        }
+        if (e.state !== 'online' || !sessionActive || !summaryReady || announced[e.userId]) return;
+        announced[e.userId] = true;
         var now = Date.now();
-        if (now - (lastLiveAlertAt[e.userId] || 0) < LIVE_ALERT_GAP_MS) return;
+        var last = lastLiveAlertAt[e.userId];
+        if (last != null && now - last < LIVE_ALERT_GAP_MS) return;
         lastLiveAlertAt[e.userId] = now;
         var name = friendNames[e.userId];
         if (!name && window.usertypoFriends) {
@@ -132,7 +156,10 @@
             var friends = (dash && dash.friends) || [];
             rememberNames(friends);
 
-            var online = friends.filter(function (f) { return f && presenceOf(f) !== 'offline'; });
+            // Only friends on a visible tab; away friends are announced when they come back.
+            var online = friends.filter(function (f) { return f && presenceOf(f) === 'online'; });
+            online.forEach(function (f) { announced[f.user_id] = true; });
+            summaryReady = true;
             if (!online.length) return;
 
             var names = online.map(friendLabel);
@@ -146,6 +173,8 @@
             });
         } catch (err) {
             console.warn('[usertypo friend-online] load summary failed', err);
+        } finally {
+            summaryReady = true;
         }
     }
 
@@ -157,6 +186,7 @@
 
     function onSignedOut() {
         sessionActive = false;
+        announced = {};
     }
 
     function bindAuth() {
