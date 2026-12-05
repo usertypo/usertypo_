@@ -313,11 +313,85 @@
         });
     }
 
+    // ---- Notification toasts only in the tab you're using ----
+    // A pushed notification reaches every open tab, including a visible window that isn't
+    // focused. Toasts wait until this tab is focused, and a toast already shown in another
+    // tab isn't shown again (shared through localStorage). Inbox and badges still update
+    // everywhere straight away. Plain message toasts (action feedback) are not held.
+    var TOAST_SEEN_KEY = 'usertypo.toastSeen';
+    var TOAST_SEEN_MS = 10 * 60 * 1000;
+    var MAX_HELD_TOASTS = 5;
+    var heldToasts = [];
+
+    function pageActive() {
+        if (document.visibilityState === 'hidden') return false;
+        return typeof document.hasFocus !== 'function' || document.hasFocus();
+    }
+
+    /** Same notification in every tab: its id, or type + title for local (ephemeral) ones. */
+    function toastKey(n) {
+        if (!n) return '';
+        if (n.id && !n._ephemeral) return 'id:' + n.id;
+        return 't:' + (n.type || '') + ':' + (n.title || '');
+    }
+
+    function readSeen() {
+        try {
+            var seen = JSON.parse(localStorage.getItem(TOAST_SEEN_KEY) || '{}') || {};
+            var now = Date.now();
+            Object.keys(seen).forEach(function (k) { if (!(now - seen[k] < TOAST_SEEN_MS)) delete seen[k]; });
+            return seen;
+        } catch (_) { return {}; }
+    }
+
+    /** True if this toast was shown in some tab recently; otherwise records it as shown now. */
+    function alreadyToasted(key) {
+        if (!key) return false;
+        var seen = readSeen();
+        if (seen[key]) return true;
+        seen[key] = Date.now();
+        try { localStorage.setItem(TOAST_SEEN_KEY, JSON.stringify(seen)); } catch (_) { /* private mode */ }
+        return false;
+    }
+
+    function holdToast(notification, iconName) {
+        var key = toastKey(notification);
+        heldToasts = heldToasts.filter(function (h) { return toastKey(h.notification) !== key; });
+        heldToasts.push({ notification: notification, iconName: iconName });
+        if (heldToasts.length > MAX_HELD_TOASTS) heldToasts.shift();
+    }
+
+    function releaseHeldToasts() {
+        if (!pageActive() || !heldToasts.length) return;
+        var held = heldToasts;
+        heldToasts = [];
+        held.forEach(function (h) {
+            var n = h.notification;
+            if (n.id && dismissedIds[n.id]) return; // handled meanwhile
+            showToast(n, h.iconName);
+        });
+    }
+
+    window.addEventListener('focus', releaseHeldToasts);
+    document.addEventListener('visibilitychange', releaseHeldToasts);
+
     /** Bottom-right alerts are independent, five-second, opacity-only toasts. */
     function showToast(notificationOrMessage, iconName) {
         var stack = document.getElementById('save-toast');
         if (!stack) return;
         var notification = (typeof notificationOrMessage === 'object' && notificationOrMessage) ? notificationOrMessage : null;
+        if (notification) {
+            var existingEl = notification.id
+                ? stack.querySelector('[data-notification-id="' + String(notification.id).replace(/"/g, '') + '"]')
+                : null;
+            if (!existingEl) {
+                if (!pageActive()) {
+                    holdToast(notification, iconName);
+                    return null;
+                }
+                if (alreadyToasted(toastKey(notification))) return null;
+            }
+        }
         var iconText = iconName || 'notifications';
         if (notification) {
             if (notification.type === 'friend_accepted') iconText = 'check_circle';

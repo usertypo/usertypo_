@@ -254,3 +254,84 @@ test('notifications worker dev env keeps its vars on the env (not swallowed by t
     assert.ok(varsAt < firstTable, 'vars must come before the first [[env.dev.*]] table, or TOML attaches them to it');
     assert.match(dev.slice(0, firstTable), /SUPABASE_URL/);
 });
+
+function makeToastEnv(storage, focused) {
+    const winListeners = {};
+    const makeEl = () => {
+        const el = {
+            attrs: {}, children: [], dataset: {}, style: {}, className: '', textContent: '', innerHTML: '',
+            classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+            setAttribute(k, v) { el.attrs[k] = String(v); },
+            appendChild(c) { el.children.push(c); return c; },
+            addEventListener() {},
+            querySelector: () => null,
+            querySelectorAll: () => [],
+        };
+        return el;
+    };
+    const stack = makeEl();
+    stack.insertBefore = (c) => { stack.children.unshift(c); return c; };
+    stack.querySelector = (sel) => {
+        const m = /data-notification-id="([^"]*)"/.exec(sel);
+        return (m && stack.children.find((c) => c.attrs['data-notification-id'] === m[1])) || null;
+    };
+    const state = { focused };
+    const document = {
+        visibilityState: 'visible',
+        readyState: 'complete',
+        hasFocus: () => state.focused,
+        getElementById: (id) => (id === 'save-toast' ? stack : null),
+        createElement: makeEl,
+        addEventListener() {},
+    };
+    const window = {
+        setInterval, clearInterval, setTimeout, clearTimeout,
+        addEventListener: (type, fn) => { (winListeners[type] = winListeners[type] || []).push(fn); },
+        dispatchEvent() {},
+        usertypoAuth: { ready: () => new Promise(() => {}), getState: () => ({}), onChange() {} },
+    };
+    const localStorage = {
+        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+        setItem: (k, v) => storage.set(k, String(v)),
+        removeItem: (k) => storage.delete(k),
+    };
+    const context = vm.createContext({
+        window, document, localStorage, console: { warn() {}, error() {} },
+        CustomEvent: function () {}, requestAnimationFrame: () => {},
+        setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, Object, String, Array, Number,
+    });
+    vm.runInContext(read('js', 'api', 'notifications.js'), context);
+    return {
+        api: window.usertypoNotifications,
+        toasts: () => stack.children.filter((c) => c.attrs['data-notification-id']).map((c) => c.attrs['data-notification-id']),
+        focus: () => { state.focused = true; (winListeners.focus || []).forEach((fn) => fn()); },
+    };
+}
+
+test('notification toasts wait for the focused tab and show in only one tab', () => {
+    const storage = new Map();
+    const note = { id: 'n1', type: 'friend_accepted', title: 'Bo accepted your friend request' };
+
+    const background = makeToastEnv(storage, false); // visible window, not focused
+    background.api.showToast(note);
+    assert.deepEqual([...background.toasts()], [], 'held while the window is not focused');
+
+    const active = makeToastEnv(storage, true); // the window you're using
+    active.api.showToast(note);
+    assert.deepEqual([...active.toasts()], ['n1']);
+
+    background.focus();
+    assert.deepEqual([...background.toasts()], [], 'not repeated after it showed in another tab');
+
+    const fresh = { id: 'n2', type: 'friend_accepted', title: 'Cy accepted your friend request' };
+    background.api.showToast(fresh);
+    assert.deepEqual([...background.toasts()], ['n2'], 'focused now, so it shows straight away');
+});
+
+test('a held toast shows once the tab gets focus', () => {
+    const tab = makeToastEnv(new Map(), false);
+    tab.api.showToast({ id: 'n3', type: 'friend_accepted', title: 'Ann accepted your friend request' });
+    assert.deepEqual([...tab.toasts()], []);
+    tab.focus();
+    assert.deepEqual([...tab.toasts()], ['n3']);
+});
