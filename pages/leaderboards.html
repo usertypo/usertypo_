@@ -284,7 +284,7 @@
             backdrop-filter: blur(0);
             -webkit-backdrop-filter: blur(0);
             outline: none;
-            cursor: default;
+            cursor: pointer;
             transform: scale(1);
             transform-origin: 50% 50%;
             transition:
@@ -294,7 +294,7 @@
                 box-shadow 0.38s var(--cp-ease-out),
                 backdrop-filter 0.38s var(--cp-ease-out);
             will-change: transform;
-            animation: lbPodiumIn 0.55s var(--cp-ease-out) both;
+            animation: lbPodiumIn 0.55s var(--cp-ease-out) backwards;
         }
         .lb-podium-player.is-first { --pod-avatar: 10rem; padding-top: 1rem; animation-delay: 0.05s; }
         .lb-podium-player.is-second { animation-delay: 0.15s; }
@@ -1086,7 +1086,12 @@ window.__spaPageInit = function() {
                 el.className = 'lb-podium-player ' + PLACE_CLASSES[place] + (isMe ? ' is-me' : '');
                 el.setAttribute('role', 'button');
                 el.setAttribute('tabindex', '0');
-                el.setAttribute('aria-label', PLACE_LABELS[place] + ' place, ' + (entry.username || 'player') + ', ' + wpm + ' WPM. View profile');
+                var scoreText = wpm + ' WPM';
+                if (lbState.board !== 'wpm') {
+                    var view = statView(lbState.board);
+                    scoreText = view.big(entry) + ' ' + view.bigLabel;
+                }
+                el.setAttribute('aria-label', PLACE_LABELS[place] + ' place, ' + (entry.username || 'player') + ', ' + scoreText + '. View profile');
                 el.dataset.userId = entry.userId || '';
                 el.innerHTML =
                     '<span class="lb-podium-place">' +
