@@ -200,7 +200,7 @@ app.get('/join/:code', (req, res, next) => {
 
 const SPA_ROUTES = new Set([
     '/', '/index.html', '/settings', '/signin', '/sso-callback', '/friends',
-    '/multiplayer', '/room', '/dual', '/leaderboards', '/userstats', '/admin', '/go', '/privacy', '/terms', '/about', '/how-it-works', '/security',
+    '/multiplayer', '/room', '/dual', '/leaderboards', '/community', '/userstats', '/admin', '/go', '/privacy', '/terms', '/about', '/how-it-works', '/security',
 ]);
 
 app.use((req, res, next) => {

@@ -153,6 +153,14 @@ window.usertypoFirstBarVisit = (function () {
             hideShellFooter: true,
             typingLayout: true,
         },
+        '/community': {
+            page: 'pages/community.html',
+            title: 'Community | usertypo_',
+            description: 'Browse every typist on usertypo_ — levels, 30-second ranks, and profiles.',
+            robots: 'index, follow',
+            navId: 'nav-community',
+            compact: false,
+        },
         '/leaderboards': {
             page: 'pages/leaderboards.html',
             title: 'Leaderboards | usertypo_',
@@ -235,6 +243,7 @@ window.usertypoFirstBarVisit = (function () {
         'room.html': '/room',
         'dual.html': '/dual',
         'leaderboards.html': '/leaderboards',
+        'community.html': '/community',
         'admin.html': '/admin',
         'userstats.html': '/userstats',
         'privacy.html': '/privacy',

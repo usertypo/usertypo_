@@ -1,0 +1,366 @@
+<style type="text/css">
+        body {
+            color: var(--theme-text, #cbd5e1);
+        }
+
+        #community-grid {
+            display: grid;
+            grid-template-columns: repeat(1, minmax(0, 1fr));
+            gap: 1.5rem;
+        }
+        @media (min-width: 640px) {
+            #community-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (min-width: 1024px) {
+            #community-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+
+        /* One player. No card by default; the card fades in behind it after a
+           short hover (see HOVER_DELAY_MS) and the whole tile grows a little. */
+        .community-player {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 0.35rem;
+            padding: 1.5rem 1rem 1.25rem;
+            border-radius: var(--theme-box-radius, 1.375rem);
+            outline: none;
+            cursor: default;
+            transform: scale(1);
+            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+            isolation: isolate;
+        }
+        .community-player::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            z-index: -1;
+            border-radius: inherit;
+            background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+            opacity: 0;
+            transition: opacity 0.25s ease;
+            pointer-events: none;
+        }
+        .community-player.is-lifted {
+            transform: scale(1.04);
+            cursor: pointer;
+            z-index: 2;
+        }
+        .community-player.is-lifted::before {
+            opacity: 1;
+        }
+        .community-player:focus-visible::before {
+            opacity: 1;
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
+        }
+
+        .community-player .community-avatar {
+            --pla-size: 6.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .community-name {
+            max-width: 100%;
+            font-size: 1.05rem;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--theme-fg-strong, #fff);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .community-rank {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .community-rank-value {
+            color: var(--theme-primary, #fff);
+            font-weight: 800;
+        }
+        .community-rank-dot {
+            width: 0.2rem;
+            height: 0.2rem;
+            border-radius: 9999px;
+            background: var(--theme-text-muted, #94a3b8);
+            opacity: 0.6;
+        }
+
+        .community-actions {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.6rem;
+            margin-top: 0.75rem;
+        }
+        .community-actions.is-self {
+            visibility: hidden;
+        }
+        .community-action-btn {
+            width: 2.35rem;
+            height: 2.35rem;
+            border-radius: 9999px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            cursor: pointer;
+            color: var(--theme-text, #cbd5e1);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+        }
+        .community-action-btn .material-symbols-outlined {
+            font-size: 1.15rem;
+            line-height: 1;
+        }
+        .community-action-btn:hover,
+        .community-action-btn:focus-visible {
+            outline: none;
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
+        }
+        .community-action-btn[data-community-action="block"]:hover,
+        .community-action-btn[data-community-action="block"]:focus-visible {
+            color: var(--theme-error, #ff4444);
+            border-color: color-mix(in srgb, var(--theme-error, #ff4444) 45%, transparent);
+            background: color-mix(in srgb, var(--theme-error, #ff4444) 12%, transparent);
+        }
+
+        #community-status {
+            color: var(--theme-text-muted, #94a3b8);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .community-player,
+            .community-player::before {
+                transition: none;
+            }
+            .community-player.is-lifted {
+                transform: none;
+            }
+        }
+</style>
+
+<!-- Main Content -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-6 pt-0 pb-28 flex flex-col relative z-10 gap-6">
+        <div class="relative opacity-0 animate-fade-in-up [animation-delay:200ms] px-1 py-2">
+            <h1 class="text-3xl font-bold text-slate-100 mb-1">Community</h1>
+            <p class="text-slate-400 text-sm">Meet the typists on usertypo_.</p>
+        </div>
+
+        <div class="opacity-0 animate-fade-in-up [animation-delay:300ms]">
+            <div id="community-grid" aria-live="polite"></div>
+            <p id="community-status" class="p-8 text-center text-sm">Loading players...</p>
+            <div id="community-sentinel" class="h-px w-full" aria-hidden="true"></div>
+        </div>
+    </main>
+
+<script>
+window.__spaPageInit = function () {
+    var PAGE_SIZE = 30; // multiple of 3 so rows stay full while paging
+    var HOVER_DELAY_MS = 500;
+
+    var grid = document.getElementById('community-grid');
+    var statusEl = document.getElementById('community-status');
+    var sentinel = document.getElementById('community-sentinel');
+    if (!grid || !statusEl || !sentinel) return;
+
+    var abort = new AbortController();
+    var signal = abort.signal;
+    // New shuffle on every visit; kept for the visit so paging never repeats.
+    var seed = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var offset = 0;
+    var loading = false;
+    var done = false;
+    var observer = null;
+    var myUserId = null;
+
+    function esc(value) {
+        if (window.usertypoEscape && typeof window.usertypoEscape.html === 'function') {
+            return window.usertypoEscape.html(value);
+        }
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function setStatus(text) {
+        statusEl.textContent = text || '';
+        statusEl.classList.toggle('hidden', !text);
+    }
+
+    function rankHtml(row) {
+        var rank = row.rank_30 != null ? Number(row.rank_30) : null;
+        if (!rank || !isFinite(rank)) {
+            return '<span>30s rank</span><span class="community-rank-dot"></span><span>Unranked</span>';
+        }
+        var wpm = Math.round(Number(row.wpm_30) || 0);
+        return '<span>30s</span>' +
+            '<span class="community-rank-value">#' + esc(rank.toLocaleString()) + '</span>' +
+            '<span class="community-rank-dot"></span>' +
+            '<span class="community-rank-value">' + esc(String(wpm)) + '</span><span>WPM</span>';
+    }
+
+    function actionBtn(action, icon, label) {
+        return '<button type="button" class="community-action-btn" data-community-action="' + action + '"' +
+            ' title="' + esc(label) + '" aria-label="' + esc(label) + '">' +
+            '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span></button>';
+    }
+
+    function renderPlayer(row) {
+        var avatar = window.usertypoPlayerAvatar
+            ? window.usertypoPlayerAvatar.render({
+                avatarUrl: row.avatar_url,
+                name: row.username,
+                level: row.level,
+                percentToNext: Number(row.percent_to_next) || 0,
+                size: 'host',
+                clickable: false, // the whole tile opens the profile instead
+                className: 'community-avatar',
+            })
+            : '';
+        var isSelf = myUserId && row.user_id === myUserId;
+        var el = document.createElement('div');
+        el.className = 'community-player';
+        el.setAttribute('role', 'button');
+        el.setAttribute('tabindex', '0');
+        el.setAttribute('aria-label', 'View ' + (row.username || 'player') + "'s profile");
+        el.dataset.userId = row.user_id;
+        el.innerHTML = avatar +
+            '<div class="community-name">' + esc(row.username) + '</div>' +
+            '<div class="community-rank">' + rankHtml(row) + '</div>' +
+            '<div class="community-actions' + (isSelf ? ' is-self' : '') + '">' +
+                actionBtn('add-friend', 'person_add', 'Add friend') +
+                actionBtn('block', 'block', 'Block') +
+                actionBtn('follow', 'bookmark_add', 'Follow') +
+            '</div>';
+        return el;
+    }
+
+    async function loadMore() {
+        if (loading || done) return;
+        loading = true;
+        if (!offset) setStatus('Loading players...');
+        try {
+            if (window.usertypoAuth && !offset) {
+                try {
+                    await window.usertypoAuth.ready();
+                    var state = window.usertypoAuth.getState();
+                    myUserId = state && state.isSignedIn ? (state.userId || (state.user && state.user.id) || null) : null;
+                } catch (_) { /* guests are fine */ }
+            }
+            if (!window.usertypoDb) throw new Error('Database unavailable');
+            var client = await window.usertypoDb.getClient();
+            var result = await client.rpc('list_community_players', {
+                p_seed: seed,
+                p_limit: PAGE_SIZE,
+                p_offset: offset,
+            });
+            if (signal.aborted) return;
+            if (result.error) throw result.error;
+            var rows = result.data || [];
+            var frag = document.createDocumentFragment();
+            rows.forEach(function (row) { frag.appendChild(renderPlayer(row)); });
+            grid.appendChild(frag);
+            offset += rows.length;
+            if (rows.length < PAGE_SIZE) done = true;
+            if (!offset) setStatus('No players yet.');
+            else setStatus('');
+            if (done && observer) observer.disconnect();
+        } catch (err) {
+            if (signal.aborted) return;
+            console.warn('[community]', err);
+            setStatus(offset ? '' : 'Could not load players.');
+            done = true;
+        } finally {
+            loading = false;
+        }
+        // Keep filling if the sentinel is still on screen (tall viewports).
+        if (!done && !signal.aborted && sentinel.getBoundingClientRect().top < window.innerHeight + 400) {
+            loadMore();
+        }
+    }
+
+    // ── Hover intent: lift a player after HOVER_DELAY_MS of hovering ──
+    var hoverTimer = null;
+    var hovered = null;
+
+    function lower(el) {
+        if (el) el.classList.remove('is-lifted');
+    }
+
+    grid.addEventListener('mouseover', function (event) {
+        var tile = event.target.closest && event.target.closest('.community-player');
+        if (tile === hovered) return;
+        clearTimeout(hoverTimer);
+        lower(hovered);
+        hovered = tile;
+        if (!tile) return;
+        hoverTimer = setTimeout(function () {
+            if (hovered === tile) tile.classList.add('is-lifted');
+        }, HOVER_DELAY_MS);
+    }, { signal: signal });
+
+    grid.addEventListener('mouseleave', function () {
+        clearTimeout(hoverTimer);
+        lower(hovered);
+        hovered = null;
+    }, { signal: signal });
+
+    // ── Clicks: action buttons do nothing yet; the tile opens the profile ──
+    function openProfile(tile) {
+        var uid = tile && tile.dataset.userId;
+        if (!uid || !window.usertypoPlayerProfileCard) return;
+        window.usertypoPlayerProfileCard.open(uid);
+    }
+
+    grid.addEventListener('click', function (event) {
+        if (event.target.closest('.community-action-btn')) {
+            event.stopPropagation();
+            return; // add friend / block / follow: not wired yet
+        }
+        var tile = event.target.closest('.community-player');
+        if (tile) openProfile(tile);
+    }, { signal: signal });
+
+    grid.addEventListener('keydown', function (event) {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (event.target.closest('.community-action-btn')) return;
+        var tile = event.target.closest('.community-player');
+        if (!tile || event.target !== tile) return;
+        event.preventDefault();
+        openProfile(tile);
+    }, { signal: signal });
+
+    if ('IntersectionObserver' in window) {
+        observer = new IntersectionObserver(function (entries) {
+            if (entries.some(function (e) { return e.isIntersecting; })) loadMore();
+        }, { rootMargin: '400px 0px' });
+        observer.observe(sentinel);
+    }
+    loadMore();
+
+    var prevCleanup = window.__spaPageCleanup;
+    window.__spaPageCleanup = function () {
+        abort.abort();
+        clearTimeout(hoverTimer);
+        if (observer) observer.disconnect();
+        if (typeof prevCleanup === 'function') {
+            try { prevCleanup(); } catch (e) { /* ignore */ }
+        }
+    };
+};
+</script>

@@ -93,6 +93,7 @@ function main() {
         'terms',
         'security',
         'leaderboards',
+        'community',
         'friends',
         'multiplayer',
         'userstats',
