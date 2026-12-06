@@ -655,25 +655,68 @@ window.__spaPageInit = function () {
         }, { signal: signal });
     }
 
-    // ── Hover intent: lift a player after HOVER_DELAY_MS of hovering ──
+    // ── Hover intent ──
+    // A player lifts only once the mouse has rested on it, and the page has
+    // not scrolled, for HOVER_DELAY_MS. Moving or scrolling restarts the wait;
+    // scrolling also drops any lifted player.
+    var SCROLL_SETTLE_MS = 150;
     var hoverTimer = null;
+    var scrollTimer = null;
     var hovered = null;
+    var scrolling = false;
+    var pointerX = -1;
+    var pointerY = -1;
 
     function lower(el) {
         if (el) el.classList.remove('is-lifted');
     }
 
-    grid.addEventListener('mouseover', function (event) {
-        var tile = event.target.closest && event.target.closest('.community-player');
-        if (tile === hovered) return;
+    function tileAt(target) {
+        var tile = target && target.closest ? target.closest('.community-player') : null;
+        return tile && grid.contains(tile) ? tile : null;
+    }
+
+    function arm(tile) {
+        clearTimeout(hoverTimer);
+        if (!tile || scrolling) return;
+        hoverTimer = setTimeout(function () {
+            if (hovered === tile && !scrolling) tile.classList.add('is-lifted');
+        }, HOVER_DELAY_MS);
+    }
+
+    function setHovered(tile) {
+        if (tile !== hovered) {
+            lower(hovered);
+            hovered = tile;
+            arm(tile);
+        } else if (tile && !tile.classList.contains('is-lifted')) {
+            arm(tile); // still moving over it: wait for the mouse to stop
+        }
+    }
+
+    document.addEventListener('pointermove', function (event) {
+        if (event.pointerType && event.pointerType !== 'mouse') return;
+        if (event.clientX === pointerX && event.clientY === pointerY) return;
+        pointerX = event.clientX;
+        pointerY = event.clientY;
+        if (scrolling) return;
+        setHovered(tileAt(event.target));
+    }, { signal: signal, passive: true });
+
+    // Capture so scrolls of any scroll container count, not just the window.
+    document.addEventListener('scroll', function () {
+        scrolling = true;
         clearTimeout(hoverTimer);
         lower(hovered);
-        hovered = tile;
-        if (!tile) return;
-        hoverTimer = setTimeout(function () {
-            if (hovered === tile) tile.classList.add('is-lifted');
-        }, HOVER_DELAY_MS);
-    }, { signal: signal });
+        hovered = null;
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(function () {
+            scrolling = false;
+            // Scrolling stopped with the mouse resting on a player: start the wait now.
+            if (pointerX < 0) return;
+            setHovered(tileAt(document.elementFromPoint(pointerX, pointerY)));
+        }, SCROLL_SETTLE_MS);
+    }, { signal: signal, passive: true, capture: true });
 
     grid.addEventListener('mouseleave', function () {
         clearTimeout(hoverTimer);
@@ -724,6 +767,7 @@ window.__spaPageInit = function () {
     window.__spaPageCleanup = function () {
         abort.abort();
         clearTimeout(hoverTimer);
+        clearTimeout(scrollTimer);
         clearTimeout(searchTimer);
         if (typeof offPresence === 'function') offPresence();
         if (typeof prevCleanup === 'function') {
