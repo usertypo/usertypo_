@@ -215,6 +215,290 @@
             display: inline-block;
         }
         /* --- Pill-row leaderboard --- */
+        /* ── Podium: top three, styled like the Community tiles ──
+           1st in the middle and biggest, 2nd left, 3rd right. No card until the
+           mouse rests on a player for HOVER_DELAY_MS (same as Community). */
+        #lb-podium {
+            display: grid;
+            grid-template-columns: minmax(0, 16rem) minmax(0, 19.5rem) minmax(0, 16rem);
+            justify-content: center;
+            align-items: end;
+            gap: 1.5rem 2.5rem;
+            margin: 0.5rem 0 1.75rem;
+        }
+        #lb-podium[hidden] { display: none; }
+        #lb-podium.is-solo { grid-template-columns: minmax(0, 17.5rem); }
+        #lb-podium.is-duo { grid-template-columns: minmax(0, 16rem) minmax(0, 19.5rem); }
+        @media (max-width: 760px) {
+            #lb-podium,
+            #lb-podium.is-duo { grid-template-columns: minmax(0, 19rem); align-items: start; }
+            #lb-podium .lb-podium-player.is-first { order: -1; }
+        }
+        .lb-podium-player {
+            --cp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --cp-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+            --pod-avatar: 6.5rem;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            min-width: 0;
+            padding: 1.6rem 1.2rem 1.4rem;
+            border-radius: var(--theme-box-radius, 1.375rem);
+            border: 1px solid transparent;
+            background-color: transparent;
+            box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+            backdrop-filter: blur(0);
+            -webkit-backdrop-filter: blur(0);
+            outline: none;
+            cursor: default;
+            transform: scale(1);
+            transform-origin: 50% 50%;
+            transition:
+                transform 0.38s var(--cp-ease-out),
+                background-color 0.38s var(--cp-ease-out),
+                border-color 0.38s var(--cp-ease-out),
+                box-shadow 0.38s var(--cp-ease-out),
+                backdrop-filter 0.38s var(--cp-ease-out);
+            will-change: transform;
+            animation: lbPodiumIn 0.55s var(--cp-ease-out) both;
+        }
+        .lb-podium-player.is-first { --pod-avatar: 10rem; padding-top: 1rem; animation-delay: 0.05s; }
+        .lb-podium-player.is-second { animation-delay: 0.15s; }
+        .lb-podium-player.is-third { animation-delay: 0.25s; }
+        @keyframes lbPodiumIn {
+            from { opacity: 0; transform: translate3d(0, 0.9rem, 0) scale(0.97); }
+            to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+        }
+        .lb-podium-player.is-lifted {
+            z-index: 2;
+            cursor: pointer;
+            transform: scale(1.045);
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow:
+                0 22px 45px -12px rgba(0, 0, 0, 0.55),
+                0 0 0 1px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04),
+                0 0 28px -6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            transition:
+                transform 0.55s var(--cp-spring),
+                background-color 0.45s var(--cp-ease-out),
+                border-color 0.45s var(--cp-ease-out),
+                box-shadow 0.55s var(--cp-ease-out),
+                backdrop-filter 0.45s var(--cp-ease-out);
+        }
+        .lb-podium-player:focus-visible { border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45); }
+        .lb-podium-avatar-wrap,
+        .lb-podium-stats {
+            transition: transform 0.45s var(--cp-ease-out);
+        }
+        .lb-podium-player.is-lifted .lb-podium-avatar-wrap {
+            transform: scale(1.04);
+            transition: transform 0.6s var(--cp-spring) 0.04s;
+        }
+        .lb-podium-player.is-lifted .lb-podium-stats {
+            transform: scale(1.03);
+            transition: transform 0.6s var(--cp-spring) 0.08s;
+        }
+
+        /* Place chip above the avatar */
+        .lb-podium-place {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            margin-bottom: 0.7rem;
+            padding: 0.2rem 0.7rem;
+            border-radius: 9999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text, #cbd5e1);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+        }
+        .lb-podium-place .material-symbols-outlined { font-size: 0.95rem; line-height: 1; }
+        .lb-podium-player.is-first .lb-podium-place {
+            color: var(--theme-on-primary, #000);
+            background: var(--theme-primary, #fff);
+            border-color: var(--theme-primary, #fff);
+            box-shadow: 0 0 16px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
+        }
+
+        .lb-podium-avatar-wrap { position: relative; margin-bottom: 0.9rem; }
+        .lb-podium-player .lb-podium-avatar { --pla-size: var(--pod-avatar); }
+        .lb-podium-presence {
+            position: absolute;
+            top: 0.3rem;
+            right: 0.3rem;
+            width: 1.15rem;
+            height: 1.15rem;
+            border-radius: 9999px;
+            border: 3px solid var(--theme-bg, #000);
+            z-index: 3;
+        }
+        .lb-podium-player.is-first .lb-podium-presence { top: 0.5rem; right: 0.5rem; }
+        .lb-podium-presence.is-online { background: #22c55e; }
+        .lb-podium-presence.is-offline { background: #64748b; }
+
+        .lb-podium-name-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+            max-width: 100%;
+            min-width: 0;
+        }
+        .lb-podium-name {
+            min-width: 0;
+            font-size: 1.1rem;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--theme-fg-strong, #fff);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .lb-podium-player.is-first .lb-podium-name { font-size: 1.3rem; }
+        .lb-podium-player.is-me .lb-podium-name { color: var(--theme-primary, #fff); }
+        .lb-podium-badges { display: inline-flex; align-items: center; gap: 0.15rem; flex-shrink: 0; }
+        .lb-podium-badges:empty { display: none; }
+        .lb-podium-meta {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            margin-top: 0.3rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--theme-text-muted, #94a3b8);
+            min-height: 1.1rem;
+        }
+        .lb-podium-meta .lb-user-flag { width: 1.15rem; height: 0.86rem; }
+        .lb-podium-followers {
+            margin-top: 0.25rem;
+            min-height: 1.05rem;
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .lb-podium-followers strong {
+            color: var(--theme-text, #e2e8f0);
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Board stats: WPM big, the rest in a row under it */
+        .lb-podium-stats {
+            width: 100%;
+            margin-top: 1rem;
+            padding: 0.75rem 0.6rem 0.65rem;
+            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .lb-podium-wpm {
+            display: flex;
+            align-items: baseline;
+            justify-content: center;
+            gap: 0.35rem;
+        }
+        .lb-podium-wpm-value {
+            font-size: 2rem;
+            font-weight: 800;
+            line-height: 1.05;
+            color: var(--theme-primary, #fff);
+            font-variant-numeric: tabular-nums;
+        }
+        .lb-podium-player.is-first .lb-podium-wpm-value { font-size: 2.5rem; }
+        .lb-podium-label {
+            font-size: 0.64rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .lb-podium-minor {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            margin-top: 0.6rem;
+            padding-top: 0.55rem;
+            border-top: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .lb-podium-minor > div { display: flex; flex-direction: column; align-items: center; gap: 0.05rem; min-width: 0; }
+        .lb-podium-minor-value {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--theme-text, #e2e8f0);
+            font-variant-numeric: tabular-nums;
+        }
+        .lb-podium-date {
+            margin-top: 0.5rem;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+
+        /* Pages under the table (same look as the Community pager) */
+        #lb-pager {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            margin-top: 1.75rem;
+        }
+        #lb-pager[hidden] { display: none; }
+        .lb-page-btn {
+            min-width: 2.4rem;
+            height: 2.4rem;
+            padding: 0 0.7rem;
+            border-radius: 9999px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+            color: var(--theme-text, #cbd5e1);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .lb-page-btn .material-symbols-outlined { font-size: 1.2rem; line-height: 1; }
+        .lb-page-btn:hover:not(:disabled):not(.is-current),
+        .lb-page-btn:focus-visible {
+            outline: none;
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.3);
+        }
+        .lb-page-btn.is-current {
+            cursor: default;
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.5);
+            box-shadow: 0 0 10px rgba(var(--theme-primary-rgb, 255, 255, 255), var(--gi-25, 0.25));
+        }
+        .lb-page-btn:disabled { opacity: 0.35; cursor: default; }
+
+        @media (prefers-reduced-motion: reduce) {
+            .lb-podium-player,
+            .lb-podium-player.is-lifted,
+            .lb-podium-avatar-wrap,
+            .lb-podium-stats {
+                animation: none;
+                transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s !important;
+            }
+            .lb-podium-player.is-lifted,
+            .lb-podium-player.is-lifted .lb-podium-avatar-wrap,
+            .lb-podium-player.is-lifted .lb-podium-stats { transform: none; }
+        }
+
         #lb-table-wrap {
             border-collapse: separate;
             border-spacing: 0 0.45rem;
@@ -386,6 +670,9 @@
                 </div>
             </div>
 
+            <!-- Podium: top three (rendered by JS, stays on every page) -->
+            <div id="lb-podium" aria-label="Top three" hidden></div>
+
             <!-- Leaderboard Table — pill rows, no card -->
             <div class="opacity-0 animate-fade-in-up [animation-delay:300ms]">
                 <table id="lb-table-wrap">
@@ -416,6 +703,7 @@
                         <!-- Rows injected by JS -->
                     </tbody>
                 </table>
+                <nav id="lb-pager" aria-label="Leaderboard pages" hidden></nav>
             </div>
         </div>
     </main>
@@ -489,6 +777,14 @@ window.__spaPageInit = function() {
                 countryCode: null,
             };
             var lbRequestId = 0;
+            var PAGE_SIZE = 25;      // ranks per page; page 1 starts at 4th (1-3 are the podium)
+            var BOARD_LIMIT = 100;   // most the leaderboard returns; loaded once, paged here
+            var HOVER_DELAY_MS = 500;
+            var SCROLL_SETTLE_MS = 150;
+            var boardEntries = [];
+            var boardPage = 1;
+            var boardMe = null;
+            var podiumGen = 0;
             var countryCache = null;
             var countryModalOpen = false;
 
@@ -625,29 +921,257 @@ window.__spaPageInit = function() {
                 return '';
             }
 
+            function clearPodiumAndPager() {
+                var podium = document.getElementById('lb-podium');
+                if (podium) { podium.hidden = true; podium.innerHTML = ''; }
+                var pager = document.getElementById('lb-pager');
+                if (pager) { pager.hidden = true; pager.innerHTML = ''; }
+                podiumHovered = null;
+                clearTimeout(podiumHoverTimer);
+            }
+
             function renderLoading() {
+                clearPodiumAndPager();
                 var tbody = document.getElementById('lb-tbody');
                 if (!tbody) return;
                 tbody.innerHTML = '<tr><td colspan="7" class="py-10 px-5 text-center text-slate-500 text-sm">Loading leaderboard...</td></tr>';
             }
 
             function renderMessage(message) {
+                clearPodiumAndPager();
                 var tbody = document.getElementById('lb-tbody');
                 if (!tbody) return;
                 tbody.innerHTML = '<tr><td colspan="7" class="py-10 px-5 text-center text-slate-500 text-sm">' + escapeHtml(message) + '</td></tr>';
             }
 
-            function renderTable(entries, myUserId) {
-                var tbody = document.getElementById('lb-tbody');
-                var lb = window.usertypoLeaderboards;
-                if (!tbody || !lb) return;
+            // ── Podium (top three) ──
+            var podiumHoverTimer = null;
+            var podiumHovered = null;
+            var podiumScrolling = false;
+            var podiumScrollTimer = null;
+            var podPtrX = -1;
+            var podPtrY = -1;
+            var joinedFormat = (function () {
+                try { return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+                catch (_) { return null; }
+            })();
+            var PLACE_LABELS = ['1st', '2nd', '3rd'];
+            var PLACE_CLASSES = ['is-first', 'is-second', 'is-third'];
 
-                if (!entries.length) {
+            function joinedText(iso) {
+                if (!iso) return '';
+                var d = new Date(iso);
+                if (isNaN(d.getTime())) return '';
+                return 'Joined ' + (joinedFormat ? joinedFormat.format(d) : d.toDateString());
+            }
+
+            // Live presence is only shared between friends (chat hub).
+            function podiumPresenceOf(userId) {
+                var chat = window.usertypoChat;
+                if (!chat || typeof chat.isPresenceLive !== 'function' || !chat.isPresenceLive()) return null;
+                return chat.presenceOf(userId, false);
+            }
+
+            function applyPodiumPresence(tile) {
+                var dot = tile.querySelector('.lb-podium-presence');
+                if (!dot) return;
+                var state = podiumPresenceOf(tile.dataset.userId);
+                dot.hidden = !state;
+                dot.className = 'lb-podium-presence' +
+                    (state === 'away' ? ' presence-away-dot' : state === 'online' ? ' is-online' : ' is-offline');
+                var label = state === 'away' ? 'Away' : state === 'online' ? 'Online' : 'Offline';
+                dot.title = label;
+                dot.setAttribute('aria-label', label);
+            }
+
+            function podiumTile(entry, place, myUserId) {
+                var lb = window.usertypoLeaderboards;
+                var isMe = !!(myUserId && entry.userId === myUserId);
+                var avatar = window.usertypoPlayerAvatar
+                    ? window.usertypoPlayerAvatar.render({
+                        avatarUrl: entry.avatarUrl,
+                        name: entry.username,
+                        level: entry.level,
+                        percentToNext: Number(entry.percentToNext) || 0,
+                        size: 'host',
+                        clickable: false, // the whole tile opens the profile instead
+                        className: 'lb-podium-avatar',
+                    })
+                    : '';
+                var badges = window.usertypoBadges && entry.badges && entry.badges.length
+                    ? window.usertypoBadges.render(entry.badges, { size: 'xs', max: 3 })
+                    : '';
+                var wpm = lb.formatWpm ? lb.formatWpm(entry.wpm) : String(Math.round(entry.wpm));
+                var raw = lb.formatWpm ? lb.formatWpm(entry.rawWpm) : '—';
+                var acc = lb.formatAccuracy(entry.accuracy);
+                var cons = lb.formatConsistency ? lb.formatConsistency(entry.consistency) : lb.formatAccuracy(entry.consistency);
+                var date = lb.formatRelativeTime(entry.createdAt);
+                var el = document.createElement('div');
+                el.className = 'lb-podium-player ' + PLACE_CLASSES[place] + (isMe ? ' is-me' : '');
+                el.setAttribute('role', 'button');
+                el.setAttribute('tabindex', '0');
+                el.setAttribute('aria-label', PLACE_LABELS[place] + ' place, ' + (entry.username || 'player') + ', ' + wpm + ' WPM. View profile');
+                el.dataset.userId = entry.userId || '';
+                el.innerHTML =
+                    '<span class="lb-podium-place">' +
+                        (place === 0 ? '<span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>' : '') +
+                        PLACE_LABELS[place] +
+                    '</span>' +
+                    '<div class="lb-podium-avatar-wrap">' + avatar +
+                        '<span class="lb-podium-presence" role="img" hidden></span>' +
+                    '</div>' +
+                    '<div class="lb-podium-name-row">' +
+                        '<span class="lb-podium-name">' + escapeHtml(entry.username || 'Player') + '</span>' +
+                        '<span class="lb-podium-badges">' + badges + '</span>' +
+                    '</div>' +
+                    '<div class="lb-podium-meta"><span data-pod-joined></span>' + renderFlag(entry) + '</div>' +
+                    '<div class="lb-podium-followers" data-pod-followers></div>' +
+                    '<div class="lb-podium-stats">' +
+                        '<div class="lb-podium-wpm"><span class="lb-podium-wpm-value">' + escapeHtml(wpm) + '</span>' +
+                            '<span class="lb-podium-label">WPM</span></div>' +
+                        '<div class="lb-podium-minor">' +
+                            '<div><span class="lb-podium-minor-value">' + escapeHtml(raw) + '</span><span class="lb-podium-label">Raw</span></div>' +
+                            '<div><span class="lb-podium-minor-value">' + escapeHtml(acc) + '</span><span class="lb-podium-label">Acc</span></div>' +
+                            '<div><span class="lb-podium-minor-value">' + escapeHtml(cons) + '</span><span class="lb-podium-label">Cons</span></div>' +
+                        '</div>' +
+                        '<div class="lb-podium-date">' + escapeHtml(date) + '</div>' +
+                    '</div>';
+                return el;
+            }
+
+            // Joined date + friend flag (one small RPC), follower counts (cached worker call).
+            async function fillPodiumDetails(tiles, gen) {
+                var ids = tiles.map(function (t) { return t.dataset.userId; }).filter(Boolean);
+                if (!ids.length) return;
+                var PA = window.usertypoPlayerActions;
+                if (PA) {
+                    PA.followers(ids).then(function (counts) {
+                        if (gen !== podiumGen) return;
+                        tiles.forEach(function (tile) {
+                            var n = counts[tile.dataset.userId];
+                            var host = tile.querySelector('[data-pod-followers]');
+                            if (!host || n == null) return;
+                            var num = PA.formatCount(n);
+                            host.innerHTML = '<strong>' + escapeHtml(num) + '</strong>' + (Number(n) === 1 ? ' follower' : ' followers');
+                        });
+                    });
+                }
+                try {
+                    if (!window.usertypoDb) return;
+                    var client = await window.usertypoDb.getClient();
+                    var res = await client.rpc('get_players_details', { p_user_ids: ids });
+                    if (gen !== podiumGen || res.error) return;
+                    var byId = {};
+                    (res.data || []).forEach(function (row) { byId[row.user_id] = row; });
+                    tiles.forEach(function (tile) {
+                        var row = byId[tile.dataset.userId];
+                        if (!row) return;
+                        var joined = tile.querySelector('[data-pod-joined]');
+                        if (joined) joined.textContent = joinedText(row.joined_at);
+                        if (row.is_friend) {
+                            tile.dataset.friend = '1';
+                            applyPodiumPresence(tile);
+                        }
+                    });
+                } catch (err) {
+                    console.warn('[usertypo leaderboards] podium details', err);
+                }
+            }
+
+            function renderPodium(top, myUserId) {
+                var podium = document.getElementById('lb-podium');
+                if (!podium) return;
+                var gen = ++podiumGen;
+                podiumHovered = null;
+                clearTimeout(podiumHoverTimer);
+                podium.innerHTML = '';
+                if (!top.length || !window.usertypoLeaderboards) { podium.hidden = true; return; }
+                // 2nd on the left, 1st in the middle, 3rd on the right.
+                var order = top.length === 1 ? [0] : top.length === 2 ? [1, 0] : [1, 0, 2];
+                podium.className = top.length === 1 ? 'is-solo' : top.length === 2 ? 'is-duo' : '';
+                var tiles = order.map(function (i) { return podiumTile(top[i], i, myUserId); });
+                tiles.forEach(function (t) { podium.appendChild(t); });
+                podium.hidden = false;
+                fillPodiumDetails(tiles, gen);
+            }
+
+            function pagerButton(label, target, opts) {
+                var o = opts || {};
+                return '<button type="button" class="lb-page-btn' + (o.current ? ' is-current' : '') + '"' +
+                    (o.disabled ? ' disabled' : '') +
+                    (o.current ? ' aria-current="page"' : '') +
+                    ' data-page="' + target + '" aria-label="' + escapeHtml(o.aria || ('Page ' + target)) + '">' +
+                    label + '</button>';
+            }
+
+            function boardTotalPages() {
+                return Math.max(1, Math.ceil(boardEntries.length / PAGE_SIZE));
+            }
+
+            function renderPager() {
+                var pager = document.getElementById('lb-pager');
+                if (!pager) return;
+                var total = boardTotalPages();
+                if (total <= 1) { pager.hidden = true; pager.innerHTML = ''; return; }
+                var html = pagerButton('<span class="material-symbols-outlined" aria-hidden="true">chevron_left</span>',
+                    boardPage - 1, { disabled: boardPage <= 1, aria: 'Previous page' });
+                for (var n = 1; n <= total; n++) {
+                    var from = n === 1 ? 4 : (n - 1) * PAGE_SIZE + 1;
+                    var to = Math.min(n * PAGE_SIZE, boardEntries.length);
+                    html += pagerButton(String(n), n, { current: n === boardPage, aria: 'Page ' + n + ', ranks ' + from + ' to ' + to });
+                }
+                html += pagerButton('<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>',
+                    boardPage + 1, { disabled: boardPage >= total, aria: 'Next page' });
+                pager.innerHTML = html;
+                pager.hidden = false;
+            }
+
+            // Page n shows ranks ((n-1)*25 + 1) .. n*25, minus 1-3 which sit on the podium.
+            function renderBoardPage() {
+                var start = Math.max(3, (boardPage - 1) * PAGE_SIZE);
+                var end = boardPage * PAGE_SIZE;
+                renderTable(boardEntries.slice(start, end), boardMe, start);
+                renderPager();
+                if (typeof updatePageScrollbar === 'function') setTimeout(updatePageScrollbar, 50);
+            }
+
+            function renderBoard(entries, myUserId) {
+                boardEntries = entries || [];
+                boardMe = myUserId;
+                boardPage = 1;
+                if (!boardEntries.length) {
                     renderMessage('No scores yet for this filter. Complete an English test to appear here.');
                     return;
                 }
+                renderPodium(boardEntries.slice(0, 3), myUserId);
+                renderBoardPage();
+            }
 
-                tbody.innerHTML = entries.map(function (entry, index) {
+            function goToPage(n) {
+                var total = boardTotalPages();
+                if (!n || n < 1 || n > total || n === boardPage) return;
+                boardPage = n;
+                renderBoardPage();
+                var table = document.getElementById('lb-table-wrap');
+                if (table && table.getBoundingClientRect().top < 0) {
+                    try { table.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) { table.scrollIntoView(); }
+                }
+            }
+
+            function renderTable(entries, myUserId, offset) {
+                var tbody = document.getElementById('lb-tbody');
+                var lb = window.usertypoLeaderboards;
+                if (!tbody || !lb) return;
+                var base = offset || 0;
+
+                if (!entries.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="py-8 px-5 text-center text-slate-500 text-sm">' +
+                        'Only the top ' + boardEntries.length + ' so far.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = entries.map(function (entry, i) {
+                    var index = base + i;
                     var isMe = !!(myUserId && entry.userId === myUserId);
                     var colorClass = isMe ? 'bg-primary text-background-dark' : lb.colorClassForIndex(index);
                     var rank = escapeHtml(lb.formatRank(entry.rank));
@@ -825,11 +1349,11 @@ window.__spaPageInit = function() {
                             mode: 'time',
                             amount: 30,
                             timeframe: 'alltime',
-                            limit: 50,
+                            limit: BOARD_LIMIT,
                         });
                         if (reqId !== lbRequestId) return;
                         setStatus('All-time English timed 30s · ' + countryLabel(lbState.countryCode));
-                        renderTable(result.entries, getCurrentUserId());
+                        renderBoard(result.entries, getCurrentUserId());
                         return;
                     }
 
@@ -846,7 +1370,7 @@ window.__spaPageInit = function() {
                             mode: 'time',
                             amount: 30,
                             timeframe: 'alltime',
-                            limit: 50,
+                            limit: BOARD_LIMIT,
                         });
                         if (reqId !== lbRequestId) return;
                         setStatus('All-time English timed 30s · Friends');
@@ -854,7 +1378,7 @@ window.__spaPageInit = function() {
                             renderMessage('No friend scores yet. Add friends and complete all-time qualifying 30s tests.');
                             return;
                         }
-                        renderTable(result.entries, getCurrentUserId());
+                        renderBoard(result.entries, getCurrentUserId());
                         return;
                     }
 
@@ -862,7 +1386,7 @@ window.__spaPageInit = function() {
                         mode: lbState.mode,
                         amount: lbState.amount,
                         timeframe: lbState.timeframe,
-                        limit: 50,
+                        limit: BOARD_LIMIT,
                     });
                     if (reqId !== lbRequestId) return;
                     var labels = { daily: 'Daily', weekly: 'Weekly', alltime: 'All-time' };
@@ -872,7 +1396,7 @@ window.__spaPageInit = function() {
                         formatBoardFilterLabel(lbState.mode, lbState.amount) +
                         ' leaderboard'
                     );
-                    renderTable(result.entries, getCurrentUserId());
+                    renderBoard(result.entries, getCurrentUserId());
                 } catch (err) {
                     if (reqId !== lbRequestId) return;
                     console.error('[usertypo leaderboards] load failed', err);
@@ -1094,6 +1618,91 @@ window.__spaPageInit = function() {
                     e.preventDefault();
                 }
             });
+
+            // ── Pager + podium interactions ──
+            var lbPager = document.getElementById('lb-pager');
+            if (lbPager) {
+                lbPager.addEventListener('click', function (e) {
+                    var btn = e.target.closest('.lb-page-btn');
+                    if (!btn || btn.disabled || btn.classList.contains('is-current')) return;
+                    goToPage(Number(btn.dataset.page));
+                });
+            }
+            var podiumEl = document.getElementById('lb-podium');
+            function openPodiumProfile(tile) {
+                var uid = tile && tile.dataset.userId;
+                if (uid && window.usertypoPlayerProfileCard) window.usertypoPlayerProfileCard.open(uid);
+            }
+            function podiumTileAt(target) {
+                var tile = target && target.closest ? target.closest('.lb-podium-player') : null;
+                return tile && podiumEl && podiumEl.contains(tile) ? tile : null;
+            }
+            // Same hover intent as Community: lift only after the mouse rests (and the page is
+            // not scrolling) for HOVER_DELAY_MS; moving restarts the wait, scrolling drops it.
+            function armPodium(tile) {
+                clearTimeout(podiumHoverTimer);
+                if (!tile || podiumScrolling) return;
+                podiumHoverTimer = setTimeout(function () {
+                    if (podiumHovered === tile && !podiumScrolling) tile.classList.add('is-lifted');
+                }, HOVER_DELAY_MS);
+            }
+            function setPodiumHovered(tile) {
+                if (tile !== podiumHovered) {
+                    if (podiumHovered) podiumHovered.classList.remove('is-lifted');
+                    podiumHovered = tile;
+                    armPodium(tile);
+                } else if (tile && !tile.classList.contains('is-lifted')) {
+                    armPodium(tile);
+                }
+            }
+            if (podiumEl) {
+                podiumEl.addEventListener('click', function (e) {
+                    var tile = podiumTileAt(e.target);
+                    if (tile) openPodiumProfile(tile);
+                });
+                podiumEl.addEventListener('keydown', function (e) {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    var tile = podiumTileAt(e.target);
+                    if (!tile || e.target !== tile) return;
+                    e.preventDefault();
+                    openPodiumProfile(tile);
+                });
+                podiumEl.addEventListener('mouseleave', function () {
+                    clearTimeout(podiumHoverTimer);
+                    if (podiumHovered) podiumHovered.classList.remove('is-lifted');
+                    podiumHovered = null;
+                });
+            }
+            document.addEventListener('pointermove', function (e) {
+                if (e.pointerType && e.pointerType !== 'mouse') return;
+                if (e.clientX === podPtrX && e.clientY === podPtrY) return;
+                podPtrX = e.clientX;
+                podPtrY = e.clientY;
+                if (podiumScrolling) return;
+                setPodiumHovered(podiumTileAt(e.target));
+            }, { passive: true });
+            document.addEventListener('scroll', function () {
+                podiumScrolling = true;
+                clearTimeout(podiumHoverTimer);
+                if (podiumHovered) podiumHovered.classList.remove('is-lifted');
+                podiumHovered = null;
+                clearTimeout(podiumScrollTimer);
+                podiumScrollTimer = setTimeout(function () {
+                    podiumScrolling = false;
+                    if (podPtrX < 0) return;
+                    setPodiumHovered(podiumTileAt(document.elementFromPoint(podPtrX, podPtrY)));
+                }, SCROLL_SETTLE_MS);
+            }, { passive: true, capture: true });
+            // Friends' presence dots stay live.
+            if (window.usertypoChat && typeof window.usertypoChat.on === 'function') {
+                var offPodiumPresence = window.usertypoChat.on('presence', function () {
+                    if (!podiumEl) return;
+                    podiumEl.querySelectorAll('.lb-podium-player[data-friend="1"]').forEach(applyPodiumPresence);
+                });
+                if (typeof offPodiumPresence === 'function') {
+                    __pageSignal.addEventListener('abort', function () { offPodiumPresence(); }, { once: true });
+                }
+            }
 
             setTimeout(updatePageScrollbar, 100);
 };
