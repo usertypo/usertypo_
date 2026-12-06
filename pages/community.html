@@ -3,70 +3,140 @@
             color: var(--theme-text, #cbd5e1);
         }
 
-        #community-grid {
-            display: grid;
-            grid-template-columns: repeat(1, minmax(0, 1fr));
-            gap: 1.5rem;
+        /* ── Search (same look as the Friends page search) ── */
+        #community-search-wrap {
+            position: relative;
+            width: 28rem;
+            max-width: min(28rem, 100%);
         }
-        @media (min-width: 640px) {
-            #community-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        @media (min-width: 1024px) {
-            #community-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @media (max-width: 640px) {
+            #community-search-wrap {
+                width: 100%;
+                max-width: 100%;
+            }
         }
 
-        /* One player. No card by default; the card fades in behind it after a
-           short hover (see HOVER_DELAY_MS) and the whole tile grows a little. */
+        /* ── Grid: narrow fixed-width columns, centred ── */
+        #community-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 17rem);
+            justify-content: center;
+            gap: 2rem 2.5rem;
+        }
+        @media (min-width: 640px) {
+            #community-grid { grid-template-columns: repeat(2, minmax(0, 17rem)); }
+        }
+        @media (min-width: 1024px) {
+            #community-grid { grid-template-columns: repeat(3, minmax(0, 17rem)); gap: 2.25rem 3.5rem; }
+        }
+
+        /* ── One player ──
+           No card by default. After HOVER_DELAY_MS the whole tile (card and
+           content together) rises, grows a little and casts a shadow, with a
+           soft spring. Leaving settles it back down smoothly. */
         .community-player {
+            --cp-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --cp-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
             position: relative;
             display: flex;
             flex-direction: column;
             align-items: center;
             text-align: center;
-            gap: 0.35rem;
-            padding: 1.5rem 1rem 1.25rem;
+            padding: 1.5rem 1.1rem 1.25rem;
             border-radius: var(--theme-box-radius, 1.375rem);
+            border: 1px solid transparent;
+            background-color: transparent;
+            box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+            backdrop-filter: blur(0);
+            -webkit-backdrop-filter: blur(0);
             outline: none;
             cursor: default;
-            transform: scale(1);
-            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-            isolation: isolate;
-        }
-        .community-player::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            z-index: -1;
-            border-radius: inherit;
-            background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
-            opacity: 0;
-            transition: opacity 0.25s ease;
-            pointer-events: none;
+            transform: translate3d(0, 0, 0) scale(1);
+            transition:
+                transform 0.38s var(--cp-ease-out),
+                background-color 0.38s var(--cp-ease-out),
+                border-color 0.38s var(--cp-ease-out),
+                box-shadow 0.38s var(--cp-ease-out),
+                backdrop-filter 0.38s var(--cp-ease-out);
+            will-change: transform;
         }
         .community-player.is-lifted {
-            transform: scale(1.04);
-            cursor: pointer;
             z-index: 2;
+            cursor: pointer;
+            transform: translate3d(0, -0.6rem, 0) scale(1.045);
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow:
+                0 22px 45px -12px rgba(0, 0, 0, 0.55),
+                0 0 0 1px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04),
+                0 0 28px -6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            transition:
+                transform 0.55s var(--cp-spring),
+                background-color 0.45s var(--cp-ease-out),
+                border-color 0.45s var(--cp-ease-out),
+                box-shadow 0.55s var(--cp-ease-out),
+                backdrop-filter 0.45s var(--cp-ease-out);
         }
-        .community-player.is-lifted::before {
-            opacity: 1;
-        }
-        .community-player:focus-visible::before {
-            opacity: 1;
+        .community-player:focus-visible {
             border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
         }
 
-        .community-player .community-avatar {
-            --pla-size: 6.5rem;
-            margin-bottom: 0.5rem;
+        /* Inner pieces follow the lift a beat later for a bit of depth. */
+        .community-avatar-wrap,
+        .community-stats,
+        .community-action-btn {
+            transition: transform 0.45s var(--cp-ease-out);
         }
+        .community-player.is-lifted .community-avatar-wrap {
+            transform: translateY(-0.15rem) scale(1.04);
+            transition: transform 0.6s var(--cp-spring) 0.04s;
+        }
+        .community-player.is-lifted .community-stats {
+            transform: scale(1.03);
+            transition: transform 0.6s var(--cp-spring) 0.08s;
+        }
+        .community-player.is-lifted .community-action-btn {
+            transform: translateY(-0.1rem);
+        }
+        .community-player.is-lifted .community-action-btn:nth-child(1) { transition: transform 0.5s var(--cp-spring) 0.1s, color 0.2s, background 0.2s, border-color 0.2s; }
+        .community-player.is-lifted .community-action-btn:nth-child(2) { transition: transform 0.5s var(--cp-spring) 0.14s, color 0.2s, background 0.2s, border-color 0.2s; }
+        .community-player.is-lifted .community-action-btn:nth-child(3) { transition: transform 0.5s var(--cp-spring) 0.18s, color 0.2s, background 0.2s, border-color 0.2s; }
 
-        .community-name {
+        /* Avatar + friend presence dot */
+        .community-avatar-wrap {
+            position: relative;
+            margin-bottom: 0.85rem;
+        }
+        .community-player .community-avatar {
+            --pla-size: 6.25rem;
+        }
+        .community-presence {
+            position: absolute;
+            top: 0.3rem;
+            right: 0.3rem;
+            width: 1.05rem;
+            height: 1.05rem;
+            border-radius: 9999px;
+            border: 3px solid var(--theme-bg, #000);
+            z-index: 3;
+        }
+        .community-presence.is-online { background: #22c55e; }
+        .community-presence.is-offline { background: #64748b; }
+        /* is-away uses the shared .presence-away-dot (amber, pause bars) */
+
+        /* Name + badges */
+        .community-name-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
             max-width: 100%;
+            min-width: 0;
+        }
+        .community-name {
+            min-width: 0;
             font-size: 1.05rem;
             font-weight: 700;
             line-height: 1.3;
@@ -75,34 +145,84 @@
             text-overflow: ellipsis;
             white-space: nowrap;
         }
+        .community-badges {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.15rem;
+            flex-shrink: 0;
+        }
+        .community-badges:empty { display: none; }
 
-        .community-rank {
+        /* Joined + flag */
+        .community-meta {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 0.4rem;
-            font-size: 0.8rem;
+            gap: 0.45rem;
+            margin-top: 0.2rem;
+            font-size: 0.72rem;
             font-weight: 600;
             color: var(--theme-text-muted, #94a3b8);
         }
-        .community-rank-value {
-            color: var(--theme-primary, #fff);
-            font-weight: 800;
-        }
-        .community-rank-dot {
-            width: 0.2rem;
-            height: 0.2rem;
-            border-radius: 9999px;
-            background: var(--theme-text-muted, #94a3b8);
-            opacity: 0.6;
+        .community-flag {
+            width: 1.15rem;
+            height: 0.86rem;
+            object-fit: cover;
+            border-radius: 2px;
+            box-shadow: 0 0 0 1px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
         }
 
+        /* 30s rank + WPM: the prominent bit */
+        .community-stats {
+            display: grid;
+            grid-template-columns: 1fr 1px 1fr;
+            align-items: center;
+            width: 100%;
+            margin-top: 0.9rem;
+            padding: 0.6rem 0.5rem;
+            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .community-stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.1rem;
+            min-width: 0;
+        }
+        .community-stat-value {
+            font-size: 1.35rem;
+            font-weight: 800;
+            line-height: 1.1;
+            color: var(--theme-primary, #fff);
+            font-variant-numeric: tabular-nums;
+        }
+        .community-stat-value.is-muted {
+            font-size: 0.95rem;
+            line-height: 1.55;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .community-stat-label {
+            font-size: 0.6rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .community-stat-divider {
+            width: 1px;
+            height: 1.9rem;
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+        }
+
+        /* Action buttons */
         .community-actions {
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 0.6rem;
-            margin-top: 0.75rem;
+            margin-top: 0.9rem;
         }
         .community-actions.is-self {
             visibility: hidden;
@@ -119,7 +239,7 @@
             color: var(--theme-text, #cbd5e1);
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
             border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
-            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+            transition: transform 0.45s var(--cp-ease-out, ease), color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
         }
         .community-action-btn .material-symbols-outlined {
             font-size: 1.15rem;
@@ -139,18 +259,34 @@
             background: color-mix(in srgb, var(--theme-error, #ff4444) 12%, transparent);
         }
 
+        /* New tiles fade up as they load */
+        @keyframes communityTileIn {
+            from { opacity: 0; transform: translate3d(0, 0.75rem, 0); }
+            to { opacity: 1; transform: translate3d(0, 0, 0); }
+        }
+        .community-player.is-entering {
+            animation: communityTileIn 0.5s var(--cp-ease-out) both;
+        }
+
         #community-status {
             color: var(--theme-text-muted, #94a3b8);
         }
 
         @media (prefers-reduced-motion: reduce) {
             .community-player,
-            .community-player::before {
-                transition: none;
+            .community-player.is-lifted,
+            .community-avatar-wrap,
+            .community-stats,
+            .community-action-btn {
+                transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s !important;
             }
-            .community-player.is-lifted {
+            .community-player.is-lifted,
+            .community-player.is-lifted .community-avatar-wrap,
+            .community-player.is-lifted .community-stats,
+            .community-player.is-lifted .community-action-btn {
                 transform: none;
             }
+            .community-player.is-entering { animation: none; }
         }
 </style>
 
@@ -161,7 +297,17 @@
             <p class="text-slate-400 text-sm">Meet the typists on usertypo_.</p>
         </div>
 
-        <div class="opacity-0 animate-fade-in-up [animation-delay:300ms]">
+        <div class="flex flex-wrap items-center gap-3 opacity-0 animate-fade-in-up [animation-delay:250ms]">
+            <div id="community-search-wrap">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">search</span>
+                <input
+                    class="w-full border border-white/10 rounded-full py-2 pl-9 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all bg-white/[0.04]"
+                    id="community-search-input" placeholder="Search Players" type="text" autocomplete="off"
+                    aria-label="Search players" maxlength="40" />
+            </div>
+        </div>
+
+        <div class="opacity-0 animate-fade-in-up [animation-delay:300ms] pt-2">
             <div id="community-grid" aria-live="polite"></div>
             <p id="community-status" class="p-8 text-center text-sm">Loading players...</p>
             <div id="community-sentinel" class="h-px w-full" aria-hidden="true"></div>
@@ -172,21 +318,32 @@
 window.__spaPageInit = function () {
     var PAGE_SIZE = 30; // multiple of 3 so rows stay full while paging
     var HOVER_DELAY_MS = 500;
+    var SEARCH_DEBOUNCE_MS = 250;
 
     var grid = document.getElementById('community-grid');
     var statusEl = document.getElementById('community-status');
     var sentinel = document.getElementById('community-sentinel');
+    var searchInput = document.getElementById('community-search-input');
     if (!grid || !statusEl || !sentinel) return;
 
     var abort = new AbortController();
     var signal = abort.signal;
     // New shuffle on every visit; kept for the visit so paging never repeats.
     var seed = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    var query = '';
     var offset = 0;
     var loading = false;
     var done = false;
+    var generation = 0; // bumps on each new search so stale pages are dropped
     var observer = null;
     var myUserId = null;
+    var authChecked = false;
+
+    var joinedFormat = (function () {
+        try {
+            return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+        } catch (_) { return null; }
+    })();
 
     function esc(value) {
         if (window.usertypoEscape && typeof window.usertypoEscape.html === 'function') {
@@ -202,16 +359,53 @@ window.__spaPageInit = function () {
         statusEl.classList.toggle('hidden', !text);
     }
 
-    function rankHtml(row) {
+    function joinedText(iso) {
+        if (!iso) return '';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        return 'Joined ' + (joinedFormat ? joinedFormat.format(d) : d.toDateString());
+    }
+
+    function flagHtml(code) {
+        var lb = window.usertypoLeaderboards;
+        if (!code || !lb || typeof lb.flagHtml !== 'function') return '';
+        return lb.flagHtml(code, { className: 'community-flag' });
+    }
+
+    // Live presence is only shared between friends (chat hub).
+    function presenceOf(userId) {
+        var chat = window.usertypoChat;
+        if (!chat || typeof chat.isPresenceLive !== 'function' || !chat.isPresenceLive()) return null;
+        return chat.presenceOf(userId, false);
+    }
+
+    function applyPresence(tile) {
+        var dot = tile.querySelector('.community-presence');
+        if (!dot) return;
+        var state = presenceOf(tile.dataset.userId);
+        dot.hidden = !state;
+        dot.className = 'community-presence' +
+            (state === 'away' ? ' presence-away-dot' : state === 'online' ? ' is-online' : ' is-offline');
+        var label = state === 'away' ? 'Away' : state === 'online' ? 'Online' : 'Offline';
+        dot.title = label;
+        dot.setAttribute('aria-label', label);
+    }
+
+    function statsHtml(row) {
         var rank = row.rank_30 != null ? Number(row.rank_30) : null;
         if (!rank || !isFinite(rank)) {
-            return '<span>30s rank</span><span class="community-rank-dot"></span><span>Unranked</span>';
+            return '<div class="community-stat"><span class="community-stat-value is-muted">Unranked</span>' +
+                '<span class="community-stat-label">30s rank</span></div>' +
+                '<span class="community-stat-divider"></span>' +
+                '<div class="community-stat"><span class="community-stat-value is-muted">—</span>' +
+                '<span class="community-stat-label">WPM</span></div>';
         }
         var wpm = Math.round(Number(row.wpm_30) || 0);
-        return '<span>30s</span>' +
-            '<span class="community-rank-value">#' + esc(rank.toLocaleString()) + '</span>' +
-            '<span class="community-rank-dot"></span>' +
-            '<span class="community-rank-value">' + esc(String(wpm)) + '</span><span>WPM</span>';
+        return '<div class="community-stat"><span class="community-stat-value">#' + esc(rank.toLocaleString()) + '</span>' +
+            '<span class="community-stat-label">30s rank</span></div>' +
+            '<span class="community-stat-divider"></span>' +
+            '<div class="community-stat"><span class="community-stat-value">' + esc(String(wpm)) + '</span>' +
+            '<span class="community-stat-label">WPM</span></div>';
     }
 
     function actionBtn(action, icon, label) {
@@ -220,7 +414,7 @@ window.__spaPageInit = function () {
             '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span></button>';
     }
 
-    function renderPlayer(row) {
+    function renderPlayer(row, index) {
         var avatar = window.usertypoPlayerAvatar
             ? window.usertypoPlayerAvatar.render({
                 avatarUrl: row.avatar_url,
@@ -233,65 +427,131 @@ window.__spaPageInit = function () {
             })
             : '';
         var isSelf = myUserId && row.user_id === myUserId;
+        var joined = joinedText(row.joined_at);
+        var flag = flagHtml(row.country_code);
         var el = document.createElement('div');
-        el.className = 'community-player';
+        el.className = 'community-player is-entering';
+        el.style.animationDelay = Math.min(index, 11) * 35 + 'ms';
         el.setAttribute('role', 'button');
         el.setAttribute('tabindex', '0');
         el.setAttribute('aria-label', 'View ' + (row.username || 'player') + "'s profile");
         el.dataset.userId = row.user_id;
-        el.innerHTML = avatar +
-            '<div class="community-name">' + esc(row.username) + '</div>' +
-            '<div class="community-rank">' + rankHtml(row) + '</div>' +
+        el.innerHTML =
+            '<div class="community-avatar-wrap">' + avatar +
+                (row.is_friend ? '<span class="community-presence" role="img" hidden></span>' : '') +
+            '</div>' +
+            '<div class="community-name-row">' +
+                '<span class="community-name">' + esc(row.username) + '</span>' +
+                '<span class="community-badges" data-community-badges></span>' +
+            '</div>' +
+            ((joined || flag)
+                ? '<div class="community-meta">' + (joined ? '<span>' + esc(joined) + '</span>' : '') + flag + '</div>'
+                : '') +
+            '<div class="community-stats">' + statsHtml(row) + '</div>' +
             '<div class="community-actions' + (isSelf ? ' is-self' : '') + '">' +
                 actionBtn('add-friend', 'person_add', 'Add friend') +
                 actionBtn('block', 'block', 'Block') +
                 actionBtn('follow', 'bookmark_add', 'Follow') +
             '</div>';
+        el.addEventListener('animationend', function () {
+            el.classList.remove('is-entering');
+            el.style.animationDelay = '';
+        }, { once: true });
+        if (row.is_friend) applyPresence(el);
         return el;
+    }
+
+    async function fillBadges(tiles) {
+        var badges = window.usertypoBadges;
+        if (!badges || !tiles.length) return;
+        try {
+            var map = await badges.fetchFor(tiles.map(function (t) { return t.dataset.userId; }));
+            if (signal.aborted) return;
+            tiles.forEach(function (tile) {
+                var list = map[tile.dataset.userId];
+                var host = tile.querySelector('[data-community-badges]');
+                if (host && list && list.length) {
+                    host.innerHTML = badges.render(list, { max: 3, size: 'xs' });
+                }
+            });
+        } catch (_) { /* badges are optional */ }
+    }
+
+    async function ensureAuth() {
+        if (authChecked || !window.usertypoAuth) return;
+        authChecked = true;
+        try {
+            await window.usertypoAuth.ready();
+            var state = window.usertypoAuth.getState();
+            myUserId = state && state.isSignedIn && state.user ? state.user.id : null;
+        } catch (_) { /* guests are fine */ }
     }
 
     async function loadMore() {
         if (loading || done) return;
         loading = true;
-        if (!offset) setStatus('Loading players...');
+        var gen = generation;
+        if (!offset) setStatus(query ? 'Searching...' : 'Loading players...');
         try {
-            if (window.usertypoAuth && !offset) {
-                try {
-                    await window.usertypoAuth.ready();
-                    var state = window.usertypoAuth.getState();
-                    myUserId = state && state.isSignedIn ? (state.userId || (state.user && state.user.id) || null) : null;
-                } catch (_) { /* guests are fine */ }
-            }
+            await ensureAuth();
             if (!window.usertypoDb) throw new Error('Database unavailable');
             var client = await window.usertypoDb.getClient();
             var result = await client.rpc('list_community_players', {
                 p_seed: seed,
                 p_limit: PAGE_SIZE,
                 p_offset: offset,
+                p_query: query,
             });
-            if (signal.aborted) return;
+            if (signal.aborted || gen !== generation) return;
             if (result.error) throw result.error;
             var rows = result.data || [];
             var frag = document.createDocumentFragment();
-            rows.forEach(function (row) { frag.appendChild(renderPlayer(row)); });
+            var tiles = rows.map(function (row, i) { return renderPlayer(row, i); });
+            tiles.forEach(function (tile) { frag.appendChild(tile); });
             grid.appendChild(frag);
+            fillBadges(tiles);
             offset += rows.length;
             if (rows.length < PAGE_SIZE) done = true;
-            if (!offset) setStatus('No players yet.');
+            if (!offset) setStatus(query ? 'No players match "' + query + '".' : 'No players yet.');
             else setStatus('');
-            if (done && observer) observer.disconnect();
         } catch (err) {
-            if (signal.aborted) return;
+            if (signal.aborted || gen !== generation) return;
             console.warn('[community]', err);
             setStatus(offset ? '' : 'Could not load players.');
             done = true;
         } finally {
-            loading = false;
+            if (gen === generation) loading = false;
         }
         // Keep filling if the sentinel is still on screen (tall viewports).
-        if (!done && !signal.aborted && sentinel.getBoundingClientRect().top < window.innerHeight + 400) {
+        if (gen === generation && !done && !signal.aborted &&
+            sentinel.getBoundingClientRect().top < window.innerHeight + 400) {
             loadMore();
         }
+    }
+
+    function restart() {
+        generation += 1;
+        offset = 0;
+        done = false;
+        loading = false;
+        clearTimeout(hoverTimer);
+        hovered = null;
+        grid.innerHTML = '';
+        loadMore();
+    }
+
+    // ── Search ──
+    var searchTimer = null;
+    if (searchInput) {
+        searchInput.addEventListener('input', function () {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(function () {
+                var next = searchInput.value.trim();
+                if (next === query) return;
+                query = next;
+                restart();
+            }, SEARCH_DEBOUNCE_MS);
+        }, { signal: signal });
     }
 
     // ── Hover intent: lift a player after HOVER_DELAY_MS of hovering ──
@@ -345,6 +605,18 @@ window.__spaPageInit = function () {
         openProfile(tile);
     }, { signal: signal });
 
+    // ── Live presence updates for friends' dots ──
+    var offPresence = null;
+    var chat = window.usertypoChat;
+    if (chat && typeof chat.on === 'function') {
+        offPresence = chat.on('presence', function (payload) {
+            var selector = payload && payload.userId && !payload.snapshot
+                ? '.community-player[data-user-id="' + (window.CSS && CSS.escape ? CSS.escape(payload.userId) : payload.userId) + '"]'
+                : '.community-player';
+            grid.querySelectorAll(selector).forEach(applyPresence);
+        });
+    }
+
     if ('IntersectionObserver' in window) {
         observer = new IntersectionObserver(function (entries) {
             if (entries.some(function (e) { return e.isIntersecting; })) loadMore();
@@ -357,7 +629,9 @@ window.__spaPageInit = function () {
     window.__spaPageCleanup = function () {
         abort.abort();
         clearTimeout(hoverTimer);
+        clearTimeout(searchTimer);
         if (observer) observer.disconnect();
+        if (typeof offPresence === 'function') offPresence();
         if (typeof prevCleanup === 'function') {
             try { prevCleanup(); } catch (e) { /* ignore */ }
         }
