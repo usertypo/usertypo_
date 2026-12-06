@@ -1056,6 +1056,7 @@
         { path: '/friends', label: 'Friends', aliases: '' },
         { path: '/multiplayer', label: 'Multiplayer', aliases: 'race room versus' },
         { path: '/leaderboards', label: 'Leaderboards', aliases: 'leaderboard ranking' },
+        { path: '/community', label: 'Community', aliases: 'players users people follow catalog' },
         { action: 'notifications', label: 'Notifications', aliases: 'inbox bell alerts' },
         { path: '/settings', label: 'Settings', aliases: 'preferences options' },
         { path: '/userstats', label: 'Profile', aliases: 'user stats userstats account' },

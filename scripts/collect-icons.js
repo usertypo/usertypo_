@@ -58,6 +58,7 @@ for (const f of walk('.')) {
   'school','photo_camera','search','search_off','filter_alt','workspace_premium','view_list',
   'text_fields','schedule','alternate_email','tag','speed','my_location','show_chart',
   'drag_indicator','ads_click','group_off','person_add_disabled','smart_toy',
+  'bookmark_added','bookmark_remove','person_cancel','lock_open_right','group_remove','person_remove',
   'keyboard_arrow_up','keyboard_arrow_down','keyboard_arrow_left','keyboard_arrow_right',
   'chevron_right','chevron_left','expand_more','expand_less','arrow_back','arrow_forward',
   'check','add','remove','edit','delete','block','content_copy','visibility','visibility_off',

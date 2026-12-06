@@ -530,6 +530,47 @@ async function pushToUserHub(env: Env, recipientId: string, notification: Return
   }
 }
 
+const FOLLOW_COUNT_MAX_IDS = 60;
+const FOLLOW_COUNT_CACHE_S = 60;
+
+/**
+ * Public follower counts: GET /follows/counts?ids=a,b,c → { counts: { a: 3, b: 0 } }.
+ * One indexed GROUP BY in D1; the body is cached at the edge for a minute per id set.
+ */
+async function followerCounts(env: Env, request: Request, url: URL, ctx: ExecutionContext): Promise<Response> {
+  const ids = Array.from(new Set(
+    String(url.searchParams.get('ids') || '').split(',').map((v) => v.trim()).filter((v) => /^[A-Za-z0-9_]{1,64}$/.test(v)),
+  )).sort().slice(0, FOLLOW_COUNT_MAX_IDS);
+  if (!ids.length) return json(env, 200, { counts: {} }, request);
+
+  const cache = (caches as unknown as { default: Cache }).default;
+  const key = new Request(`https://follow-counts.internal/?ids=${encodeURIComponent(ids.join(','))}`);
+  let body: string | null = null;
+  const hit = await cache.match(key).catch(() => undefined);
+  if (hit) body = await hit.text();
+  if (body === null) {
+    const counts: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+    try {
+      const rows = await env.DB.prepare(
+        `SELECT followee_id, COUNT(*) AS n FROM follows WHERE followee_id IN (${ids.map(() => '?').join(',')}) GROUP BY followee_id`,
+      ).bind(...ids).all<{ followee_id: string; n: number }>();
+      for (const row of rows.results || []) counts[row.followee_id] = Number(row.n) || 0;
+    } catch (err) {
+      console.warn('[notifications] follower counts failed', err);
+    }
+    body = JSON.stringify({ counts });
+    ctx.waitUntil(cache.put(key, new Response(body, {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${FOLLOW_COUNT_CACHE_S}` },
+    })).catch(() => undefined));
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': `public, max-age=${FOLLOW_COUNT_CACHE_S}`,
+  };
+  applyCors(env, request, headers);
+  return new Response(body, { status: 200, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') {
@@ -541,6 +582,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/health') {
       return json(env, 200, { ok: true, service: 'usertypo-notifications' }, request);
+    }
+    if (url.pathname === '/follows/counts' && request.method === 'GET') {
+      return followerCounts(env, request, url, ctx);
     }
 
     let userId: string;

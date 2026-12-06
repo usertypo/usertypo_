@@ -91,10 +91,13 @@ test('activity text: test labels, PB and chat notices', async () => {
     assert.equal(testLabel('quote', 0), 'Quote');
     assert.equal(testLabel('zen', 5), 'Zen 5');
     assert.deepEqual(pbText('Sam', { mode: 'time', amount: 30, wpm: 86.99, accuracy: 97.6 }), {
-        title: 'Sam set a new personal best',
-        body: '87 WPM · 30 seconds · 98% accuracy',
+        title: 'Sam set a new PB in a 30-sec test at 87 WPM!',
+        body: '98% accuracy',
     });
-    assert.equal(pbText('Sam', { mode: 'words', amount: 10, wpm: 50 }).body, '50 WPM · 10 words');
+    assert.equal(pbText('Sam', { mode: 'words', amount: 10, wpm: 50 }).title, 'Sam set a new PB in a 10-word test at 50 WPM!');
+    assert.equal(pbText('Sam', { mode: 'time', amount: 60, wpm: 50 }).body, '');
+    assert.equal(pbText('Sam', { mode: 'time', amount: 8, wpm: 50 }).title, 'Sam set a new PB in an 8-sec test at 50 WPM!');
+    assert.equal(pbText('Sam', { mode: 'quote', amount: 0, wpm: 50 }).title, 'Sam set a new PB in a quote test at 50 WPM!');
     assert.deepEqual(chatText('Sam', '  hi\n\nthere '), { title: 'Sam posted in Community chat', body: 'hi there' });
     const long = chatText('Sam', 'x'.repeat(300)).body;
     assert.equal([...long].length, 120);
@@ -110,14 +113,12 @@ test('activity audience follows profile visibility for PBs only', async () => {
     assert.deepEqual(activityAudience('pb', 'private'), { friends: false, followers: false });
 });
 
-test('pbThrottle: one per test per 10 min, at most 6 an hour', async () => {
-    const { pbThrottle, PB_SAME_TEST_COOLDOWN_MS, PB_PER_HOUR } = await loadRules();
+test('pbThrottle: every PB counts, even back to back in one test, up to the hourly cap', async () => {
+    const { pbThrottle, PB_PER_HOUR } = await loadRules();
     const t0 = 1_000_000_000;
     let r = pbThrottle([], 'time:30', t0);
     assert.equal(r.ok, true);
-    assert.equal(pbThrottle(r.recent, 'time:30', t0 + 1000).ok, false);
-    assert.equal(pbThrottle(r.recent, 'time:30', t0 + PB_SAME_TEST_COOLDOWN_MS + 1).ok, true);
-    assert.equal(pbThrottle(r.recent, 'words:25', t0 + 1000).ok, true);
+    assert.equal(pbThrottle(r.recent, 'time:30', t0 + 1000).ok, true);
     let recent = [];
     for (let i = 0; i < PB_PER_HOUR; i++) recent = pbThrottle(recent, 'k' + i, t0 + i).recent;
     assert.equal(pbThrottle(recent, 'other', t0 + 10).ok, false);

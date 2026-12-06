@@ -107,10 +107,8 @@ export function aggregatePresence(tabStates) {
 
 /** One "X is chatting in Community" notice per poster per this window. */
 export const CHAT_ACTIVITY_COOLDOWN_MS = 30 * 60_000;
-/** A PB in the same mode + amount within this window is not announced again. */
-export const PB_SAME_TEST_COOLDOWN_MS = 10 * 60_000;
-/** At most this many PB announcements per player per hour. */
-export const PB_PER_HOUR = 6;
+/** At most this many PB announcements per player per hour (every PB counts, even in the same test). */
+export const PB_PER_HOUR = 12;
 /** A PB is only shared if the test was saved this recently. */
 export const PB_MAX_AGE_MS = 15 * 60_000;
 /** Live pushes to followers per event; the rest see it when their inbox next loads. */
@@ -134,6 +132,20 @@ export function testLabel(mode, amount) {
 }
 
 /**
+ * Short test name for a sentence, e.g. "30-sec test", "25-word test", "quote test".
+ * @param {unknown} mode
+ * @param {unknown} amount
+ */
+export function testShortLabel(mode, amount) {
+  const m = String(mode || '').toLowerCase();
+  const n = Math.floor(Number(amount));
+  const has = Number.isFinite(n) && n > 0;
+  if (m === 'time' && has) return `${n}-sec test`;
+  if (m === 'words' && has) return `${n}-word test`;
+  return `${m || 'typing'} test`;
+}
+
+/**
  * Notification text for a new personal best.
  * @param {string} name
  * @param {{ mode: unknown, amount: unknown, wpm: unknown, accuracy?: unknown }} session
@@ -141,9 +153,12 @@ export function testLabel(mode, amount) {
 export function pbText(name, session) {
   const wpm = Math.round(Number(session.wpm) || 0);
   const acc = Number(session.accuracy);
-  const parts = [`${wpm} WPM`, testLabel(session.mode, session.amount)];
-  if (Number.isFinite(acc) && acc > 0) parts.push(`${Math.round(acc)}% accuracy`);
-  return { title: `${name} set a new personal best`, body: parts.join(' · ') };
+  const label = testShortLabel(session.mode, session.amount);
+  const article = /^[aeiou8]|^1[18]-/.test(label) ? 'an' : 'a';
+  return {
+    title: `${name} set a new PB in ${article} ${label} at ${wpm} WPM!`,
+    body: Number.isFinite(acc) && acc > 0 ? `${Math.round(acc)}% accuracy` : '',
+  };
 }
 
 /**
@@ -182,7 +197,6 @@ export function activityAudience(kind, visibility) {
  */
 export function pbThrottle(recent, key, now) {
   const kept = (Array.isArray(recent) ? recent : []).filter((r) => r && now - Number(r.at) < 60 * 60_000);
-  const sameTest = kept.some((r) => r.key === key && now - Number(r.at) < PB_SAME_TEST_COOLDOWN_MS);
-  if (sameTest || kept.length >= PB_PER_HOUR) return { ok: false, recent: kept };
+  if (kept.length >= PB_PER_HOUR) return { ok: false, recent: kept };
   return { ok: true, recent: kept.concat({ key, at: now }) };
 }

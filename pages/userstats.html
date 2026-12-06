@@ -878,6 +878,7 @@
                     </button>
                 </div>
                 <p id="profile-level-title" class="text-xs font-bold uppercase tracking-widest text-primary mb-2">Novice</p>
+                <p id="profile-followers" class="player-followers mb-2" hidden></p>
                 <div class="flex items-center gap-4 mb-6 text-[0.586rem] font-bold text-slate-500">
                     <span id="profile-xp-progress" class="tracking-wide">0 / 100 XP</span>
                     <span class="flex items-center gap-1 text-amber-400">
@@ -1570,6 +1571,7 @@ if ('scrollRestoration' in history) {
                         });
                     }
 
+                    fillProfileFollowers(user.id);
                     await fillProfileProgression();
                 } catch (err) {
                     console.error('[usertypo userstats] profile load failed', err);
@@ -1602,6 +1604,19 @@ if ('scrollRestoration' in history) {
                         e.preventDefault();
                         openMenu();
                     }
+                });
+            }
+
+            // Follower count from the notifications worker (cached; no Supabase).
+            function fillProfileFollowers(userId) {
+                var el = document.getElementById('profile-followers');
+                var PA = window.usertypoPlayerActions;
+                if (!el || !PA || !userId) return;
+                PA.followers([userId]).then(function (counts) {
+                    var n = counts[userId];
+                    if (n == null) return;
+                    el.innerHTML = '<strong>' + PA.formatCount(n) + '</strong>' + (Number(n) === 1 ? ' follower' : ' followers');
+                    el.hidden = false;
                 });
             }
 

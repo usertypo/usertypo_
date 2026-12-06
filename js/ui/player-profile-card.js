@@ -79,184 +79,73 @@
         if (accEl) accEl.textContent = formatAccuracy(best.accuracy);
     }
 
+    var unbindActions = null;
+
+    function relationState(card) {
+        var rel = card.relationship;
+        return {
+            userId: card.userId,
+            name: card.username,
+            self: false,
+            friend: rel === 'friends' ? 'friends' : rel === 'pending_sent' ? 'out' : rel === 'pending_received' ? 'in' : 'none',
+            requestId: null,
+            blocked: !!card.iBlocked,
+            following: false,
+        };
+    }
+
+    function setFollowersText(n) {
+        var el = $('ppc-followers');
+        if (!el) return;
+        var PA = window.usertypoPlayerActions;
+        if (n == null || !PA) { el.hidden = true; return; }
+        el.dataset.count = String(n);
+        el.innerHTML = '<strong>' + PA.formatCount(n) + '</strong>' + (Number(n) === 1 ? ' follower' : ' followers');
+        el.hidden = false;
+    }
+
+    function fillFollowers(card) {
+        var PA = window.usertypoPlayerActions;
+        setFollowersText(null);
+        if (!PA || !card || !card.userId) return;
+        var id = card.userId;
+        PA.followers([id]).then(function (counts) {
+            if (openUserId === id) setFollowersText(counts[id]);
+        });
+    }
+
+    // Round friend / block / follow buttons, same as the Community tiles (player-actions.js).
     function setFriendSlot(card) {
         var slot = $('ppc-friend-slot');
         if (!slot) return;
+        if (typeof unbindActions === 'function') unbindActions();
+        unbindActions = null;
         slot.innerHTML = '';
-        if (!card || card.isSelf || card.relationship === 'self') return;
-        // Friends: no friend request and no block (must unfriend first).
-        if (card.relationship === 'friends') return;
+        var PA = window.usertypoPlayerActions;
+        if (!PA || !card || card.isSelf || card.relationship === 'self') return;
 
-        var wrap = document.createElement('div');
-        wrap.className = 'mt-5 w-full flex flex-col sm:flex-row items-center justify-center gap-2';
-
-        if (card.iBlocked) {
-            var unblockBtn = document.createElement('button');
-            unblockBtn.type = 'button';
-            unblockBtn.id = 'ppc-unblock-btn';
-            unblockBtn.className =
-                'w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl ' +
-                'bg-surface/60 hover:bg-surface text-slate-300 border border-white/10 ' +
-                'text-sm font-bold transition-colors';
-            unblockBtn.innerHTML =
-                '<span class="material-symbols-outlined text-[18px]">lock_open</span>' +
-                '<span>Unblock</span>';
-            unblockBtn.addEventListener('click', function () {
-                unblockPlayer(card.userId, unblockBtn);
-            });
-            wrap.appendChild(unblockBtn);
-            slot.appendChild(wrap);
-            return;
-        }
-
-        if (card.relationship === 'pending_received') {
-            var note = document.createElement('p');
-            note.className = 'text-xs text-slate-500 font-bold text-center w-full sm:w-auto';
-            note.textContent = 'Friend request received — check Friends';
-            wrap.appendChild(note);
-        } else if (card.relationship !== 'pending_sent') {
-            var friendBtn = document.createElement('button');
-            friendBtn.type = 'button';
-            friendBtn.id = 'ppc-friend-btn';
-            friendBtn.className =
-                'w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl ' +
-                'bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 ' +
-                'text-sm font-bold transition-colors';
-            friendBtn.innerHTML =
-                '<span class="material-symbols-outlined text-[18px]">person_add</span>' +
-                '<span>Send Friend Request</span>';
-            friendBtn.addEventListener('click', function () {
-                sendFriendRequest(card.userId, friendBtn);
-            });
-            wrap.appendChild(friendBtn);
-        }
-
-        var blockBtn = document.createElement('button');
-        blockBtn.type = 'button';
-        blockBtn.id = 'ppc-block-btn';
-        blockBtn.className =
-            'w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl ' +
-            'bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-400/20 ' +
-            'text-sm font-bold transition-colors';
-        blockBtn.innerHTML =
-            '<span class="material-symbols-outlined text-[18px]">block</span>' +
-            '<span>Block</span>';
-        blockBtn.addEventListener('click', function () {
-            blockPlayer(card.userId, blockBtn);
-        });
-        wrap.appendChild(blockBtn);
-        slot.appendChild(wrap);
-    }
-
-    async function sendFriendRequest(userId, btn) {
-        if (sending || blocking || !userId || !window.usertypoFriends) return;
-        sending = true;
-        if (btn) {
-            btn.disabled = true;
-            btn.classList.add('opacity-60', 'cursor-not-allowed');
-            btn.querySelector('span:last-child').textContent = 'Sending…';
-        }
-        try {
-            await window.usertypoFriends.sendRequest(userId);
-            if (window.usertypoPublicProfile) window.usertypoPublicProfile.invalidate(userId);
-            if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast('Friend request sent.', 'person_add');
-            }
-            var card = await window.usertypoPublicProfile.getCard(userId, { force: true });
-            if (card && !card.error) setFriendSlot(card);
-            else {
-                var slot = $('ppc-friend-slot');
-                if (slot) slot.innerHTML = '';
-            }
-        } catch (err) {
-            var mapped = window.usertypoFriends.mapRpcError
-                ? window.usertypoFriends.mapRpcError(err)
-                : { message: (err && err.message) || 'Could not send request' };
-            if (mapped.code === 'already_friends' || mapped.code === 'request_already_sent') {
-                if (window.usertypoPublicProfile) window.usertypoPublicProfile.invalidate(userId);
-                var refreshed = await window.usertypoPublicProfile.getCard(userId, { force: true }).catch(function () { return null; });
-                if (refreshed && !refreshed.error) setFriendSlot(refreshed);
-                else {
-                    var slot = $('ppc-friend-slot');
-                    if (slot) slot.innerHTML = '';
+        var state = relationState(card);
+        var host = document.createElement('div');
+        host.className = 'mt-5 w-full flex justify-center';
+        host.innerHTML = PA.html(state);
+        slot.appendChild(host);
+        var wasFollowing = false;
+        unbindActions = PA.bind(host, state, {
+            onChange: function (st) {
+                if (st.following !== wasFollowing) {
+                    var el = $('ppc-followers');
+                    var n = el && el.dataset.count != null ? Number(el.dataset.count) : null;
+                    if (n != null) setFollowersText(Math.max(0, n + (st.following ? 1 : -1)));
                 }
-            } else if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast(mapped.message, 'error');
-            }
-            if (btn && mapped.code !== 'already_friends' && mapped.code !== 'request_already_sent') {
-                btn.disabled = false;
-                btn.classList.remove('opacity-60', 'cursor-not-allowed');
-                btn.querySelector('span:last-child').textContent = 'Send Friend Request';
-            }
-        } finally {
-            sending = false;
-        }
-    }
-
-    async function blockPlayer(userId, btn) {
-        if (blocking || sending || !userId || !window.usertypoFriends) return;
-        blocking = true;
-        if (btn) {
-            btn.disabled = true;
-            btn.classList.add('opacity-60', 'cursor-not-allowed');
-            btn.querySelector('span:last-child').textContent = 'Blocking…';
-        }
-        try {
-            await window.usertypoFriends.blockUser(userId);
-            if (window.usertypoPublicProfile) window.usertypoPublicProfile.invalidate(userId);
-            if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast('Player blocked.', 'block');
-            }
-            var card = await window.usertypoPublicProfile.getCard(userId, { force: true });
-            if (card && !card.error) setFriendSlot(card);
-        } catch (err) {
-            var mapped = window.usertypoFriends.mapRpcError
-                ? window.usertypoFriends.mapRpcError(err)
-                : { message: (err && err.message) || 'Could not block player' };
-            if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast(mapped.message, 'error');
-            }
-            if (btn) {
-                btn.disabled = false;
-                btn.classList.remove('opacity-60', 'cursor-not-allowed');
-                btn.querySelector('span:last-child').textContent = 'Block';
-            }
-        } finally {
-            blocking = false;
-        }
-    }
-
-    async function unblockPlayer(userId, btn) {
-        if (blocking || sending || !userId || !window.usertypoFriends) return;
-        blocking = true;
-        if (btn) {
-            btn.disabled = true;
-            btn.classList.add('opacity-60', 'cursor-not-allowed');
-            btn.querySelector('span:last-child').textContent = 'Unblocking…';
-        }
-        try {
-            await window.usertypoFriends.unblockUser(userId);
-            if (window.usertypoPublicProfile) window.usertypoPublicProfile.invalidate(userId);
-            if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast('Player unblocked.', 'lock_open');
-            }
-            var card = await window.usertypoPublicProfile.getCard(userId, { force: true });
-            if (card && !card.error) setFriendSlot(card);
-        } catch (err) {
-            var mapped = window.usertypoFriends.mapRpcError
-                ? window.usertypoFriends.mapRpcError(err)
-                : { message: (err && err.message) || 'Could not unblock player' };
-            if (window.usertypoNotifications && window.usertypoNotifications.showToast) {
-                window.usertypoNotifications.showToast(mapped.message, 'error');
-            }
-            if (btn) {
-                btn.disabled = false;
-                btn.classList.remove('opacity-60', 'cursor-not-allowed');
-                btn.querySelector('span:last-child').textContent = 'Unblock';
-            }
-        } finally {
-            blocking = false;
-        }
+                wasFollowing = st.following;
+            },
+        });
+        PA.followingSet().then(function (set) {
+            if (openUserId !== card.userId || !set.has(card.userId) || state.following) return;
+            state.following = true;
+            wasFollowing = true;
+            PA.refresh(host, state);
+        });
     }
 
     function fillCard(card) {
@@ -326,6 +215,7 @@
         fillBest('words', 100, card.bests['words:100']);
 
         setFriendSlot(card);
+        fillFollowers(card);
     }
 
     function showLoading() {
@@ -337,6 +227,7 @@
         if (publicIdEl) publicIdEl.textContent = '—';
         var slot = $('ppc-friend-slot');
         if (slot) slot.innerHTML = '';
+        setFollowersText(null);
         var badgesEl = $('ppc-badges');
         if (badgesEl) {
             badgesEl.innerHTML = '';

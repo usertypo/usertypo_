@@ -87,8 +87,8 @@
         /* Inner pieces follow the lift a beat later for a bit of depth. */
         .community-avatar-wrap,
         .community-stats,
-        .community-action-btn {
-            transition: transform 0.45s var(--cp-ease-out);
+        .community-actions .player-action-btn {
+            transition: transform 0.45s var(--cp-ease-out), color 0.2s, background 0.2s, border-color 0.2s;
         }
         .community-player.is-lifted .community-avatar-wrap {
             transform: scale(1.04);
@@ -98,12 +98,12 @@
             transform: scale(1.03);
             transition: transform 0.6s var(--cp-spring) 0.08s;
         }
-        .community-player.is-lifted .community-action-btn {
+        .community-player.is-lifted .player-action-btn {
             transform: scale(1.06);
         }
-        .community-player.is-lifted .community-action-btn:nth-child(1) { transition: transform 0.5s var(--cp-spring) 0.1s, color 0.2s, background 0.2s, border-color 0.2s; }
-        .community-player.is-lifted .community-action-btn:nth-child(2) { transition: transform 0.5s var(--cp-spring) 0.14s, color 0.2s, background 0.2s, border-color 0.2s; }
-        .community-player.is-lifted .community-action-btn:nth-child(3) { transition: transform 0.5s var(--cp-spring) 0.18s, color 0.2s, background 0.2s, border-color 0.2s; }
+        .community-player.is-lifted .player-action-btn:nth-child(1) { transition: transform 0.5s var(--cp-spring) 0.1s, color 0.2s, background 0.2s, border-color 0.2s; }
+        .community-player.is-lifted .player-action-btn:nth-child(2) { transition: transform 0.5s var(--cp-spring) 0.14s, color 0.2s, background 0.2s, border-color 0.2s; }
+        .community-player.is-lifted .player-action-btn:nth-child(3) { transition: transform 0.5s var(--cp-spring) 0.18s, color 0.2s, background 0.2s, border-color 0.2s; }
 
         /* Avatar + friend presence dot */
         .community-avatar-wrap {
@@ -230,45 +230,17 @@
             gap: 0.7rem;
             margin-top: 1.1rem;
         }
-        .community-actions.is-self {
-            visibility: hidden;
+        .community-followers {
+            margin-top: 0.3rem;
+            min-height: 1.1rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--theme-text-muted, #94a3b8);
         }
-        .community-action-btn {
-            width: 2.6rem;
-            height: 2.6rem;
-            border-radius: 9999px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 0;
-            cursor: pointer;
-            color: var(--theme-text, #cbd5e1);
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
-            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
-            transition: transform 0.45s var(--cp-ease-out, ease), color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-        }
-        .community-action-btn .material-symbols-outlined {
-            font-size: 1.25rem;
-            line-height: 1;
-        }
-        .community-action-btn:hover,
-        .community-action-btn:focus-visible {
-            outline: none;
-            color: var(--theme-primary, #fff);
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
-            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
-        }
-        .community-action-btn.is-on {
-            color: var(--theme-primary, #fff);
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
-            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
-        }
-        .community-action-btn.is-busy { opacity: 0.6; pointer-events: none; }
-        .community-action-btn[data-community-action="block"]:hover,
-        .community-action-btn[data-community-action="block"]:focus-visible {
-            color: var(--theme-error, #ff4444);
-            border-color: color-mix(in srgb, var(--theme-error, #ff4444) 45%, transparent);
-            background: color-mix(in srgb, var(--theme-error, #ff4444) 12%, transparent);
+        .community-followers strong {
+            color: var(--theme-text, #e2e8f0);
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
         }
 
         /* New tiles fade up as they load */
@@ -345,13 +317,13 @@
             .community-player.is-lifted,
             .community-avatar-wrap,
             .community-stats,
-            .community-action-btn {
+            .community-actions .player-action-btn {
                 transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s !important;
             }
             .community-player.is-lifted,
             .community-player.is-lifted .community-avatar-wrap,
             .community-player.is-lifted .community-stats,
-            .community-player.is-lifted .community-action-btn {
+            .community-player.is-lifted .player-action-btn {
                 transform: none;
             }
             .community-player.is-entering { animation: none; }
@@ -475,88 +447,77 @@ window.__spaPageInit = function () {
             '<span class="community-stat-label">WPM</span></div>';
     }
 
-    function actionBtn(action, icon, label) {
-        return '<button type="button" class="community-action-btn" data-community-action="' + action + '"' +
-            ' title="' + esc(label) + '" aria-label="' + esc(label) + '">' +
-            '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span></button>';
+    var PA = window.usertypoPlayerActions;
+    var tileState = new WeakMap(); // tile -> button state (player-actions.js)
+    var unbinders = [];
+
+    function stateFor(row) {
+        return {
+            userId: row.user_id,
+            name: row.username,
+            self: !!(myUserId && row.user_id === myUserId),
+            friend: row.is_friend ? 'friends' : row.request_dir === 'out' ? 'out' : row.request_dir === 'in' ? 'in' : 'none',
+            requestId: row.request_id || null,
+            blocked: !!row.is_blocked,
+            following: !!(followingSet && followingSet.has(row.user_id)),
+        };
     }
 
-    function followBtn(userId) {
-        var on = !!(followingSet && followingSet.has(userId));
-        return '<button type="button" class="community-action-btn' + (on ? ' is-on' : '') + '" data-community-action="follow"' +
-            ' aria-pressed="' + on + '" title="' + (on ? 'Unfollow' : 'Follow') + '" aria-label="' + (on ? 'Unfollow' : 'Follow') + '">' +
-            '<span class="material-symbols-outlined" aria-hidden="true">' + (on ? 'bookmark_added' : 'bookmark_add') + '</span></button>';
+    function tileFor(userId) {
+        return grid.querySelector('.community-player[data-user-id="' + (window.CSS && CSS.escape ? CSS.escape(userId) : userId) + '"]');
     }
 
-    function setFollowButton(btn, on) {
-        btn.classList.toggle('is-on', on);
-        btn.setAttribute('aria-pressed', String(on));
-        btn.title = on ? 'Unfollow' : 'Follow';
-        btn.setAttribute('aria-label', btn.title);
-        var icon = btn.querySelector('.material-symbols-outlined');
-        if (icon) icon.textContent = on ? 'bookmark_added' : 'bookmark_add';
+    function followersHtml(n) {
+        if (n == null || !PA) return '';
+        var num = PA.formatCount(n);
+        return '<strong>' + esc(num) + '</strong>' + (Number(n) === 1 ? ' follower' : ' followers');
     }
 
-    function syncFollowButtons(userId) {
-        var selector = userId
-            ? '.community-player[data-user-id="' + (window.CSS && CSS.escape ? CSS.escape(userId) : userId) + '"] [data-community-action="follow"]'
-            : '[data-community-action="follow"]';
-        grid.querySelectorAll(selector).forEach(function (btn) {
-            var tile = btn.closest('.community-player');
-            setFollowButton(btn, !!(followingSet && tile && followingSet.has(tile.dataset.userId)));
+    function setFollowers(tile, n) {
+        var host = tile && tile.querySelector('[data-community-followers]');
+        if (!host || n == null) return;
+        host.dataset.count = String(n);
+        host.innerHTML = followersHtml(n);
+    }
+
+    // Follower counts: one cached request to the notifications worker (no Supabase).
+    async function fillFollowers(tiles) {
+        if (!PA || !tiles.length) return;
+        var counts = await PA.followers(tiles.map(function (t) { return t.dataset.userId; }));
+        if (signal.aborted) return;
+        tiles.forEach(function (tile) { setFollowers(tile, counts[tile.dataset.userId]); });
+    }
+
+    // Ids you follow, once per visit over the chat socket.
+    async function loadFollowing(tiles) {
+        if (!myUserId || !PA) return;
+        followingSet = await PA.followingSet();
+        if (signal.aborted) return;
+        tiles.forEach(function (tile) {
+            var st = tileState.get(tile);
+            if (!st || st.following === followingSet.has(st.userId)) return;
+            st.following = followingSet.has(st.userId);
+            PA.refresh(tile, st);
         });
     }
 
-    function toast(message, type) {
-        if (window.usertypoNotifications && typeof window.usertypoNotifications.showToast === 'function') {
-            window.usertypoNotifications.showToast(message, type || 'info');
-        }
+    function bumpFollowers(tile, delta) {
+        var host = tile && tile.querySelector('[data-community-followers]');
+        if (!host || host.dataset.count == null) return;
+        setFollowers(tile, Math.max(0, (Number(host.dataset.count) || 0) + delta));
     }
 
-    // One socket request (no Supabase): the list of ids you follow.
-    async function loadFollowing() {
-        if (!myUserId || followingSet || !window.usertypoChat || typeof window.usertypoChat.following !== 'function') return;
-        try {
-            var ids = await window.usertypoChat.following();
-            if (signal.aborted) return;
-            followingSet = new Set(ids || []);
-            syncFollowButtons();
-        } catch (_) { /* buttons just show Follow */ }
-    }
-
-    var FOLLOW_ERRORS = {
-        blocked: "You can't follow this player.",
-        follow_limit: 'You are following the maximum number of players.',
-        rate_limited: 'Slow down a little and try again.',
-        not_connected: 'Not connected right now. Try again in a moment.',
-    };
-
-    async function toggleFollow(btn) {
-        var tile = btn.closest('.community-player');
-        var uid = tile && tile.dataset.userId;
-        if (!uid) return;
-        if (!myUserId) {
-            toast('Sign in to follow players', 'info');
-            return;
-        }
-        if (!window.usertypoChat || typeof window.usertypoChat.follow !== 'function') return;
-        var on = !(followingSet && followingSet.has(uid));
-        btn.classList.add('is-busy');
-        try {
-            var res = await window.usertypoChat.follow(uid, on);
-            if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
-            if (!followingSet) followingSet = new Set();
-            if (on) followingSet.add(uid); else followingSet.delete(uid);
-            syncFollowButtons(uid);
-            var name = tile.querySelector('.community-name');
-            var who = name ? name.textContent : 'this player';
-            toast(on ? 'Following ' + who : 'Unfollowed ' + who, 'success');
-        } catch (err) {
-            var code = err && (err.code || err.message);
-            toast(FOLLOW_ERRORS[code] || 'Could not update follow.', 'error');
-        } finally {
-            btn.classList.remove('is-busy');
-        }
+    // Another view (profile box, other tab) changed a relationship: mirror it here.
+    function applyRelation(userId, patch) {
+        var tile = tileFor(userId);
+        var st = tile && tileState.get(tile);
+        if (!st) return;
+        var wasFollowing = st.following;
+        ['friend', 'requestId', 'blocked', 'following'].forEach(function (k) {
+            if (Object.prototype.hasOwnProperty.call(patch, k)) st[k] = patch[k];
+        });
+        if (wasFollowing !== st.following) bumpFollowers(tile, st.following ? 1 : -1);
+        PA.refresh(tile, st);
     }
 
     function renderPlayer(row, index) {
@@ -571,7 +532,8 @@ window.__spaPageInit = function () {
                 className: 'community-avatar',
             })
             : '';
-        var isSelf = myUserId && row.user_id === myUserId;
+        var isSelf = !!(myUserId && row.user_id === myUserId);
+        var state = stateFor(row);
         var joined = joinedText(row.joined_at);
         var flag = flagHtml(row.country_code);
         var el = document.createElement('div');
@@ -592,12 +554,19 @@ window.__spaPageInit = function () {
             ((joined || flag)
                 ? '<div class="community-meta">' + (joined ? '<span>' + esc(joined) + '</span>' : '') + flag + '</div>'
                 : '') +
+            '<div class="community-followers" data-community-followers></div>' +
             '<div class="community-stats">' + statsHtml(row) + '</div>' +
-            '<div class="community-actions' + (isSelf ? ' is-self' : '') + '">' +
-                actionBtn('add-friend', 'person_add', 'Add friend') +
-                actionBtn('block', 'block', 'Block') +
-                followBtn(row.user_id) +
-            '</div>';
+            '<div class="community-actions">' + (PA ? PA.html(state) : '') + '</div>';
+        if (PA && !isSelf) {
+            tileState.set(el, state);
+            var wasFollowing = state.following;
+            unbinders.push(PA.bind(el.querySelector('.community-actions'), state, {
+                onChange: function (st) {
+                    if (st.following !== wasFollowing) bumpFollowers(el, st.following ? 1 : -1);
+                    wasFollowing = st.following;
+                },
+            }));
+        }
         el.addEventListener('animationend', function () {
             el.classList.remove('is-entering');
             el.style.animationDelay = '';
@@ -677,6 +646,7 @@ window.__spaPageInit = function () {
         page = Math.max(1, target | 0);
         clearTimeout(hoverTimer);
         hovered = null;
+        unbinders.splice(0).forEach(function (fn) { fn(); });
         grid.innerHTML = '';
         setStatus(query ? 'Searching...' : 'Loading players...');
         try {
@@ -704,7 +674,8 @@ window.__spaPageInit = function () {
             tiles.forEach(function (tile) { frag.appendChild(tile); });
             grid.appendChild(frag);
             fillBadges(tiles);
-            loadFollowing();
+            fillFollowers(tiles);
+            loadFollowing(tiles);
             setStatus(rows.length ? '' : (query ? 'No players match "' + query + '".' : 'No players yet.'));
             renderPager();
             if (opts && opts.scroll) {
@@ -810,7 +781,7 @@ window.__spaPageInit = function () {
         hovered = null;
     }, { signal: signal });
 
-    // ── Clicks: follow works; add friend / block do nothing yet; the tile opens the profile ──
+    // ── Clicks: the buttons act (player-actions.js); the rest of the tile opens the profile ──
     function openProfile(tile) {
         var uid = tile && tile.dataset.userId;
         if (!uid || !window.usertypoPlayerProfileCard) return;
@@ -818,19 +789,14 @@ window.__spaPageInit = function () {
     }
 
     grid.addEventListener('click', function (event) {
-        var actionEl = event.target.closest('.community-action-btn');
-        if (actionEl) {
-            event.stopPropagation();
-            if (actionEl.dataset.communityAction === 'follow') toggleFollow(actionEl);
-            return; // add friend / block: not wired yet
-        }
+        if (event.target.closest('.community-actions')) return; // buttons handle themselves
         var tile = event.target.closest('.community-player');
         if (tile) openProfile(tile);
     }, { signal: signal });
 
     grid.addEventListener('keydown', function (event) {
         if (event.key !== 'Enter' && event.key !== ' ') return;
-        if (event.target.closest('.community-action-btn')) return;
+        if (event.target.closest('.player-action-btn')) return;
         var tile = event.target.closest('.community-player');
         if (!tile || event.target !== tile) return;
         event.preventDefault();
@@ -854,11 +820,14 @@ window.__spaPageInit = function () {
     if (chat && typeof chat.on === 'function') {
         offFollow = chat.on('follow.changed', function (payload) {
             if (!payload || !payload.peerId) return;
-            if (!followingSet) followingSet = new Set();
-            if (payload.following) followingSet.add(payload.peerId); else followingSet.delete(payload.peerId);
-            syncFollowButtons(payload.peerId);
+            applyRelation(payload.peerId, { following: !!payload.following });
         });
     }
+    function onRelation(event) {
+        var d = event && event.detail;
+        if (d && d.userId && d.state) applyRelation(d.userId, d.state);
+    }
+    window.addEventListener('usertypo:player-relation', onRelation, { signal: signal });
 
     loadPage(1);
 
@@ -870,6 +839,7 @@ window.__spaPageInit = function () {
         clearTimeout(searchTimer);
         if (typeof offPresence === 'function') offPresence();
         if (typeof offFollow === 'function') offFollow();
+        unbinders.splice(0).forEach(function (fn) { fn(); });
         if (typeof prevCleanup === 'function') {
             try { prevCleanup(); } catch (e) { /* ignore */ }
         }
