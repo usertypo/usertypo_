@@ -59,6 +59,19 @@ export async function dropFollows(db: D1Database, a: string, b: string): Promise
     .run();
 }
 
+/** Current follower totals for these players (0 when nobody follows them). */
+export async function countFollowers(db: D1Database, ids: string[]): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (!unique.length) return counts;
+  for (const id of unique) counts[id] = 0;
+  const { results } = await db.prepare(
+    `SELECT followee_id, COUNT(*) AS n FROM follows WHERE followee_id IN (${placeholders(unique.length)}) GROUP BY followee_id`,
+  ).bind(...unique).all<{ followee_id: string; n: number }>();
+  for (const row of results || []) counts[String(row.followee_id)] = Number(row.n) || 0;
+  return counts;
+}
+
 export async function listFollowing(db: D1Database, userId: string): Promise<string[]> {
   const { results } = await db.prepare('SELECT followee_id FROM follows WHERE follower_id = ? ORDER BY created_at DESC LIMIT ?')
     .bind(userId, MAX_FOLLOWING)

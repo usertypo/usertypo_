@@ -16,6 +16,172 @@
             }
         }
 
+        /* ── Sort / filter, beside the search ── */
+        /* Own layer, so the open panels sit above the player grid below. */
+        #community-toolbar { position: relative; z-index: 30; }
+        .community-menu-wrap { position: relative; }
+        .community-tool-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            height: 2.125rem;
+            padding: 0 0.85rem 0 0.7rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+            color: var(--theme-text, #cbd5e1);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            cursor: pointer;
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .community-tool-btn .material-symbols-outlined { font-size: 1.05rem; line-height: 1; }
+        .community-tool-btn:hover,
+        .community-tool-btn:focus-visible,
+        .community-tool-btn[aria-expanded="true"] {
+            outline: none;
+            color: var(--theme-primary, #fff);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .community-tool-btn.is-active {
+            color: var(--theme-primary, #fff);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
+        }
+        .community-tool-count {
+            min-width: 1.1rem;
+            height: 1.1rem;
+            padding: 0 0.3rem;
+            border-radius: 9999px;
+            font-size: 0.65rem;
+            line-height: 1.1rem;
+            text-align: center;
+            color: var(--theme-bg, #000);
+            background: var(--theme-primary, #fff);
+        }
+        .community-tool-count[hidden] { display: none; }
+        .community-menu {
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            left: 0;
+            z-index: 40;
+            min-width: 13rem;
+            padding: 0.4rem;
+            border-radius: 1rem;
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+            background: color-mix(in srgb, var(--theme-bg, #000) 94%, rgb(var(--theme-primary-rgb, 255, 255, 255)) 6%);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+            transform-origin: top left;
+            animation: communityMenuIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .community-menu[hidden] { display: none; }
+        @keyframes communityMenuIn {
+            from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+            to { opacity: 1; transform: none; }
+        }
+        .community-menu.is-filter { width: 17.5rem; padding: 0.85rem; }
+        .community-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            width: 100%;
+            padding: 0.5rem 0.65rem;
+            border-radius: 0.65rem;
+            font-size: 0.78rem;
+            text-align: left;
+            color: var(--theme-text, #cbd5e1);
+            background: transparent;
+            border: 0;
+            cursor: pointer;
+        }
+        .community-menu-item .material-symbols-outlined { font-size: 1.05rem; opacity: 0.75; }
+        .community-menu-item:hover,
+        .community-menu-item:focus-visible {
+            outline: none;
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .community-menu-item[aria-checked="true"] {
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+        }
+        .community-menu-item[aria-checked="true"] .material-symbols-outlined { opacity: 1; }
+        .community-filter-label {
+            display: block;
+            margin: 0 0 0.4rem;
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .community-filter-section + .community-filter-section { margin-top: 0.9rem; }
+        .community-filter-input {
+            width: 100%;
+            padding: 0.45rem 0.7rem;
+            border-radius: 0.6rem;
+            font-size: 0.75rem;
+            color: var(--theme-text, #e2e8f0);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .community-filter-input:focus {
+            outline: none;
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.5);
+        }
+        .community-filter-input::-webkit-outer-spin-button,
+        .community-filter-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .community-filter-input[type="number"] { -moz-appearance: textfield; }
+        .community-country-list {
+            margin-top: 0.4rem;
+            max-height: 10.5rem;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: color-mix(in srgb, rgb(var(--theme-primary-rgb, 0, 208, 255)) 45%, transparent) transparent;
+        }
+        .community-country-list::-webkit-scrollbar { width: 4px; display: block; }
+        .community-country-list::-webkit-scrollbar-track { background: transparent; }
+        .community-country-list::-webkit-scrollbar-thumb {
+            border-radius: 9999px;
+            background: color-mix(in srgb, rgb(var(--theme-primary-rgb, 0, 208, 255)) 45%, transparent);
+        }
+        .community-country-list .community-menu-item { padding: 0.4rem 0.55rem; }
+        .community-country-count { margin-left: auto; font-size: 0.68rem; opacity: 0.55; }
+        .community-country-empty { padding: 0.5rem; font-size: 0.72rem; color: var(--theme-text-muted, #94a3b8); }
+        .community-wpm-range { display: flex; align-items: center; gap: 0.5rem; }
+        .community-wpm-range span { font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); }
+        .community-filter-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+        .community-filter-actions button {
+            padding: 0.4rem 0.95rem;
+            border-radius: 9999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: var(--theme-text, #cbd5e1);
+            background: transparent;
+        }
+        .community-filter-actions button:hover { border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.4); }
+        .community-filter-actions .is-primary {
+            color: var(--theme-bg, #000);
+            background: var(--theme-primary, #fff);
+            border-color: var(--theme-primary, #fff);
+        }
+        .community-filter-actions .is-primary:hover { filter: brightness(1.08); }
+        /* Phones: panels line up with the toolbar's left edge, not their button. */
+        @media (max-width: 640px) {
+            .community-menu-wrap { position: static; }
+            .community-menu { top: calc(100% + 0.5rem); }
+            .community-menu.is-filter { width: min(17.5rem, 100%); }
+        }
+
         /* ── Grid: narrow fixed-width columns, centred ── */
         #community-grid {
             display: grid;
@@ -337,13 +503,62 @@
             <p class="text-slate-400 text-sm">Meet the typists on usertypo_.</p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 opacity-0 animate-fade-in-up [animation-delay:250ms]">
+        <div id="community-toolbar" class="flex flex-wrap items-center gap-3 opacity-0 animate-fade-in-up [animation-delay:250ms]">
             <div id="community-search-wrap">
                 <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">search</span>
                 <input
                     class="w-full border border-white/10 rounded-full py-2 pl-9 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all bg-white/[0.04]"
                     id="community-search-input" placeholder="Search Players" type="text" autocomplete="off"
                     aria-label="Search players" maxlength="40" />
+            </div>
+            <div class="community-menu-wrap" id="community-sort-wrap">
+                <button type="button" id="community-sort-btn" class="community-tool-btn"
+                    aria-haspopup="true" aria-expanded="false" aria-controls="community-sort-menu">
+                    <span class="material-symbols-outlined" aria-hidden="true">swap_vert</span>
+                    <span id="community-sort-label">Sort</span>
+                </button>
+                <div id="community-sort-menu" class="community-menu" role="menu" aria-label="Sort players" hidden>
+                    <button type="button" class="community-menu-item" role="menuitemradio" data-sort="random" aria-checked="true">
+                        <span class="material-symbols-outlined" aria-hidden="true">shuffle</span>Shuffled</button>
+                    <button type="button" class="community-menu-item" role="menuitemradio" data-sort="newest" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">calendar_month</span>Newest members</button>
+                    <button type="button" class="community-menu-item" role="menuitemradio" data-sort="oldest" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">history</span>Oldest members</button>
+                    <button type="button" class="community-menu-item" role="menuitemradio" data-sort="rank" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>Best 30s rank</button>
+                    <button type="button" class="community-menu-item" role="menuitemradio" data-sort="followers" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">group</span>Most followers</button>
+                </div>
+            </div>
+            <div class="community-menu-wrap" id="community-filter-wrap">
+                <button type="button" id="community-filter-btn" class="community-tool-btn"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="community-filter-menu">
+                    <span class="material-symbols-outlined" aria-hidden="true">filter_list</span>
+                    <span>Filter</span>
+                    <span id="community-filter-count" class="community-tool-count" hidden></span>
+                </button>
+                <div id="community-filter-menu" class="community-menu is-filter" role="dialog" aria-label="Filter players" hidden>
+                    <div class="community-filter-section">
+                        <label class="community-filter-label" for="community-country-search">Country</label>
+                        <input id="community-country-search" class="community-filter-input" type="text"
+                            placeholder="Search countries" autocomplete="off" maxlength="40" />
+                        <div id="community-country-list" class="community-country-list" role="listbox" aria-label="Countries"></div>
+                    </div>
+                    <div class="community-filter-section">
+                        <span class="community-filter-label">30s leaderboard WPM</span>
+                        <div class="community-wpm-range">
+                            <input id="community-wpm-min" class="community-filter-input" type="number" min="0" max="400"
+                                inputmode="numeric" placeholder="Min" aria-label="Minimum 30 second WPM" />
+                            <span>to</span>
+                            <input id="community-wpm-max" class="community-filter-input" type="number" min="0" max="400"
+                                inputmode="numeric" placeholder="Max" aria-label="Maximum 30 second WPM" />
+                        </div>
+                    </div>
+                    <div class="community-filter-actions">
+                        <button type="button" id="community-filter-clear">Clear</button>
+                        <button type="button" id="community-filter-apply" class="is-primary">Apply</button>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -371,6 +586,8 @@ window.__spaPageInit = function () {
     // New shuffle on every visit; kept for the visit so paging never repeats.
     var seed = Math.random().toString(36).slice(2) + Date.now().toString(36);
     var query = '';
+    var sort = 'random';
+    var filters = { country: null, minWpm: null, maxWpm: null };
     var page = 1;
     var totalPages = 1;
     var generation = 0; // bumps on each load so stale responses are dropped
@@ -658,6 +875,10 @@ window.__spaPageInit = function () {
                 p_limit: size,
                 p_offset: (page - 1) * size,
                 p_query: query,
+                p_sort: sort,
+                p_country: filters.country,
+                p_min_wpm: filters.minWpm,
+                p_max_wpm: filters.maxWpm,
             });
             if (signal.aborted || gen !== generation) return;
             if (result.error) throw result.error;
@@ -676,8 +897,10 @@ window.__spaPageInit = function () {
             fillBadges(tiles);
             fillFollowers(tiles);
             loadFollowing(tiles);
-            setStatus(rows.length ? '' : (query ? 'No players match "' + query + '".' : 'No players yet.'));
+            setStatus(rows.length ? '' : (filterCount() ? 'No players match these filters.'
+                : query ? 'No players match "' + query + '".' : 'No players yet.'));
             renderPager();
+            if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.refresh();
             if (opts && opts.scroll) {
                 try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (_) { window.scrollTo(0, 0); }
             }
@@ -711,6 +934,190 @@ window.__spaPageInit = function () {
             }, SEARCH_DEBOUNCE_MS);
         }, { signal: signal });
     }
+
+    // ── Sort and filter ──
+    var SORT_LABELS = { random: 'Sort', newest: 'Newest', oldest: 'Oldest', rank: 'Best rank', followers: 'Followers' };
+    var sortBtn = document.getElementById('community-sort-btn');
+    var sortMenu = document.getElementById('community-sort-menu');
+    var sortLabel = document.getElementById('community-sort-label');
+    var filterBtn = document.getElementById('community-filter-btn');
+    var filterMenu = document.getElementById('community-filter-menu');
+    var filterCountEl = document.getElementById('community-filter-count');
+    var countrySearch = document.getElementById('community-country-search');
+    var countryList = document.getElementById('community-country-list');
+    var wpmMin = document.getElementById('community-wpm-min');
+    var wpmMax = document.getElementById('community-wpm-max');
+    var countries = null;          // [{ code, players, name }] once loaded
+    var draftCountry = null;       // country picked in the open filter panel
+
+    function filterCount() {
+        return (filters.country ? 1 : 0) + (filters.minWpm != null || filters.maxWpm != null ? 1 : 0);
+    }
+
+    function setMenu(btn, menu, open) {
+        if (!btn || !menu) return;
+        menu.hidden = !open;
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function closeMenus() {
+        setMenu(sortBtn, sortMenu, false);
+        setMenu(filterBtn, filterMenu, false);
+    }
+
+    function syncToolButtons() {
+        if (sortLabel) sortLabel.textContent = SORT_LABELS[sort] || 'Sort';
+        if (sortBtn) sortBtn.classList.toggle('is-active', sort !== 'random');
+        if (sortMenu) {
+            sortMenu.querySelectorAll('[data-sort]').forEach(function (item) {
+                item.setAttribute('aria-checked', item.dataset.sort === sort ? 'true' : 'false');
+            });
+        }
+        var n = filterCount();
+        if (filterBtn) filterBtn.classList.toggle('is-active', n > 0);
+        if (filterCountEl) {
+            filterCountEl.hidden = !n;
+            filterCountEl.textContent = n ? String(n) : '';
+        }
+    }
+
+    function countryLabel(code) {
+        var lb = window.usertypoLeaderboards;
+        return lb && typeof lb.countryName === 'function' ? lb.countryName(code) : code;
+    }
+
+    function renderCountries() {
+        if (!countryList) return;
+        if (!countries) {
+            countryList.innerHTML = '<div class="community-country-empty">Loading countries...</div>';
+            return;
+        }
+        var term = (countrySearch ? countrySearch.value : '').trim().toLowerCase();
+        var list = countries.filter(function (c) {
+            return !term || c.name.toLowerCase().indexOf(term) !== -1 || c.code.toLowerCase() === term;
+        });
+        var item = function (code, inner) {
+            var on = (code || null) === draftCountry ? 'true' : 'false';
+            return '<button type="button" class="community-menu-item" role="option" data-country="' + esc(code) + '"' +
+                ' aria-checked="' + on + '" aria-selected="' + on + '">' + inner + '</button>';
+        };
+        var html = term ? '' : item('', '<span class="material-symbols-outlined" aria-hidden="true">public</span>All countries');
+        html += list.map(function (c) {
+            return item(c.code, flagHtml(c.code) + '<span>' + esc(c.name) + '</span>' +
+                '<span class="community-country-count">' + esc(String(c.players)) + '</span>');
+        }).join('');
+        countryList.innerHTML = html || '<div class="community-country-empty">No countries match.</div>';
+    }
+
+    async function ensureCountries() {
+        if (countries) return;
+        try {
+            var client = await window.usertypoDb.getClient();
+            var result = await client.rpc('list_community_countries');
+            if (result.error) throw result.error;
+            countries = (result.data || []).map(function (row) {
+                var code = String(row.code || '').toUpperCase();
+                return { code: code, players: Number(row.players) || 0, name: countryLabel(code) || code };
+            }).filter(function (c) { return /^[A-Z]{2}$/.test(c.code); });
+        } catch (err) {
+            console.warn('[community] countries', err);
+            countries = null;
+            if (countryList && !signal.aborted) {
+                countryList.innerHTML = '<div class="community-country-empty">Could not load countries.</div>';
+            }
+            return;
+        }
+        if (!signal.aborted) renderCountries();
+    }
+
+    function openFilter() {
+        draftCountry = filters.country;
+        if (countrySearch) countrySearch.value = '';
+        if (wpmMin) wpmMin.value = filters.minWpm != null ? String(filters.minWpm) : '';
+        if (wpmMax) wpmMax.value = filters.maxWpm != null ? String(filters.maxWpm) : '';
+        renderCountries();
+        setMenu(sortBtn, sortMenu, false);
+        setMenu(filterBtn, filterMenu, true);
+        ensureCountries();
+    }
+
+    function readWpm(input) {
+        if (!input || input.value.trim() === '') return null;
+        var n = Math.round(Number(input.value));
+        return isFinite(n) ? Math.max(0, Math.min(400, n)) : null;
+    }
+
+    function applyFilters(next) {
+        var same = next.country === filters.country && next.minWpm === filters.minWpm && next.maxWpm === filters.maxWpm;
+        filters = next;
+        syncToolButtons();
+        closeMenus();
+        if (!same) loadPage(1);
+    }
+
+    if (sortBtn && sortMenu) {
+        sortBtn.addEventListener('click', function () {
+            var open = sortMenu.hidden;
+            setMenu(filterBtn, filterMenu, false);
+            setMenu(sortBtn, sortMenu, open);
+        }, { signal: signal });
+        sortMenu.addEventListener('click', function (event) {
+            var item = event.target.closest('[data-sort]');
+            if (!item) return;
+            var next = item.dataset.sort;
+            closeMenus();
+            if (next === sort) return;
+            sort = next;
+            syncToolButtons();
+            loadPage(1);
+        }, { signal: signal });
+    }
+
+    if (filterBtn && filterMenu) {
+        filterBtn.addEventListener('click', function () {
+            if (filterMenu.hidden) openFilter(); else closeMenus();
+        }, { signal: signal });
+        if (countrySearch) countrySearch.addEventListener('input', renderCountries, { signal: signal });
+        if (countryList) {
+            countryList.addEventListener('click', function (event) {
+                var item = event.target.closest('[data-country]');
+                if (!item) return;
+                draftCountry = item.dataset.country || null;
+                renderCountries();
+            }, { signal: signal });
+        }
+        var applyDraft = function () {
+            var min = readWpm(wpmMin);
+            var max = readWpm(wpmMax);
+            if (min != null && max != null && min > max) { var t = min; min = max; max = t; }
+            applyFilters({ country: draftCountry, minWpm: min, maxWpm: max });
+        };
+        document.getElementById('community-filter-apply').addEventListener('click', applyDraft, { signal: signal });
+        document.getElementById('community-filter-clear').addEventListener('click', function () {
+            applyFilters({ country: null, minWpm: null, maxWpm: null });
+        }, { signal: signal });
+        filterMenu.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' && event.target && event.target.tagName === 'INPUT' && event.target !== countrySearch) {
+                event.preventDefault();
+                applyDraft();
+            }
+        }, { signal: signal });
+    }
+
+    document.addEventListener('pointerdown', function (event) {
+        var t = event.target;
+        if (t && t.closest && t.closest('.community-menu-wrap')) return;
+        closeMenus();
+    }, { signal: signal });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') return;
+        var opener = (sortMenu && !sortMenu.hidden) ? sortBtn : (filterMenu && !filterMenu.hidden) ? filterBtn : null;
+        if (!opener) return;
+        closeMenus();
+        opener.focus();
+    }, { signal: signal });
+
+    syncToolButtons();
 
     // ── Hover intent ──
     // A player lifts only once the mouse has rested on it, and the page has
@@ -829,6 +1236,9 @@ window.__spaPageInit = function () {
     }
     window.addEventListener('usertypo:player-relation', onRelation, { signal: signal });
 
+    // Same right-edge scrollbar as the Leaderboards page (shared, js/page-scrollbar.js).
+    if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
+
     loadPage(1);
 
     var prevCleanup = window.__spaPageCleanup;
@@ -840,6 +1250,7 @@ window.__spaPageInit = function () {
         if (typeof offPresence === 'function') offPresence();
         if (typeof offFollow === 'function') offFollow();
         unbinders.splice(0).forEach(function (fn) { fn(); });
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (typeof prevCleanup === 'function') {
             try { prevCleanup(); } catch (e) { /* ignore */ }
         }

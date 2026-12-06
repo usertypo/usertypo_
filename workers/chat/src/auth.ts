@@ -303,6 +303,28 @@ export async function recordPresenceEdge(env: Env, userId: string, online: boole
   }
 }
 
+/**
+ * Mirror follower totals into Supabase `follower_counts` (the Community page sorts
+ * by them). Called after a follow change, with counts read from D1. Best effort.
+ */
+export async function writeFollowerCounts(env: Env, counts: Record<string, number>): Promise<void> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  const now = new Date().toISOString();
+  const rows = Object.keys(counts).map((user_id) => ({ user_id, followers: Math.max(0, counts[user_id] | 0), updated_at: now }));
+  if (!base || !headers || !rows.length) return;
+  try {
+    const res = await fetch(`${base}/rest/v1/follower_counts?on_conflict=user_id`, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(rows),
+    });
+    if (!res.ok) console.warn('[chat] follower count write failed', res.status);
+  } catch (err) {
+    console.warn('[chat] follower count write failed', err);
+  }
+}
+
 /** Best-effort insert into user_reports, so chat flags also show in the admin panel's Reports tab. */
 export async function createUserReport(env: Env, report: {
   reporterUserId: string;

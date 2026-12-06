@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  activityEnabled, dropFollows, fanOut, listFollowing, setActivityEnabled, setFollow, type ActivityKind, type ClientNotification,
+  activityEnabled, countFollowers, dropFollows, fanOut, listFollowing, setActivityEnabled, setFollow, type ActivityKind, type ClientNotification,
 } from './activity';
 import {
-  blockExists, canDirectMessage, getChatProfile, getFriendIds, getPbSession, recordPresenceEdge, type ChatProfile, type Env,
+  blockExists, canDirectMessage, getChatProfile, getFriendIds, getPbSession, recordPresenceEdge, writeFollowerCounts, type ChatProfile, type Env,
 } from './auth';
 import {
   activityAudience, aggregatePresence, CHAT_ACTIVITY_COOLDOWN_MS, chatText, cleanBody, cleanTabState, convKey, createRateLimiter,
@@ -210,6 +210,7 @@ export class UserHub extends DurableObject<Env> {
         if (!peerId || peerId === userId) return ack(ws, msg.id, { ok: false, error: 'bad_peer' });
         if (!this.followLimiter.hit(userId)) return ack(ws, msg.id, { ok: false, error: 'rate_limited' });
         await dropFollows(this.env.NOTIFY_DB, userId, peerId);
+        this.syncFollowerCounts([userId, peerId]);
         ack(ws, msg.id, { ok: true });
         this.broadcast('follow.changed', { peerId, following: false }, ws);
         return;
@@ -450,8 +451,18 @@ export class UserHub extends DurableObject<Env> {
     if (on && await blockExists(this.env, userId, peerId)) return ack(ws, id, { ok: false, error: 'blocked' });
     const result = await setFollow(this.env.NOTIFY_DB, userId, peerId, on);
     if (result === 'limit') return ack(ws, id, { ok: false, error: 'follow_limit' });
+    this.syncFollowerCounts([peerId]);
     ack(ws, id, { ok: true, following: on });
     this.broadcast('follow.changed', { peerId, following: on }, ws);
+  }
+
+  /** Copy these players' follower totals to Supabase (Community sort), in the background. */
+  private syncFollowerCounts(ids: string[]): void {
+    this.ctx.waitUntil(
+      countFollowers(this.env.NOTIFY_DB, ids)
+        .then((counts) => writeFollowerCounts(this.env, counts))
+        .catch((err) => console.warn('[chat] follower sync failed', err)),
+    );
   }
 
   /** The client saved a test the database marked as a PB. Confirm it, then tell people. */
