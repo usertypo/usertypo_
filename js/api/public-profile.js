@@ -50,6 +50,7 @@
             username: raw.username || 'Player',
             displayName: null,
             avatarUrl: raw.avatar_url || '',
+            joinedAt: raw.joined_at || null,
             isSelf: !!raw.is_self,
             relationship: raw.relationship || 'none',
             iBlocked: !!raw.i_blocked,

@@ -2172,3 +2172,17 @@ html.mp-mobile-lite :is(*, #mp-lite#mp-lite#mp-lite)::after {
     letter-spacing: 0.02em;
 }
 .player-followers strong { color: var(--theme-text, #e2e8f0); font-weight: 700; }
+
+/* Profile box: friend presence dot on the avatar */
+#ppc-avatar-host .ppc-presence {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 9999px;
+    border: 3px solid var(--theme-bg, #000);
+    z-index: 3;
+}
+#ppc-avatar-host .ppc-presence.is-online { background: #22c55e; }
+#ppc-avatar-host .ppc-presence.is-offline { background: #64748b; }

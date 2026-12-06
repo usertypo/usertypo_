@@ -80,6 +80,38 @@
     }
 
     var unbindActions = null;
+    var joinedFormat = (function () {
+        try { return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+        catch (_) { return null; }
+    })();
+
+    function setJoined(iso) {
+        var el = $('ppc-joined');
+        if (!el) return;
+        var d = iso ? new Date(iso) : null;
+        if (!d || isNaN(d.getTime())) { el.hidden = true; el.textContent = ''; return; }
+        el.textContent = 'Joined ' + (joinedFormat ? joinedFormat.format(d) : d.toDateString());
+        el.hidden = false;
+    }
+
+    // Online / away / offline dot on the avatar, friends only (live presence is friends-only).
+    function setPresenceDot(card) {
+        var host = $('ppc-avatar-host');
+        if (!host) return;
+        var old = host.querySelector('.ppc-presence');
+        if (old) old.remove();
+        var chat = window.usertypoChat;
+        if (!card || card.relationship !== 'friends' || !chat || typeof chat.isPresenceLive !== 'function' || !chat.isPresenceLive()) return;
+        var state = chat.presenceOf(card.userId, false);
+        if (!state) return;
+        var dot = document.createElement('span');
+        dot.className = 'ppc-presence' + (state === 'away' ? ' presence-away-dot' : state === 'online' ? ' is-online' : ' is-offline');
+        var label = state === 'away' ? 'Away' : state === 'online' ? 'Online' : 'Offline';
+        dot.title = label;
+        dot.setAttribute('role', 'img');
+        dot.setAttribute('aria-label', label);
+        host.appendChild(dot);
+    }
 
     function relationState(card) {
         var rel = card.relationship;
@@ -216,6 +248,8 @@
 
         setFriendSlot(card);
         fillFollowers(card);
+        setJoined(card.joinedAt);
+        setPresenceDot(card);
     }
 
     function showLoading() {
@@ -228,6 +262,8 @@
         var slot = $('ppc-friend-slot');
         if (slot) slot.innerHTML = '';
         setFollowersText(null);
+        setJoined(null);
+        setPresenceDot(null);
         var badgesEl = $('ppc-badges');
         if (badgesEl) {
             badgesEl.innerHTML = '';
