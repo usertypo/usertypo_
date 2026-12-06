@@ -59,8 +59,8 @@ window.usertypoFirstBarVisit = (function () {
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
-            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=3'));
-            jobs.push(loadScriptOnce('js/pages/room-race.js?v=87'));
+            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=4'));
+            jobs.push(loadScriptOnce('js/pages/room-race.js?v=88'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
@@ -256,6 +256,10 @@ window.usertypoFirstBarVisit = (function () {
     let isNavigating = false;
     let queuedPath = null;
     let activePageStyleEl = null;
+    // Page currently shown (path + full URL). The room dock needs to know when the user
+    // is leaving /room, and which room URL brings them back.
+    let currentRoutePath = null;
+    let currentRouteUrl = '';
 
     function normalizePath(pathname) {
         let p = pathname || '/';
@@ -704,12 +708,42 @@ window.usertypoFirstBarVisit = (function () {
             statsView.classList.add('hidden', 'opacity-0');
             statsView.style.display = 'none';
         }
-        var headerLeft = document.getElementById('header-left');
-        var headerRight = document.getElementById('header-right');
-        var headerLogo = document.getElementById('header-logo-link');
-        if (headerLeft) headerLeft.classList.add('opacity-0', 'pointer-events-none');
-        if (headerRight) headerRight.classList.add('opacity-0', 'pointer-events-none');
-        if (headerLogo) headerLogo.style.pointerEvents = 'none';
+        // The lobby keeps the full header (menu + logo navigate, which docks the room).
+        // room-race.js hides it for the countdown / race only.
+    }
+
+    /**
+     * Put the docked room (js/ui/room-dock.js) back on /room without reloading it.
+     * Synchronous on purpose: a starting match calls this and then drives the race view
+     * straight away.
+     */
+    function restoreDockedRoom(dock, container, routeConfig) {
+        var roomStyle = dock.restore({ container: container });
+        if (activePageStyleEl && activePageStyleEl !== roomStyle) activePageStyleEl.remove();
+        activePageStyleEl = roomStyle || null;
+        var appBodyForRoute = document.getElementById('app-body');
+        if (appBodyForRoute) appBodyForRoute.classList.remove('home-free-scroll');
+        document.title = routeConfig.title;
+        updateDocumentSeo('/room', routeConfig);
+        updateNavActive(routeConfig.navId);
+        updateShellFooter(routeConfig);
+        updateShellHeader(routeConfig);
+        updateShellLayout(routeConfig);
+        window.scrollTo(0, 0);
+        updateBackToTop('/room');
+        currentRoutePath = '/room';
+        currentRouteUrl = window.location.pathname + window.location.search;
+        // Settings only, not reinitializeSharedModules: its language init can restart the
+        // home test later, which would land in the middle of a starting race.
+        if (window.usertypo_settingsApi) {
+            try {
+                window.usertypo_settingsApi.applyAllSettings(window.usertypo_settingsApi.loadSettings());
+            } catch (e) { console.warn('settingsApi', e); }
+        }
+        dock.completeRestore();
+        if (window.usertypoAnalytics && typeof window.usertypoAnalytics.trackPageView === 'function') {
+            try { window.usertypoAnalytics.trackPageView(); } catch (e) { /* ignore */ }
+        }
     }
 
     function prepareDualTypingView() {
@@ -854,6 +888,37 @@ window.usertypoFirstBarVisit = (function () {
         var routeConfig = routes[path];
         var container = getPageContainer();
         var spaContent = document.getElementById('spa-content');
+
+        // Room dock: leaving /room from the lobby or results keeps the room running in a
+        // mini window; coming back to /room puts that same room back on the page.
+        var dock = window.usertypoRoomDock;
+        if (dock && container) {
+            if (path === '/room' && dock.isActive()) {
+                if (routeConfig && dock.matchesSearch(window.location.search)) {
+                    cleanupShellState();
+                    try {
+                        restoreDockedRoom(dock, container, routeConfig);
+                    } catch (e) {
+                        console.error('Room restore failed:', e);
+                    }
+                    isNavigating = false;
+                    if (queuedPath) {
+                        var nextQueued = queuedPath;
+                        queuedPath = null;
+                        loadRoute(nextQueued);
+                    }
+                    return;
+                }
+                // A different room: leave the docked one, then open the new one.
+                dock.dispose();
+            } else if (currentRoutePath === '/room' && path !== '/room' && dock.canMinimize()) {
+                if (dock.minimize({ container: container, styleEl: activePageStyleEl, url: currentRouteUrl })) {
+                    activePageStyleEl = null;
+                }
+            }
+        }
+        currentRoutePath = path;
+        currentRouteUrl = window.location.pathname + window.location.search;
 
         cleanupShellState();
 

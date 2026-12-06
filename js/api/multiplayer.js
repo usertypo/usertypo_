@@ -582,7 +582,9 @@
                 id: 'room-closed:' + roomId,
                 type: 'room_notice',
                 title: titles[reason] || titles.closed,
-                body: 'You were returned to the multiplayer page.',
+                body: window.usertypoRoomDock && window.usertypoRoomDock.isActive()
+                    ? 'Your minimized room has closed.'
+                    : 'You were returned to the multiplayer page.',
             });
             dispatch('room-closed', payload);
         });
@@ -765,7 +767,22 @@
         ].filter(Boolean).join(' · ');
     }
 
+    /**
+     * A room docked in the mini window (js/ui/room-dock.js) is a match the user is still in.
+     * Starting or joining another one must not silently leave it (the retries below do
+     * leaveRace on "already in a match"), so refuse up front with the same message.
+     */
+    function blockedByDockedRoom() {
+        if (window.usertypoRoomDock && typeof window.usertypoRoomDock.isActive === 'function'
+            && window.usertypoRoomDock.isActive()) {
+            return Promise.reject(new Error('You are already in a match.'));
+        }
+        return null;
+    }
+
     function sendChallenge(toUserId, config) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('duel:challenge', { toUserId: toUserId, config: config }).catch(function (error) {
             var message = String(error && error.message || '');
             if (!/already in a match/i.test(message)) throw error;
@@ -776,6 +793,8 @@
     }
 
     function respondToChallenge(inviteId, accepted) {
+        var blocked = accepted ? blockedByDockedRoom() : null;
+        if (blocked) return blocked;
         return emitAck('duel:respond', [inviteId, accepted ? 1 : 0]);
     }
 
@@ -784,6 +803,8 @@
     }
 
     function createPublicDuel(config) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('duel:create', config).catch(function (error) {
             var message = String(error && error.message || '');
             if (!/already in a match/i.test(message)) throw error;
@@ -802,6 +823,8 @@
     }
 
     function playBotFromListing(listingId) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('duel:play-bot', String(listingId || ''));
     }
 
@@ -835,6 +858,8 @@
     }
 
     function joinListing(listingId) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('duel:join-listing', listingId).catch(function (error) {
             var message = String(error && error.message || '');
             if (!/already in a match/i.test(message)) throw error;
@@ -939,6 +964,8 @@
     }
 
     function createRoom(options) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('room:create', options).then(function (response) {
             // Connect race socket in the background — do not block lobby navigation.
             if (socket && typeof socket.ensureRaceConnected === 'function' && response && response.roomId) {
@@ -961,6 +988,8 @@
     }
 
     function joinRoomCode(code) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
         return emitAck('room:join-code', String(code || '')).then(function (response) {
             if (socket && typeof socket.ensureRaceConnected === 'function' && response && response.roomId) {
                 socket.ensureRaceConnected(response.roomId).catch(function () { /* joinMatch retries */ });

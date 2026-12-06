@@ -251,6 +251,8 @@
 
         on(toggle, 'click', function (ev) { ev.stopPropagation(); setOpen(!isOpen); });
         on(document.getElementById('room-chat-close-btn'), 'click', function () { setOpen(false); });
+        // Room docked (js/ui/room-dock.js): close the panel so it isn't open in the mini window.
+        if (typeof opts.onMinimize === 'function') opts.onMinimize(function () { setOpen(false); });
         on(document, 'pointerdown', function (ev) {
             if (!isOpen || container.contains(ev.target)) return;
             if (ev.target.closest && ev.target.closest('#player-profile-overlay')) return;
@@ -284,6 +286,12 @@
             else if (m.userId !== selfId()) {
                 setUnread(unread + 1);
                 render(true);
+                // Room docked in the mini window: the chat isn't on screen, so toast it.
+                if (typeof opts.isMinimized === 'function' && opts.isMinimized()) {
+                    var body = String(m.body || '');
+                    if (body.length > 120) body = body.slice(0, 117) + '…';
+                    toast((m.name || 'Someone') + ': ' + body);
+                }
             }
         });
         on(window, 'usertypo:multiplayer:room-state', function () {

@@ -60,6 +60,12 @@
         var MIN_READY_TO_START = 3;
         var MIN_RETURN_TO_LOBBY = 2;
 
+        // Docked (js/ui/room-dock.js): the room keeps running in a mini window while the
+        // user browses other pages. Shared ids (#caret, #test-view, ...) are renamed then.
+        var minimized = false;
+        var readySeen = {};
+        var closeChatPanel = null;
+        var roomRoot = document.getElementById('app-views');
         var lobbyView = document.getElementById('lobby-view');
         var testView = document.getElementById('test-view');
         var statsView = document.getElementById('stats-view');
@@ -849,7 +855,7 @@
 
         /** Count each player's room points up from the old total once the cards have landed. */
         function animateRoomPoints() {
-            var nodes = document.querySelectorAll('#stats-view .room-points[data-points-to]');
+            var nodes = (statsView || document).querySelectorAll('.room-points[data-points-to]');
             var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             nodes.forEach(function (node) {
                 var from = Number(node.getAttribute('data-points-from')) || 0;
@@ -985,6 +991,7 @@
             on('room-standings-backdrop', closeRoomPanels);
             on('close-room-standings-btn', closeRoomPanels);
             document.addEventListener('keydown', function (e) {
+                if (minimized) return;
                 if (e.key === 'Escape' && anyRoomPanelOpen()) {
                     e.preventDefault();
                     closeRoomPanels();
@@ -1112,6 +1119,7 @@
                 readyButton.addEventListener('click', function () { readyUp(); }, { signal: signal });
             }
             document.addEventListener('keydown', function (event) {
+                if (minimized) return;
                 var tag = (event.target && event.target.tagName || '').toLowerCase();
                 var inEditable = tag === 'input' || tag === 'textarea' || !!(event.target && event.target.isContentEditable);
                 var startOpen = !!(startConfirmModal && startConfirmModal.classList.contains('opacity-100'));
@@ -1231,6 +1239,8 @@
                         return selfUserId;
                     },
                     getPlayers: function () { return room && Array.isArray(room.players) ? room.players : []; },
+                    isMinimized: function () { return minimized; },
+                    onMinimize: function (fn) { closeChatPanel = fn; },
                 });
             }
 
@@ -1288,6 +1298,15 @@
             var closedId = Array.isArray(payload) ? String(payload[0] || '') : '';
             if (!closedId || (roomId && closedId !== String(roomId))) return;
             state = 'closed';
+            exitRoom();
+        }
+
+        /** Room is gone for us: go to /multiplayer, or just drop the mini window when docked. */
+        function exitRoom() {
+            if (minimized && window.usertypoRoomDock && window.usertypoRoomDock.isActive()) {
+                window.usertypoRoomDock.dispose();
+                return;
+            }
             window.navigateTo?.('/multiplayer');
         }
 
@@ -1314,14 +1333,33 @@
         function refreshTypingDomRefs() {
             textContainer = document.getElementById('room-text-container');
             typingArea = document.getElementById('room-typing-area');
-            caret = document.getElementById('caret');
+            caret = roomById('caret');
             progressDisplay = document.getElementById('room-word-progress');
             progressBar = document.getElementById('room-word-progress-bar');
             wpmDisplay = document.getElementById('room-wpm-display');
             accuracyDisplay = document.getElementById('room-acc-display');
             leaderboard = document.getElementById('live-leaderboard');
-            testView = document.getElementById('test-view');
+            testView = roomById('test-view');
             lobbyView = document.getElementById('lobby-view');
+        }
+
+        /** An element of this room by id, also while docked (shared ids renamed). */
+        function roomById(id) {
+            if (roomRoot) {
+                var el = roomRoot.id === id || roomRoot.getAttribute('data-dock-id') === id
+                    ? roomRoot
+                    : roomRoot.querySelector('[id="' + id + '"], [data-dock-id="' + id + '"]');
+                if (el) return el;
+            }
+            return document.getElementById(id);
+        }
+
+        /** Match starting: bring the docked room back to the full view first. */
+        function requestFullView() {
+            if (!minimized) return;
+            if (window.usertypoRoomDock && typeof window.usertypoRoomDock.expand === 'function') {
+                window.usertypoRoomDock.expand();
+            }
         }
 
         function waitForLayout() {
@@ -1342,7 +1380,7 @@
         }
 
         function showTestChrome() {
-            document.querySelectorAll('#test-view .typing-stat').forEach(function (element) {
+            (testView || document).querySelectorAll('.typing-stat').forEach(function (element) {
                 element.classList.remove('opacity-0');
             });
             seedProgressChrome();
@@ -1437,6 +1475,7 @@
         }
 
         function prepareCountdownTestView() {
+            requestFullView();
             refreshTypingDomRefs();
             switchToTest();
             setRoomHeaderInteractive(false);
@@ -1574,6 +1613,7 @@
         function beginActualRace(payload) {
             if (!payload || payload.roomId !== roomId) return;
             if (state === 'racing' || state === 'finished' || state === 'closed') return;
+            requestFullView();
             config = payload.config;
             words = payload.words || [];
             room.players = payload.players || room.players;
@@ -1757,6 +1797,66 @@
             if (editBtn) editBtn.classList.toggle('hidden', !isHost);
 
             paintLobbyPlayers();
+            noteReadyChanges();
+            if (minimized && window.usertypoRoomDock) window.usertypoRoomDock.syncTitle();
+        }
+
+        /**
+         * Docked host: toast each player who readies up, so they know when to come back
+         * and start. (Everyone else already gets the server's "host is ready" toast.)
+         */
+        function noteReadyChanges() {
+            (room && room.players || []).forEach(function (player) {
+                if (!player || !player.userId) return;
+                var now = !!player.ready && player.status !== 'left';
+                var was = !!readySeen[player.userId];
+                readySeen[player.userId] = now;
+                if (!minimized || !isHost || !now || was || player.userId === selfUserId) return;
+                window.usertypoNotifications?.showToast((player.name || 'A player') + ' is ready.', 'check_circle');
+            });
+        }
+
+        /** Called by js/ui/room-dock.js when the room moves into / out of the mini window. */
+        function setMinimized(next) {
+            next = !!next;
+            if (next === minimized) return;
+            if (next) {
+                dismissLobbyOverlays();
+                closeRoomPanels();
+                if (typeof closeChatPanel === 'function') {
+                    try { closeChatPanel(); } catch (_) { /* ignore */ }
+                }
+                var bar = document.getElementById('room-side-bar');
+                if (bar) bar.classList.remove('is-open');
+                setFooterCompact(false);
+                if (state === 'finished' && window.usertypoPageScrollbar
+                    && typeof window.usertypoPageScrollbar.disable === 'function') {
+                    window.usertypoPageScrollbar.disable();
+                }
+                minimized = true;
+                return;
+            }
+            minimized = false;
+            setRoomHeaderInteractive(true);
+            if (state === 'finished') {
+                setFooterCompact(false);
+                if (typeof window.usertypo_unlockStatsScroll === 'function') {
+                    window.usertypo_unlockStatsScroll();
+                }
+                if (window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.enable === 'function') {
+                    window.usertypoPageScrollbar.enable();
+                    setTimeout(function () {
+                        if (window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.refresh === 'function') {
+                            window.usertypoPageScrollbar.refresh();
+                        }
+                    }, 350);
+                }
+            } else {
+                setFooterCompact(true);
+                if (typeof window.usertypo_lockTypingScroll === 'function') {
+                    window.usertypo_lockTypingScroll();
+                }
+            }
         }
 
         // --- Edit Config Modal ---
@@ -1954,6 +2054,7 @@
         }
 
         function switchToTest() {
+            requestFullView();
             setSideBarVisible(false);
             dismissLobbyOverlays();
             hideStatsView();
@@ -2686,7 +2787,7 @@
             }
             window.scrollTo(0, 0);
             setRoomHeaderInteractive(true);
-            var animCards = document.querySelectorAll('#stats-view .anim-card');
+            var animCards = (statsView || document).querySelectorAll('.anim-card');
             animCards.forEach(function (card) {
                 card.style.animation = 'none';
                 void card.offsetHeight;
@@ -2704,7 +2805,7 @@
             countdownSequenceStarted = false;
             pendingRacePayload = null;
             state = 'lobby';
-            setFooterCompact(true);
+            if (!minimized) setFooterCompact(true);
             setSideBarVisible(true);
             if (payload) {
                 room = payload;
@@ -2727,12 +2828,14 @@
             lobbyView.classList.remove('hidden', 'opacity-0');
             lobbyView.style.display = '';
             lobbyView.classList.add('flex');
-            setRoomHeaderInteractive(false);
-            if (typeof window.usertypo_lockTypingScroll === 'function') {
-                window.usertypo_lockTypingScroll();
-            }
-            if (window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.disable === 'function') {
-                window.usertypoPageScrollbar.disable();
+            if (!minimized) {
+                setRoomHeaderInteractive(true);
+                if (typeof window.usertypo_lockTypingScroll === 'function') {
+                    window.usertypo_lockTypingScroll();
+                }
+                if (window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.disable === 'function') {
+                    window.usertypoPageScrollbar.disable();
+                }
             }
             renderLobby(room);
             updateReturnLobbyButton();
@@ -2913,7 +3016,7 @@
                 } else {
                     window.usertypoNotifications?.showToast('You were removed from the room.', 'person_remove');
                 }
-                window.navigateTo?.('/multiplayer');
+                exitRoom();
             });
             listen('race-finished', function (event) { renderResults(event.detail); });
             listen('room-return-lobby-state', function (event) {
@@ -3025,6 +3128,7 @@
             bindLobbyUI();
             bindEditConfigUI();
             bindEvents();
+            if (window.usertypoRoomDock) window.usertypoRoomDock.attach(dockApi);
             try {
                 await window.usertypoMultiplayer.connect();
                 selfUserId = window.usertypoMultiplayer.getReadyState()?.userId || '';
@@ -3069,7 +3173,9 @@
             progressInterval = null;
             closeHostModal();
             closeStartConfirmModal();
-            setRoomHeaderInteractive(false);
+            if (!minimized) setRoomHeaderInteractive(false);
+            else setFooterCompact(false);
+            if (window.usertypoRoomDock) window.usertypoRoomDock.detach(dockApi);
             // Browser back / SPA navigation away from the room page should leave the
             // match. Explicit Leave already called leaveRace and set intentionalLeave.
             if (!intentionalLeave && roomId && state !== 'closed') {
@@ -3081,9 +3187,10 @@
             window.toggleReady = null;
             window.showLobbyView = null;
             window.applyRoomLiveFeedSettings = null;
-            if (window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.disable === 'function') {
+            if (!minimized && window.usertypoPageScrollbar && typeof window.usertypoPageScrollbar.disable === 'function') {
                 window.usertypoPageScrollbar.disable();
             }
+            minimized = false;
         }
 
         window.toggleReady = readyUp;
@@ -3137,6 +3244,24 @@
                 else liveStats.style.opacity = '';
             }
         };
+        var dockApi = {
+            isMinimizable: function () {
+                return !!roomId && (state === 'lobby' || state === 'finished');
+            },
+            setMinimized: setMinimized,
+            getRoomName: function () {
+                return (room && room.roomName) || roomNameHint || 'Private Room';
+            },
+            getRoomCode: function () { return roomCode || ''; },
+            leave: function () {
+                intentionalLeave = true;
+                state = 'closed';
+                if (!roomId || !window.usertypoMultiplayer) return Promise.resolve();
+                return window.usertypoMultiplayer.leaveRace(roomId);
+            },
+            cleanup: function () { cleanup(); },
+        };
+
         return { init: init, cleanup: cleanup, readyUp: readyUp };
     }
 
