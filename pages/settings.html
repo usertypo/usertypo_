@@ -3748,6 +3748,36 @@
                                     <div class="setting-toggle-row flex items-center justify-between gap-4 py-1">
                                         <div class="flex flex-col flex-1 min-w-0 justify-center">
                                             <div class="flex items-center gap-2">
+                                                <p class="text-sm font-semibold text-slate-200">Friend &amp; Follow Activity</p>
+                                                <div
+                                                    class="info-icon-wrapper group relative flex items-center justify-center">
+                                                    <span
+                                                        class="material-symbols-outlined text-[0.799rem] text-slate-500 hover:text-primary transition-colors cursor-help">info</span>
+                                                    <div
+                                                        class="info-popover w-64 p-3 rounded-xl opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all border border-primary/20 text-xs text-slate-300 text-left cursor-default font-normal tracking-normal normal-case">
+                                                        <div
+                                                            class="font-bold text-primary mb-1 flex items-center gap-1 uppercase tracking-widest text-[0.533rem]">
+                                                            <span
+                                                                class="material-symbols-outlined text-[0.746rem]">info</span>
+                                                            How it works
+                                                        </div>
+                                                        Get a notification when a friend or a player you follow sets a new
+                                                        personal best or posts in Community chat.
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <p class="text-xs text-slate-500">Notify me about friends' and followed players' PBs and chat posts</p>
+                                        </div>
+                                        <div id="setting-activity-notifications"
+                                            class="toggle-track on"
+                                            data-identity-social="activity"
+                                            onclick="toggleActivitySetting(this)">
+                                            <div class="toggle-thumb"></div>
+                                        </div>
+                                    </div>
+                                    <div class="setting-toggle-row flex items-center justify-between gap-4 py-1">
+                                        <div class="flex flex-col flex-1 min-w-0 justify-center">
+                                            <div class="flex items-center gap-2">
                                                 <p class="text-sm font-semibold text-slate-200">Email Notifications</p>
                                                 <div
                                                     class="info-icon-wrapper group relative flex items-center justify-center">
@@ -5654,6 +5684,7 @@ window.__spaPageInit = function() {
                 setLeaderboardToggleUI(profile.show_on_leaderboard !== false);
                 setFriendRequestsToggleUI(profile.allow_friend_requests !== false);
                 setProfileVisibilityUI(profile.profile_visibility || 'public');
+                loadActivitySetting();
             } catch (err) {
                 console.error('[usertypo settings] identity & social load failed', err);
             }
@@ -5734,6 +5765,55 @@ window.__spaPageInit = function() {
                 friendRequestsSaving = false;
             }
         }
+
+        // Friend & follow activity notifications: stored by the chat worker (socket, no Supabase).
+        var ACTIVITY_PREF_KEY = 'usertypo_activity_notifications';
+        var activitySaving = false;
+
+        function setActivityToggleUI(on) {
+            document.querySelectorAll('[data-identity-social="activity"]').forEach(function (el) {
+                el.classList.toggle('on', !!on);
+            });
+        }
+
+        async function loadActivitySetting() {
+            try {
+                var cached = localStorage.getItem(ACTIVITY_PREF_KEY);
+                if (cached !== null) setActivityToggleUI(cached !== '0');
+            } catch (_) { /* storage blocked */ }
+            var chat = window.usertypoChat;
+            if (!chat || typeof chat.getActivityPref !== 'function') return;
+            try {
+                var on = await chat.getActivityPref();
+                setActivityToggleUI(on);
+                try { localStorage.setItem(ACTIVITY_PREF_KEY, on ? '1' : '0'); } catch (_) { /* ignore */ }
+            } catch (_) { /* offline: keep the cached value */ }
+        }
+
+        async function toggleActivitySetting(track) {
+            if (activitySaving) return;
+            var state = await requireSignedInForIdentity();
+            if (!state) return;
+            var next = !track.classList.contains('on');
+            var chat = window.usertypoChat;
+            setActivityToggleUI(next);
+            activitySaving = true;
+            try {
+                if (!chat || typeof chat.setActivityPref !== 'function') throw new Error('chat unavailable');
+                var res = await chat.setActivityPref(next);
+                if (!res || !res.ok) throw new Error((res && res.error) || 'save failed');
+                try { localStorage.setItem(ACTIVITY_PREF_KEY, next ? '1' : '0'); } catch (_) { /* ignore */ }
+            } catch (err) {
+                console.error('[usertypo settings] activity setting save failed', err);
+                setActivityToggleUI(!next);
+                if (window.usertypoNotifications && typeof window.usertypoNotifications.showToast === 'function') {
+                    window.usertypoNotifications.showToast('Could not save. Try again in a moment.', 'error');
+                }
+            } finally {
+                activitySaving = false;
+            }
+        }
+        window.toggleActivitySetting = toggleActivitySetting;
 
         async function selectProfileVisibility(btn) {
             if (profileVisibilitySaving || !btn) return;

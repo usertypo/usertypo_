@@ -184,6 +184,28 @@
         });
     }
 
+    /** Resolves once the user socket is ready (it connects by itself when signed in). */
+    function whenUserReady(timeoutMs) {
+        return new Promise(function (resolve, reject) {
+            if (user.ready && user.ws && user.ws.readyState === 1) { resolve(); return; }
+            if (!isConfigured() || !state.signedIn) { reject(new Error('not_signed_in')); return; }
+            var off = null;
+            var timer = setTimeout(function () {
+                if (off) off();
+                reject(new Error('not_connected'));
+            }, timeoutMs || 8000);
+            off = on('hub.ready', function () {
+                clearTimeout(timer);
+                off();
+                resolve();
+            });
+        });
+    }
+
+    function userRequest(e, p) {
+        return whenUserReady().then(function () { return request(user, e, p); });
+    }
+
     function sendAuth(conn, token) {
         return new Promise(function (resolve) {
             if (!conn.ws || conn.ws.readyState !== 1) { resolve(null); return; }
@@ -446,6 +468,32 @@
             if (!peerId || !user.ws || user.ws.readyState !== 1) return;
             request(user, 'friends.changed', { peerId: String(peerId) }).catch(function () { /* ignore */ });
             scheduleSnapshot();
+        },
+        // ---- follows and friend/follow activity (all over the existing user socket) ----
+        /** Follow (on=true) or unfollow a player. Resolves { ok, following } or { ok:false, error }. */
+        follow: function (peerId, on) {
+            return userRequest('follow.set', { peerId: String(peerId || ''), on: on !== false });
+        },
+        /** Ids of players the signed-in user follows. */
+        following: function () {
+            return userRequest('follow.list', {}).then(function (res) {
+                return res && res.ok && Array.isArray(res.following) ? res.following : [];
+            });
+        },
+        /** After a block: removes follows both ways between the two players. */
+        dropFollow: function (peerId) {
+            return userRequest('follow.drop', { peerId: String(peerId || '') });
+        },
+        /** Tell friends and followers about a test the database marked as a PB. */
+        sharePb: function (sessionId) {
+            return userRequest('pb.share', { sessionId: String(sessionId || '') });
+        },
+        /** Whether friends' / followed players' PB and chat notifications are on. */
+        getActivityPref: function () {
+            return userRequest('prefs.get', {}).then(function (res) { return !(res && res.ok && res.activity === false); });
+        },
+        setActivityPref: function (enabled) {
+            return userRequest('prefs.set', { activity: enabled !== false });
         },
         connectGlobal: connectGlobal,
         releaseGlobal: releaseGlobal,

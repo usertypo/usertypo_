@@ -258,6 +258,12 @@
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
             border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
         }
+        .community-action-btn.is-on {
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
+        }
+        .community-action-btn.is-busy { opacity: 0.6; pointer-events: none; }
         .community-action-btn[data-community-action="block"]:hover,
         .community-action-btn[data-community-action="block"]:focus-visible {
             color: var(--theme-error, #ff4444);
@@ -398,6 +404,7 @@ window.__spaPageInit = function () {
     var generation = 0; // bumps on each load so stale responses are dropped
     var myUserId = null;
     var authChecked = false;
+    var followingSet = null; // ids you follow (chat worker), loaded once when signed in
 
     var joinedFormat = (function () {
         try {
@@ -474,6 +481,84 @@ window.__spaPageInit = function () {
             '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span></button>';
     }
 
+    function followBtn(userId) {
+        var on = !!(followingSet && followingSet.has(userId));
+        return '<button type="button" class="community-action-btn' + (on ? ' is-on' : '') + '" data-community-action="follow"' +
+            ' aria-pressed="' + on + '" title="' + (on ? 'Unfollow' : 'Follow') + '" aria-label="' + (on ? 'Unfollow' : 'Follow') + '">' +
+            '<span class="material-symbols-outlined" aria-hidden="true">' + (on ? 'bookmark_added' : 'bookmark_add') + '</span></button>';
+    }
+
+    function setFollowButton(btn, on) {
+        btn.classList.toggle('is-on', on);
+        btn.setAttribute('aria-pressed', String(on));
+        btn.title = on ? 'Unfollow' : 'Follow';
+        btn.setAttribute('aria-label', btn.title);
+        var icon = btn.querySelector('.material-symbols-outlined');
+        if (icon) icon.textContent = on ? 'bookmark_added' : 'bookmark_add';
+    }
+
+    function syncFollowButtons(userId) {
+        var selector = userId
+            ? '.community-player[data-user-id="' + (window.CSS && CSS.escape ? CSS.escape(userId) : userId) + '"] [data-community-action="follow"]'
+            : '[data-community-action="follow"]';
+        grid.querySelectorAll(selector).forEach(function (btn) {
+            var tile = btn.closest('.community-player');
+            setFollowButton(btn, !!(followingSet && tile && followingSet.has(tile.dataset.userId)));
+        });
+    }
+
+    function toast(message, type) {
+        if (window.usertypoNotifications && typeof window.usertypoNotifications.showToast === 'function') {
+            window.usertypoNotifications.showToast(message, type || 'info');
+        }
+    }
+
+    // One socket request (no Supabase): the list of ids you follow.
+    async function loadFollowing() {
+        if (!myUserId || followingSet || !window.usertypoChat || typeof window.usertypoChat.following !== 'function') return;
+        try {
+            var ids = await window.usertypoChat.following();
+            if (signal.aborted) return;
+            followingSet = new Set(ids || []);
+            syncFollowButtons();
+        } catch (_) { /* buttons just show Follow */ }
+    }
+
+    var FOLLOW_ERRORS = {
+        blocked: "You can't follow this player.",
+        follow_limit: 'You are following the maximum number of players.',
+        rate_limited: 'Slow down a little and try again.',
+        not_connected: 'Not connected right now. Try again in a moment.',
+    };
+
+    async function toggleFollow(btn) {
+        var tile = btn.closest('.community-player');
+        var uid = tile && tile.dataset.userId;
+        if (!uid) return;
+        if (!myUserId) {
+            toast('Sign in to follow players', 'info');
+            return;
+        }
+        if (!window.usertypoChat || typeof window.usertypoChat.follow !== 'function') return;
+        var on = !(followingSet && followingSet.has(uid));
+        btn.classList.add('is-busy');
+        try {
+            var res = await window.usertypoChat.follow(uid, on);
+            if (!res || !res.ok) throw new Error((res && res.error) || 'failed');
+            if (!followingSet) followingSet = new Set();
+            if (on) followingSet.add(uid); else followingSet.delete(uid);
+            syncFollowButtons(uid);
+            var name = tile.querySelector('.community-name');
+            var who = name ? name.textContent : 'this player';
+            toast(on ? 'Following ' + who : 'Unfollowed ' + who, 'success');
+        } catch (err) {
+            var code = err && (err.code || err.message);
+            toast(FOLLOW_ERRORS[code] || 'Could not update follow.', 'error');
+        } finally {
+            btn.classList.remove('is-busy');
+        }
+    }
+
     function renderPlayer(row, index) {
         var avatar = window.usertypoPlayerAvatar
             ? window.usertypoPlayerAvatar.render({
@@ -511,7 +596,7 @@ window.__spaPageInit = function () {
             '<div class="community-actions' + (isSelf ? ' is-self' : '') + '">' +
                 actionBtn('add-friend', 'person_add', 'Add friend') +
                 actionBtn('block', 'block', 'Block') +
-                actionBtn('follow', 'bookmark_add', 'Follow') +
+                followBtn(row.user_id) +
             '</div>';
         el.addEventListener('animationend', function () {
             el.classList.remove('is-entering');
@@ -619,6 +704,7 @@ window.__spaPageInit = function () {
             tiles.forEach(function (tile) { frag.appendChild(tile); });
             grid.appendChild(frag);
             fillBadges(tiles);
+            loadFollowing();
             setStatus(rows.length ? '' : (query ? 'No players match "' + query + '".' : 'No players yet.'));
             renderPager();
             if (opts && opts.scroll) {
@@ -724,7 +810,7 @@ window.__spaPageInit = function () {
         hovered = null;
     }, { signal: signal });
 
-    // ── Clicks: action buttons do nothing yet; the tile opens the profile ──
+    // ── Clicks: follow works; add friend / block do nothing yet; the tile opens the profile ──
     function openProfile(tile) {
         var uid = tile && tile.dataset.userId;
         if (!uid || !window.usertypoPlayerProfileCard) return;
@@ -732,9 +818,11 @@ window.__spaPageInit = function () {
     }
 
     grid.addEventListener('click', function (event) {
-        if (event.target.closest('.community-action-btn')) {
+        var actionEl = event.target.closest('.community-action-btn');
+        if (actionEl) {
             event.stopPropagation();
-            return; // add friend / block / follow: not wired yet
+            if (actionEl.dataset.communityAction === 'follow') toggleFollow(actionEl);
+            return; // add friend / block: not wired yet
         }
         var tile = event.target.closest('.community-player');
         if (tile) openProfile(tile);
@@ -761,6 +849,17 @@ window.__spaPageInit = function () {
         });
     }
 
+    // Follow changes from your other tabs.
+    var offFollow = null;
+    if (chat && typeof chat.on === 'function') {
+        offFollow = chat.on('follow.changed', function (payload) {
+            if (!payload || !payload.peerId) return;
+            if (!followingSet) followingSet = new Set();
+            if (payload.following) followingSet.add(payload.peerId); else followingSet.delete(payload.peerId);
+            syncFollowButtons(payload.peerId);
+        });
+    }
+
     loadPage(1);
 
     var prevCleanup = window.__spaPageCleanup;
@@ -770,6 +869,7 @@ window.__spaPageInit = function () {
         clearTimeout(scrollTimer);
         clearTimeout(searchTimer);
         if (typeof offPresence === 'function') offPresence();
+        if (typeof offFollow === 'function') offFollow();
         if (typeof prevCleanup === 'function') {
             try { prevCleanup(); } catch (e) { /* ignore */ }
         }

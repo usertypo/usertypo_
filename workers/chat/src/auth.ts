@@ -16,6 +16,8 @@ export interface Env {
   GLOBAL_CHAT: DurableObjectNamespace;
   SITE_HUB: DurableObjectNamespace;
   CHAT_DB: D1Database;
+  /** The notifications worker's D1: follows, shared activity rows, friend PB/chat inbox rows. */
+  NOTIFY_DB: D1Database;
 }
 
 /** What chat needs to know about a signed-in user. */
@@ -26,6 +28,8 @@ export interface ChatProfile {
   avatarUrl: string;
   isBanned: boolean;
   isAdmin: boolean;
+  /** profiles.profile_visibility: 'public' | 'friends' | 'private'. */
+  visibility?: string;
 }
 
 function authorizedParties(env: Env): string[] {
@@ -84,12 +88,12 @@ export async function getChatProfile(env: Env, userId: string): Promise<ChatProf
   const base = supabaseBase(env);
   const headers = serviceHeaders(env);
   const fallback: ChatProfile = {
-    userId, publicId: '', name: 'Player', avatarUrl: '', isBanned: true, isAdmin: false,
+    userId, publicId: '', name: 'Player', avatarUrl: '', isBanned: true, isAdmin: false, visibility: 'private',
   };
   if (!base || !headers) return fallback;
   try {
     const res = await fetch(
-      `${base}/rest/v1/profiles?select=user_id,public_id,username,avatar_url,is_banned&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
+      `${base}/rest/v1/profiles?select=user_id,public_id,username,avatar_url,is_banned,profile_visibility&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
       { headers },
     );
     if (!res.ok) return fallback;
@@ -105,6 +109,7 @@ export async function getChatProfile(env: Env, userId: string): Promise<ChatProf
       avatarUrl: String(row.avatar_url || ''),
       isBanned: row.is_banned === true,
       isAdmin: !!publicId && adminPublicIds(env).has(publicId),
+      visibility: String(row.profile_visibility || '').trim().toLowerCase() || 'public',
     };
   } catch {
     return fallback;
@@ -168,6 +173,69 @@ export async function canDirectMessage(env: Env, a: string, b: string): Promise<
     return Array.isArray(rows) && rows.length > 0 && !blocked;
   } catch {
     return false;
+  }
+}
+
+/** True when either user has blocked the other. Fails closed (true) if Supabase can't be reached. */
+export async function blockExists(env: Env, a: string, b: string): Promise<boolean> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers) return true;
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/_block_exists`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ p_a: a, p_b: b }),
+    });
+    if (!res.ok) return true;
+    return !!(await res.json());
+  } catch {
+    return true;
+  }
+}
+
+export interface PbSession {
+  id: string;
+  userId: string;
+  mode: string;
+  amount: number;
+  wpm: number;
+  accuracy: number | null;
+  isPb: boolean;
+  failed: boolean;
+  createdAt: number;
+}
+
+/**
+ * One saved test, to confirm a "new PB" claim before announcing it. Only called when a
+ * player reports a PB (never on a timer). Null when missing or Supabase can't be reached.
+ */
+export async function getPbSession(env: Env, sessionId: string): Promise<PbSession | null> {
+  const base = supabaseBase(env);
+  const headers = serviceHeaders(env);
+  if (!base || !headers || !/^[0-9a-f-]{8,64}$/i.test(sessionId)) return null;
+  try {
+    const res = await fetch(
+      `${base}/rest/v1/typing_sessions?select=id,user_id,mode,amount,wpm,accuracy,is_pb,failed,created_at&id=eq.${encodeURIComponent(sessionId)}&limit=1`,
+      { headers },
+    );
+    if (!res.ok) return null;
+    const rows = await res.json() as Array<Record<string, unknown>>;
+    const row = Array.isArray(rows) ? rows[0] : null;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      userId: String(row.user_id || ''),
+      mode: String(row.mode || ''),
+      amount: Number(row.amount) || 0,
+      wpm: Number(row.wpm) || 0,
+      accuracy: row.accuracy == null ? null : Number(row.accuracy),
+      isPb: row.is_pb === true,
+      failed: row.failed === true,
+      createdAt: Date.parse(String(row.created_at || '')) || 0,
+    };
+  } catch {
+    return null;
   }
 }
 

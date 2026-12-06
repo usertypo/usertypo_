@@ -28,6 +28,12 @@ binding = "CHAT_DB"
 database_name = "usertypo-chat-dev"
 database_id = "2d5e07fa-58b3-495c-acdc-0a1f48a2eac8"
 
+# Notifications inbox D1 (shared with the notifications worker): follows, activity, friend PB/chat rows.
+[[d1_databases]]
+binding = "NOTIFY_DB"
+database_name = "usertypo-notifications-dev"
+database_id = "d00364f9-9a87-4354-84ce-4d183974b53a"
+
 [vars]
 ENVIRONMENT = "dev"
 PUBLIC_SITE_URL = "https://dev.usertypo.com"
@@ -61,6 +67,11 @@ binding = "CHAT_DB"
 database_name = "usertypo-chat"
 database_id = "978195f6-e212-409c-aca4-d09683201615"
 
+[[env.production.d1_databases]]
+binding = "NOTIFY_DB"
+database_name = "usertypo-notifications"
+database_id = "9edb5ade-4d19-4f59-94ff-0b4773343dec"
+
 [env.dev]
 name = "usertypo-chat-dev"
 vars = { ENVIRONMENT = "dev", PUBLIC_SITE_URL = "https://dev.usertypo.com", ALLOWED_ORIGINS = "https://dev.usertypo.com,https://dev.usertypo.pages.dev,http://localhost:3000,http://127.0.0.1:3000", CLERK_AUTHORIZED_PARTIES = "https://dev.usertypo.com,https://dev.usertypo.pages.dev,http://localhost:3000,http://127.0.0.1:3000", ADMIN_PUBLIC_IDS = "I9000RBN,0KTJ6BFW,EW7MDS87", SUPABASE_URL = "https://dzpbkyqsshdruwhffwhw.supabase.co", SUPABASE_ANON_KEY = "sb_publishable_nnRcpE_zT8Vtv0Z4MNTBKw_TqJhGC10" }
@@ -84,3 +95,8 @@ new_sqlite_classes = ["SiteHub"]
 binding = "CHAT_DB"
 database_name = "usertypo-chat-dev"
 database_id = "2d5e07fa-58b3-495c-acdc-0a1f48a2eac8"
+
+[[env.dev.d1_databases]]
+binding = "NOTIFY_DB"
+database_name = "usertypo-notifications-dev"
+database_id = "d00364f9-9a87-4354-84ce-4d183974b53a"

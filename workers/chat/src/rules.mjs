@@ -102,3 +102,87 @@ export function aggregatePresence(tabStates) {
   if (!tabStates.length) return 'offline';
   return tabStates.some((s) => s !== 'away') ? 'online' : 'away';
 }
+
+// ---- friend / follow activity (PBs and Community chat posts) ----
+
+/** One "X is chatting in Community" notice per poster per this window. */
+export const CHAT_ACTIVITY_COOLDOWN_MS = 30 * 60_000;
+/** A PB in the same mode + amount within this window is not announced again. */
+export const PB_SAME_TEST_COOLDOWN_MS = 10 * 60_000;
+/** At most this many PB announcements per player per hour. */
+export const PB_PER_HOUR = 6;
+/** A PB is only shared if the test was saved this recently. */
+export const PB_MAX_AGE_MS = 15 * 60_000;
+/** Live pushes to followers per event; the rest see it when their inbox next loads. */
+export const MAX_FOLLOWER_PUSHES = 300;
+/** Most players one user can follow. */
+export const MAX_FOLLOWING = 1000;
+
+/**
+ * Human label for a test, e.g. "30 seconds", "25 words".
+ * @param {unknown} mode
+ * @param {unknown} amount
+ */
+export function testLabel(mode, amount) {
+  const m = String(mode || '').toLowerCase();
+  const n = Math.floor(Number(amount));
+  const has = Number.isFinite(n) && n > 0;
+  if (m === 'time' && has) return `${n} second${n === 1 ? '' : 's'}`;
+  if (m === 'words' && has) return `${n} word${n === 1 ? '' : 's'}`;
+  const name = m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Test';
+  return has ? `${name} ${n}` : name;
+}
+
+/**
+ * Notification text for a new personal best.
+ * @param {string} name
+ * @param {{ mode: unknown, amount: unknown, wpm: unknown, accuracy?: unknown }} session
+ */
+export function pbText(name, session) {
+  const wpm = Math.round(Number(session.wpm) || 0);
+  const acc = Number(session.accuracy);
+  const parts = [`${wpm} WPM`, testLabel(session.mode, session.amount)];
+  if (Number.isFinite(acc) && acc > 0) parts.push(`${Math.round(acc)}% accuracy`);
+  return { title: `${name} set a new personal best`, body: parts.join(' · ') };
+}
+
+/**
+ * Notification text for a Community chat post (body is a short preview).
+ * @param {string} name
+ * @param {string} body
+ */
+export function chatText(name, body) {
+  const flat = String(body || '').replace(/\s+/g, ' ').trim();
+  const chars = [...flat];
+  const preview = chars.length > 120 ? `${chars.slice(0, 119).join('')}…` : flat;
+  return { title: `${name} posted in Community chat`, body: preview };
+}
+
+/**
+ * Who hears about an activity, given the actor's profile visibility.
+ * Chat posts are public anyway; PBs follow the profile setting.
+ * @param {'pb' | 'chat'} kind
+ * @param {unknown} visibility 'public' | 'friends' | 'private'
+ * @returns {{ friends: boolean, followers: boolean }}
+ */
+export function activityAudience(kind, visibility) {
+  if (kind === 'chat') return { friends: true, followers: true };
+  const v = String(visibility || 'public').trim().toLowerCase() || 'public';
+  if (v === 'private') return { friends: false, followers: false };
+  if (v === 'friends') return { friends: true, followers: false };
+  return { friends: true, followers: true };
+}
+
+/**
+ * PB throttle: decides whether to announce, given recent announcements.
+ * @param {{ key: string, at: number }[]} recent announcements so far (any age)
+ * @param {string} key `${mode}:${amount}`
+ * @param {number} now
+ * @returns {{ ok: boolean, recent: { key: string, at: number }[] }} recent pruned (+ this one when ok)
+ */
+export function pbThrottle(recent, key, now) {
+  const kept = (Array.isArray(recent) ? recent : []).filter((r) => r && now - Number(r.at) < 60 * 60_000);
+  const sameTest = kept.some((r) => r.key === key && now - Number(r.at) < PB_SAME_TEST_COOLDOWN_MS);
+  if (sameTest || kept.length >= PB_PER_HOUR) return { ok: false, recent: kept };
+  return { ok: true, recent: kept.concat({ key, at: now }) };
+}

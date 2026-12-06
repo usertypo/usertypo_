@@ -397,6 +397,7 @@
             if (notification.type === 'friend_accepted') iconText = 'check_circle';
             else if (notification.type === 'friend_request') iconText = 'person_add';
             else if (notification.type === 'friend_online') iconText = 'account_circle';
+            else if (isActivityType(notification.type)) iconText = notificationIcon(notification);
             else if (String(notification.type || '').indexOf('duel_') === 0) iconText = 'swords';
         }
 
@@ -682,9 +683,15 @@
         return !!requestIdFromNotification(n);
     }
 
+    // New PBs and Community posts by friends (friend_*) or followed players (follow_*).
+    function isActivityType(type) {
+        return type === 'friend_pb' || type === 'friend_chat' || type === 'follow_pb' || type === 'follow_chat';
+    }
+
     function isFriendsOrMultiplayer(n) {
         var type = String(n && n.type || '');
         return type.indexOf('friend_') === 0
+            || type.indexOf('follow_') === 0
             || type.indexOf('duel_') === 0
             || type.indexOf('match_') === 0
             || type.indexOf('room_') === 0
@@ -696,6 +703,8 @@
         if (type === 'friend_accepted' || type === 'duel_ready') return 'check_circle';
         if (type === 'friend_request') return 'person_add';
         if (type === 'friend_online') return 'account_circle';
+        if (type === 'friend_pb' || type === 'follow_pb') return 'emoji_events';
+        if (type === 'friend_chat' || type === 'follow_chat') return 'forum';
         if (type.indexOf('duel_') === 0 || type.indexOf('match_') === 0) return 'swords';
         if (type.indexOf('invalid') !== -1) return 'error';
         return 'notifications';

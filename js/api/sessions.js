@@ -99,6 +99,15 @@
             payload.failed ? '(failed)' : (inserted.data && inserted.data.is_pb ? '(PB)' : '')
         );
 
+        // New PB: tell friends and followers through the chat worker (it re-checks the saved row).
+        if (
+            !payload.failed &&
+            inserted.data && inserted.data.is_pb && inserted.data.id &&
+            window.usertypoChat && typeof window.usertypoChat.sharePb === 'function'
+        ) {
+            window.usertypoChat.sharePb(inserted.data.id).catch(function () { /* best effort */ });
+        }
+
         // Rankings via Cloudflare Worker (Postgres).
         var leaderboardsEnabled = !(
             window.USERTYPO_CONFIG

@@ -182,6 +182,10 @@
         });
         if (result.error) throw result.error;
         emitFriendsChanged(userId);
+        // No follows either way after a block (chat worker, best effort).
+        if (window.usertypoChat && typeof window.usertypoChat.dropFollow === 'function') {
+            window.usertypoChat.dropFollow(userId).catch(function () { /* ignore */ });
+        }
         return { ok: true };
     }
 

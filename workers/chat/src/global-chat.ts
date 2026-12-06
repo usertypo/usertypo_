@@ -1,7 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
+import { pruneActivity } from './activity';
 import { AdminFeed, cleanText, MAX_CONTACT_CHARS, MAX_REASON_CHARS } from './admin-feed';
 import { createUserReport, getChatProfile, getLevels, verifyUserToken, writeAudit, type ChatProfile, type Env, type LevelInfo } from './auth';
-import { cleanBody, createRateLimiter, GLOBAL_RETENTION_MS, HISTORY_PAGE, parseCursor } from './rules.mjs';
+import { CHAT_ACTIVITY_COOLDOWN_MS, cleanBody, createRateLimiter, GLOBAL_RETENTION_MS, HISTORY_PAGE, parseCursor } from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
 /** Message as sent to clients. */
@@ -52,6 +53,7 @@ export class GlobalChat extends DurableObject<Env> {
   private reportLimiter = createRateLimiter({ count: 5, windowMs: 10 * 60_000 });
   private contactLimiter = createRateLimiter({ count: 3, windowMs: 10 * 60_000 });
   private reported = new Set<string>();
+  private activitySent = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -118,6 +120,12 @@ export class GlobalChat extends DurableObject<Env> {
   async alarm(): Promise<void> {
     const cutoff = Date.now() - GLOBAL_RETENTION_MS;
     await this.env.CHAT_DB.prepare('DELETE FROM chat_global WHERE created_at < ?').bind(cutoff).run();
+    // Friend/follow activity lives 24 hours, like the notifications inbox.
+    try {
+      await pruneActivity(this.env.NOTIFY_DB, new Date(Date.now() - DAY_MS).toISOString());
+    } catch (err) {
+      console.warn('[chat] activity prune failed', err);
+    }
     await this.ctx.storage.setAlarm(Date.now() + DAY_MS);
   }
 
@@ -179,6 +187,7 @@ export class GlobalChat extends DurableObject<Env> {
     const [out] = await this.withLevels([message]); // level is cached by now: no network
     ack(ws, id, { ok: true, message: out });
     this.broadcast('global.new', out, ws);
+    this.forwardActivity(profile.userId, cleaned.body, now);
     const recent = await this.latest();
     recent.push(out);
     if (recent.length > HISTORY_PAGE) recent.splice(0, recent.length - HISTORY_PAGE);
@@ -268,6 +277,23 @@ export class GlobalChat extends DurableObject<Env> {
     const entry = this.feed.add('contact', problem, description, { name, email, problem, sender });
     this.broadcastAdmins('admin.new', entry);
     return Response.json({ ok: true });
+  }
+
+  /**
+   * Tell the poster's hub, which notifies their friends and followers (it applies the real
+   * 30-minute cooldown). The memory copy here just avoids a hub call for every message.
+   */
+  private forwardActivity(userId: string, body: string, now: number): void {
+    const last = this.activitySent.get(userId) || 0;
+    if (now - last < CHAT_ACTIVITY_COOLDOWN_MS) return;
+    this.activitySent.set(userId, now);
+    if (this.activitySent.size > 5000) this.activitySent.clear();
+    const hub = this.env.USER_HUB.get(this.env.USER_HUB.idFromName(`user:${userId}`));
+    this.ctx.waitUntil(hub.fetch('https://chat.internal/internal/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, kind: 'chat', body: body.slice(0, 300) }),
+    }).catch((err) => console.warn('[chat] activity forward failed', err)));
   }
 
   private broadcastAdmins(e: string, p: unknown): void {

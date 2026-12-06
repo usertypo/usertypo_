@@ -1,7 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
-import { canDirectMessage, getChatProfile, getFriendIds, recordPresenceEdge, type ChatProfile, type Env } from './auth';
 import {
-  aggregatePresence, cleanBody, cleanTabState, convKey, createRateLimiter, HISTORY_PAGE, parseCursor, PRESENCE_GRACE_MS,
+  activityEnabled, dropFollows, fanOut, listFollowing, setActivityEnabled, setFollow, type ActivityKind, type ClientNotification,
+} from './activity';
+import {
+  blockExists, canDirectMessage, getChatProfile, getFriendIds, getPbSession, recordPresenceEdge, type ChatProfile, type Env,
+} from './auth';
+import {
+  activityAudience, aggregatePresence, CHAT_ACTIVITY_COOLDOWN_MS, chatText, cleanBody, cleanTabState, convKey, createRateLimiter,
+  HISTORY_PAGE, parseCursor, PB_MAX_AGE_MS, pbText, pbThrottle, PRESENCE_GRACE_MS,
 } from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
@@ -25,6 +31,9 @@ const MAX_CONVERSATIONS = 200;
 const FRIENDS_TTL_MS = 10 * 60_000;
 const MAX_PRESENCE_PEERS = 200;
 const FRIENDS_CHANGED_LIMIT = { count: 10, windowMs: 10_000 };
+const FOLLOW_LIMIT = { count: 30, windowMs: 60_000 };
+const PB_SHARE_LIMIT = { count: 10, windowMs: 60_000 };
+const SHARED_PB_MEMORY = 50;
 
 /**
  * One per signed-in user (`user:<clerkId>`). Holds that user's live sockets.
@@ -36,10 +45,15 @@ const FRIENDS_CHANGED_LIMIT = { count: 10, windowMs: 10_000 };
  *   to friends' hubs (`presence.update`). Nothing polls.
  * - Pushes: `notify.new` (a new inbox notification, from the notifications worker)
  *   and `friends.changed` (friend list or requests changed; refetch them).
+ * - Activity: `follow.*` / `prefs.*` requests, `pb.share` after a saved PB, and
+ *   `/internal/activity` from GlobalChat after a Community post. The actor's hub tells
+ *   friends and followers (see activity.ts), throttled per actor.
  */
 export class UserHub extends DurableObject<Env> {
   private limiter = createRateLimiter();
   private friendsLimiter = createRateLimiter(FRIENDS_CHANGED_LIMIT);
+  private followLimiter = createRateLimiter(FOLLOW_LIMIT);
+  private pbLimiter = createRateLimiter(PB_SHARE_LIMIT);
   private profile: { value: ChatProfile; at: number } | null = null;
   private permissions = new Map<string, { ok: boolean; at: number }>();
 
@@ -96,6 +110,16 @@ export class UserHub extends DurableObject<Env> {
           await this.forgetFriend(from);
           this.broadcast('friends.changed', { userId: from });
         }
+      }
+      return Response.json({ ok: true });
+    }
+
+    // GlobalChat: this user just posted in Community.
+    if (url.pathname === '/internal/activity' && request.method === 'POST') {
+      const body = await request.json() as { userId?: string; kind?: string; body?: string };
+      const actorId = String(body.userId || '');
+      if (actorId && body.kind === 'chat') {
+        this.ctx.waitUntil(this.chatActivity(actorId, String(body.body || '')).catch((err) => console.warn('[chat] activity failed', err)));
       }
       return Response.json({ ok: true });
     }
@@ -174,6 +198,31 @@ export class UserHub extends DurableObject<Env> {
         return;
       case 'friends.changed':
         await this.handleFriendsChanged(ws, userId, peerId, msg.id);
+        return;
+      case 'follow.set':
+        await this.handleFollow(ws, userId, peerId, msg.p.on !== false, msg.id);
+        return;
+      case 'follow.list':
+        ack(ws, msg.id, { ok: true, following: await listFollowing(this.env.NOTIFY_DB, userId) });
+        return;
+      case 'follow.drop':
+        // After a block: no follows either way between the two.
+        if (!peerId || peerId === userId) return ack(ws, msg.id, { ok: false, error: 'bad_peer' });
+        if (!this.followLimiter.hit(userId)) return ack(ws, msg.id, { ok: false, error: 'rate_limited' });
+        await dropFollows(this.env.NOTIFY_DB, userId, peerId);
+        ack(ws, msg.id, { ok: true });
+        this.broadcast('follow.changed', { peerId, following: false }, ws);
+        return;
+      case 'prefs.get':
+        ack(ws, msg.id, { ok: true, activity: await activityEnabled(this.env.NOTIFY_DB, userId) });
+        return;
+      case 'prefs.set':
+        if (!this.followLimiter.hit(userId)) return ack(ws, msg.id, { ok: false, error: 'rate_limited' });
+        await setActivityEnabled(this.env.NOTIFY_DB, userId, msg.p.activity !== false);
+        ack(ws, msg.id, { ok: true, activity: msg.p.activity !== false });
+        return;
+      case 'pb.share':
+        await this.handlePbShare(ws, userId, String(msg.p.sessionId || '').slice(0, 64), msg.id);
         return;
       default:
         ack(ws, msg.id, { ok: false, error: 'unknown_event' });
@@ -368,7 +417,10 @@ export class UserHub extends DurableObject<Env> {
       const stored = await this.ctx.storage.get<{ value: ChatProfile; at: number }>('profile');
       if (stored && stored.value.userId === userId) this.profile = stored;
     }
-    if (this.profile && now - this.profile.at < PROFILE_TTL_MS) return this.profile.value;
+    // Profiles cached before visibility was stored are refetched once.
+    if (this.profile && now - this.profile.at < PROFILE_TTL_MS && this.profile.value.visibility !== undefined) {
+      return this.profile.value;
+    }
     const value = await getChatProfile(this.env, userId);
     this.profile = { value, at: Date.now() };
     await this.ctx.storage.put('profile', this.profile);
@@ -388,6 +440,90 @@ export class UserHub extends DurableObject<Env> {
     this.permissions.set(peerId, entry);
     await this.ctx.storage.put(`perm:${peerId}`, entry);
     return ok;
+  }
+
+  // ---- follows and activity ----
+
+  private async handleFollow(ws: WebSocket, userId: string, peerId: string, on: boolean, id: string): Promise<void> {
+    if (!peerId || peerId === userId || !/^[A-Za-z0-9_]+$/.test(peerId)) return ack(ws, id, { ok: false, error: 'bad_peer' });
+    if (!this.followLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+    if (on && await blockExists(this.env, userId, peerId)) return ack(ws, id, { ok: false, error: 'blocked' });
+    const result = await setFollow(this.env.NOTIFY_DB, userId, peerId, on);
+    if (result === 'limit') return ack(ws, id, { ok: false, error: 'follow_limit' });
+    ack(ws, id, { ok: true, following: on });
+    this.broadcast('follow.changed', { peerId, following: on }, ws);
+  }
+
+  /** The client saved a test the database marked as a PB. Confirm it, then tell people. */
+  private async handlePbShare(ws: WebSocket, userId: string, sessionId: string, id: string): Promise<void> {
+    if (!sessionId) return ack(ws, id, { ok: false, error: 'bad_session' });
+    if (!this.pbLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+    const shared = (await this.ctx.storage.get<string[]>('pb:shared')) || [];
+    if (shared.includes(sessionId)) return ack(ws, id, { ok: true, duplicate: true });
+
+    const session = await getPbSession(this.env, sessionId);
+    const now = Date.now();
+    if (!session || session.userId !== userId || !session.isPb || session.failed || now - session.createdAt > PB_MAX_AGE_MS) {
+      return ack(ws, id, { ok: false, error: 'not_a_pb' });
+    }
+    await this.ctx.storage.put('pb:shared', [sessionId, ...shared].slice(0, SHARED_PB_MEMORY));
+
+    const throttle = pbThrottle((await this.ctx.storage.get<{ key: string; at: number }[]>('pb:recent')) || [], `${session.mode}:${session.amount}`, now);
+    await this.ctx.storage.put('pb:recent', throttle.recent);
+    if (!throttle.ok) return ack(ws, id, { ok: true, throttled: true });
+
+    const profile = await this.ownProfile(userId);
+    if (profile.isBanned) return ack(ws, id, { ok: true, skipped: true });
+    const text = pbText(profile.name, session);
+    ack(ws, id, { ok: true });
+    this.ctx.waitUntil(this.announce(userId, profile, 'pb', text.title, text.body, {
+      session_id: session.id, mode: session.mode, amount: session.amount, wpm: session.wpm,
+    }).catch((err) => console.warn('[chat] pb activity failed', err)));
+  }
+
+  /** A Community post by this hub's user; at most one notice per CHAT_ACTIVITY_COOLDOWN_MS. */
+  private async chatActivity(userId: string, body: string): Promise<void> {
+    const now = Date.now();
+    const last = Number(await this.ctx.storage.get<number>('chat:activityAt')) || 0;
+    if (now - last < CHAT_ACTIVITY_COOLDOWN_MS) return;
+    await this.ctx.storage.put('chat:activityAt', now);
+    const profile = await this.ownProfile(userId);
+    if (profile.isBanned) return;
+    const text = chatText(profile.name, body);
+    await this.announce(userId, profile, 'chat', text.title, text.body, {});
+  }
+
+  /** Store for friends + followers (activity.ts), then push live to their hubs. */
+  private async announce(
+    userId: string,
+    profile: ChatProfile,
+    kind: ActivityKind,
+    title: string,
+    body: string,
+    data: Record<string, unknown>,
+  ): Promise<void> {
+    const audience = activityAudience(kind, profile.visibility);
+    if (!audience.friends && !audience.followers) return;
+    const friendIds = (await this.friendIds(userId)).slice(0, MAX_PRESENCE_PEERS);
+    const result = await fanOut(this.env.NOTIFY_DB, {
+      actorId: userId,
+      actorName: profile.name,
+      kind,
+      title,
+      body,
+      data: { ...data, actor_avatar_url: profile.avatarUrl, actor_public_id: profile.publicId },
+      friendIds: audience.friends ? friendIds : [],
+      followers: audience.followers,
+    });
+    const pushes: Array<[string, ClientNotification]> = result.friendRows.map((row) => [row.user_id, row]);
+    if (result.followerNotice) {
+      for (const followerId of result.followerIds) pushes.push([followerId, { ...result.followerNotice, user_id: followerId }]);
+    }
+    await Promise.allSettled(pushes.map(([recipient, notification]) => this.hub(recipient).fetch('https://chat.internal/internal/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notification }),
+    })));
   }
 
   private async conversations(userId: string) {

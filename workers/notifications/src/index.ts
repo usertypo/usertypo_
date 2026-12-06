@@ -97,7 +97,7 @@ async function insertNotification(
   env: Env,
   input: {
     userId: string;
-    type: 'friend_request' | 'friend_accepted' | 'friend_online';
+    type: 'friend_request' | 'friend_accepted' | 'friend_online' | 'friend_pb' | 'friend_chat';
     title: string;
     body: string;
     data: Record<string, unknown>;
@@ -125,6 +125,72 @@ async function insertNotification(
   };
 }
 
+const ACTIVITY_PREFIX = 'act:';
+
+type ActivityRow = {
+  id: string;
+  actor_id: string;
+  kind: string;
+  title: string;
+  body: string | null;
+  data: string;
+  created_at: string;
+};
+
+/**
+ * Activity of players this user follows (new PBs, Community posts), from the shared
+ * rows the chat worker writes once per event. Friends already got their own copy, so
+ * any activity already in `ownRows` (same activity_id) is skipped.
+ */
+async function listFollowedActivity(
+  env: Env,
+  userId: string,
+  limit: number,
+  ownRows: ReturnType<typeof toClientRow>[],
+) {
+  let rows: ActivityRow[] = [];
+  type ActivityState = { seen_at: string | null; cleared_at: string | null };
+  let state: ActivityState | null = null;
+  try {
+    const [activity, stateRow] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT a.id, a.actor_id, a.kind, a.title, a.body, a.data, a.created_at
+         FROM follows f
+         JOIN activity a ON a.actor_id = f.followee_id
+         WHERE f.follower_id = ?
+           AND a.created_at >= ?
+           AND a.created_at >= f.created_at
+           AND a.created_at > COALESCE((SELECT cleared_at FROM activity_state WHERE user_id = ?), '')
+           AND NOT EXISTS (SELECT 1 FROM activity_hidden h WHERE h.user_id = ? AND h.activity_id = a.id)
+           AND NOT EXISTS (SELECT 1 FROM notify_prefs p WHERE p.user_id = ? AND p.activity_off = 1)
+         ORDER BY a.created_at DESC
+         LIMIT ?`,
+      ).bind(userId, cutoffIso(), userId, userId, userId, limit),
+      env.DB.prepare('SELECT seen_at, cleared_at FROM activity_state WHERE user_id = ?').bind(userId),
+    ]);
+    rows = (activity.results || []) as ActivityRow[];
+    state = ((stateRow.results || [])[0] as ActivityState | undefined) || null;
+  } catch (err) {
+    // Tables not migrated yet in this environment: inbox works without activity.
+    console.warn('[notifications] activity unavailable', err);
+    return [];
+  }
+  const already = new Set(ownRows.map((r) => String((r.data || {}).activity_id || '')).filter(Boolean));
+  const seenAt = (state as ActivityState | null)?.seen_at || '';
+  return rows
+    .filter((a) => !already.has(a.id))
+    .map((a) => ({
+      id: `${ACTIVITY_PREFIX}${a.id}`,
+      user_id: userId,
+      type: a.kind === 'pb' ? 'follow_pb' : 'follow_chat',
+      title: a.title,
+      body: a.body,
+      data: parseData(a.data),
+      read_at: seenAt && a.created_at <= seenAt ? seenAt : null,
+      created_at: a.created_at,
+    }));
+}
+
 async function listNotifications(env: Env, userId: string, limit: number) {
   const rows = await env.DB.prepare(
     `SELECT id, user_id, type, title, body, data, read_at, created_at
@@ -136,11 +202,51 @@ async function listNotifications(env: Env, userId: string, limit: number) {
   )
     .bind(userId, cutoffIso(), limit)
     .all<NotificationRow>();
-  return (rows.results || []).map(toClientRow);
+  const own = (rows.results || []).map(toClientRow);
+  const followed = await listFollowedActivity(env, userId, limit, own);
+  if (!followed.length) return own;
+  return own.concat(followed)
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))
+    .slice(0, limit);
 }
 
-async function markRead(env: Env, userId: string, ids: string[] | null) {
+function splitIds(ids: string[]): { own: string[]; activity: string[] } {
+  const own: string[] = [];
+  const activity: string[] = [];
+  for (const id of ids) {
+    if (id.startsWith(ACTIVITY_PREFIX)) activity.push(id.slice(ACTIVITY_PREFIX.length));
+    else own.push(id);
+  }
+  return { own, activity };
+}
+
+/** Marks shared activity read up to `seenAt` (never moves it backwards). */
+async function markActivitySeen(env: Env, userId: string, seenAt: string) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO activity_state (user_id, seen_at, cleared_at) VALUES (?, ?, NULL)
+       ON CONFLICT (user_id) DO UPDATE SET seen_at = MAX(COALESCE(activity_state.seen_at, ''), excluded.seen_at)`,
+    ).bind(userId, seenAt).run();
+  } catch (err) {
+    console.warn('[notifications] activity seen failed', err);
+  }
+}
+
+async function markRead(env: Env, userId: string, allIds: string[] | null) {
   const now = new Date().toISOString();
+  // An empty list means "all", as before.
+  const split = allIds && allIds.length ? splitIds(allIds) : null;
+  if (split && split.activity.length) {
+    const placeholdersA = split.activity.map(() => '?').join(',');
+    const latest = await env.DB.prepare(
+      `SELECT MAX(created_at) AS at FROM activity WHERE id IN (${placeholdersA})`,
+    ).bind(...split.activity).first<{ at: string | null }>().catch(() => null);
+    if (latest?.at) await markActivitySeen(env, userId, latest.at);
+  } else if (!split) {
+    await markActivitySeen(env, userId, now);
+  }
+  const ids = split ? split.own : null;
+  if (split && !ids?.length) return { ok: true, read_at: now };
   if (ids && ids.length) {
     const placeholders = ids.map(() => '?').join(',');
     await env.DB.prepare(
@@ -166,6 +272,12 @@ async function markRead(env: Env, userId: string, ids: string[] | null) {
 }
 
 async function deleteOne(env: Env, userId: string, id: string) {
+  if (id.startsWith(ACTIVITY_PREFIX)) {
+    await env.DB.prepare(
+      'INSERT OR IGNORE INTO activity_hidden (user_id, activity_id, created_at) VALUES (?, ?, ?)',
+    ).bind(userId, id.slice(ACTIVITY_PREFIX.length), new Date().toISOString()).run();
+    return { ok: true, deleted: 1 };
+  }
   const result = await env.DB.prepare(
     `DELETE FROM notifications WHERE user_id = ? AND id = ?`,
   )
@@ -189,6 +301,19 @@ async function clearAllForUser(env: Env, userId: string) {
   )
     .bind(userId)
     .run();
+  // Shared activity rows stay for other followers; hide everything up to now for this user.
+  const now = new Date().toISOString();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO activity_state (user_id, seen_at, cleared_at) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET seen_at = excluded.seen_at, cleared_at = excluded.cleared_at`,
+      ).bind(userId, now, now),
+      env.DB.prepare('DELETE FROM activity_hidden WHERE user_id = ?').bind(userId),
+    ]);
+  } catch (err) {
+    console.warn('[notifications] activity clear failed', err);
+  }
   return { ok: true, deleted: result.meta.changes || 0 };
 }
 
