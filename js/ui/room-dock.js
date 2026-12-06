@@ -39,7 +39,6 @@
 
     var dockEl = null;
     var stageEl = null;
-    var titleEl = null;
     var leaveBtn = null;
 
     function ensureDom() {
@@ -52,19 +51,21 @@
             '<div class="room-dock__frame">' +
                 '<div class="room-dock__viewport"><div class="room-dock__stage"></div></div>' +
                 '<button type="button" class="room-dock__hit" aria-label="Return to room" title="Return to room"></button>' +
-                '<div class="room-dock__bar">' +
-                    '<span class="material-symbols-outlined room-dock__bar-icon" aria-hidden="true">groups</span>' +
-                    '<span class="room-dock__title">Room</span>' +
-                    '<span class="room-dock__hint">Click to return</span>' +
-                    '<button type="button" class="room-dock__leave" aria-label="Leave room" title="Leave room">' +
-                        '<span class="material-symbols-outlined" aria-hidden="true">close</span>' +
+                // Top-right controls, shown on hover. Inline SVGs: the icon font is a subset.
+                '<div class="room-dock__controls">' +
+                    '<button type="button" class="room-dock__btn room-dock__max" aria-label="Maximize room" title="Maximize">' +
+                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+                            '<path d="M14 4h6v6"/><path d="M20 4l-7 7"/><path d="M10 20H4v-6"/><path d="M4 20l7-7"/></svg>' +
+                    '</button>' +
+                    '<button type="button" class="room-dock__btn room-dock__leave" aria-label="Leave room" title="Leave room">' +
+                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
+                            '<path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg>' +
                         '<span class="room-dock__leave-label">Leave?</span>' +
                     '</button>' +
                 '</div>' +
             '</div>';
         document.body.appendChild(dockEl);
         stageEl = dockEl.querySelector('.room-dock__stage');
-        titleEl = dockEl.querySelector('.room-dock__title');
         leaveBtn = dockEl.querySelector('.room-dock__leave');
 
         // The scaled room is a picture: keep keyboard focus out of it. The router clears every
@@ -77,6 +78,10 @@
         }
 
         dockEl.querySelector('.room-dock__hit').addEventListener('click', function () { expand(); });
+        dockEl.querySelector('.room-dock__max').addEventListener('click', function (event) {
+            event.stopPropagation();
+            expand();
+        });
         leaveBtn.addEventListener('click', function (event) {
             event.stopPropagation();
             // Two clicks: the first arms the button, the second leaves.
@@ -102,7 +107,7 @@
         var rootStyle = document.documentElement.style;
         rootStyle.setProperty('--room-dock-w', Math.round(width) + 'px');
         rootStyle.setProperty('--room-dock-h', height + 'px');
-        rootStyle.setProperty('--room-dock-total-h', (height + 34) + 'px');
+        rootStyle.setProperty('--room-dock-total-h', height + 'px');
         stageEl.style.width = stageW + 'px';
         stageEl.style.height = stageH + 'px';
         stageEl.style.transform = 'scale(' + scale + ')';
@@ -125,9 +130,10 @@
     }
 
     function syncTitle() {
-        if (!titleEl) return;
+        if (!dockEl) return;
         var name = controller && typeof controller.getRoomName === 'function' ? controller.getRoomName() : '';
-        titleEl.textContent = name || 'Room';
+        var hit = dockEl.querySelector('.room-dock__hit');
+        if (hit) hit.setAttribute('aria-label', 'Return to ' + (name || 'the room'));
     }
 
     /** Room controller registers here on init. */
