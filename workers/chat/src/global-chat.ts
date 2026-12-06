@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { pruneActivity } from './activity';
 import { AdminFeed, cleanText, MAX_CONTACT_CHARS, MAX_REASON_CHARS } from './admin-feed';
 import { createUserReport, getChatProfile, getLevels, verifyUserToken, writeAudit, type ChatProfile, type Env, type LevelInfo } from './auth';
+import { announceDmDeleted, deleteDirectMessage } from './dm-store';
 import { CHAT_ACTIVITY_COOLDOWN_MS, cleanBody, createRateLimiter, GLOBAL_RETENTION_MS, HISTORY_PAGE, parseCursor } from './rules.mjs';
 import { ack, event, keepAlive, parseIncoming } from './socket';
 
@@ -28,6 +29,8 @@ const MAX_SOCKETS = 5000;
 const LEVEL_TTL_MS = 10 * 60_000;
 const RECENT_VERSION = 1;
 const REPORT_REASONS = ['Spam', 'Harassment', 'Hate speech', 'Inappropriate', 'Other'];
+/** One "typing" broadcast per person per this long (the client pings about every 3 s). */
+const TYPING_GAP_MS = 2500;
 
 function rowToMessage(row: Record<string, unknown>): GlobalMessage {
   return {
@@ -54,6 +57,7 @@ export class GlobalChat extends DurableObject<Env> {
   private contactLimiter = createRateLimiter({ count: 3, windowMs: 10 * 60_000 });
   private reported = new Set<string>();
   private activitySent = new Map<string, number>();
+  private typingAt = new Map<string, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -62,8 +66,12 @@ export class GlobalChat extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (new URL(request.url).pathname === '/internal/contact' && request.method === 'POST') {
+    const path = new URL(request.url).pathname;
+    if (path === '/internal/contact' && request.method === 'POST') {
       return this.handleContact(request);
+    }
+    if (path === '/internal/report' && request.method === 'POST') {
+      return this.handleDmReport(request);
     }
     if (request.headers.get('Upgrade') !== 'websocket') {
       return Response.json({ ok: true, service: 'usertypo-chat-global' });
@@ -101,6 +109,9 @@ export class GlobalChat extends DurableObject<Env> {
         return;
       case 'global.report':
         await this.handleReport(ws, msg.p, msg.id);
+        return;
+      case 'global.typing':
+        await this.handleTyping(ws, msg.id);
         return;
       case 'admin.history': {
         const profile = await this.currentProfile(ws);
@@ -199,6 +210,17 @@ export class GlobalChat extends DurableObject<Env> {
     if (!profile?.isAdmin) return ack(ws, id, { ok: false, error: 'forbidden' });
     const messageId = parseCursor(p.id);
     if (!messageId) return ack(ws, id, { ok: false, error: 'bad_id' });
+    if (p.kind === 'dm') {
+      // A flagged DM (from the Admin channel): gone for both people.
+      const deleted = await deleteDirectMessage(this.env, messageId);
+      ack(ws, id, { ok: true });
+      this.broadcastAdmins('admin.dm-deleted', { id: messageId });
+      if (deleted) {
+        this.ctx.waitUntil(announceDmDeleted(this.env, deleted));
+        await writeAudit(this.env, profile.userId, 'chat_dm_delete', deleted.from, { message_id: messageId, body: deleted.body });
+      }
+      return;
+    }
     const row = await this.env.CHAT_DB
       .prepare('UPDATE chat_global SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING user_id, body')
       .bind(Date.now(), messageId)
@@ -242,7 +264,7 @@ export class GlobalChat extends DurableObject<Env> {
     const author = { userId: String(row.user_id), publicId: String(row.public_id || ''), name: String(row.username) };
     const reporter = { userId: profile.userId, publicId: profile.publicId, name: profile.name };
     const entry = this.feed.add('report', `Flagged: ${reason}`, String(row.body), {
-      reason, note, messageId, messageAt: Number(row.created_at), author, reporter,
+      source: 'community', reason, note, messageId, messageAt: Number(row.created_at), author, reporter,
     });
     ack(ws, id, { ok: true });
     this.broadcastAdmins('admin.new', entry);
@@ -253,6 +275,43 @@ export class GlobalChat extends DurableObject<Env> {
       reason: 'Chat message',
       details: `${reason}${note ? ` — ${note}` : ''}\nCommunity chat message #${messageId} (${new Date(Number(row.created_at)).toISOString()}):\n${row.body}`,
     }));
+  }
+
+  /** A flagged DM, sent by the reporter's UserHub (which already checked and rate limited it). */
+  private async handleDmReport(request: Request): Promise<Response> {
+    let b: Record<string, unknown> = {};
+    try { b = await request.json() as Record<string, unknown>; } catch { /* empty */ }
+    const person = (v: unknown) => {
+      const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+      return { userId: cleanText(o.userId, 128), publicId: cleanText(o.publicId, 64), name: cleanText(o.name, 80) };
+    };
+    const reason = REPORT_REASONS.includes(String(b.reason)) ? String(b.reason) : 'Other';
+    const messageId = parseCursor(b.messageId);
+    const body = cleanText(b.body, 1000);
+    if (!messageId || !body) return Response.json({ ok: false, error: 'bad_request' }, { status: 400 });
+    const entry = this.feed.add('report', `Flagged DM: ${reason}`, body, {
+      source: 'dm',
+      reason,
+      note: cleanText(b.note, MAX_REASON_CHARS),
+      messageId,
+      messageAt: Number(b.messageAt) || 0,
+      author: person(b.author),
+      reporter: person(b.reporter),
+    });
+    this.broadcastAdmins('admin.new', entry);
+    return Response.json({ ok: true });
+  }
+
+  /** "X is typing..." for everyone else viewing Community. Signed-in posters only, throttled per person. */
+  private async handleTyping(ws: WebSocket, id: string): Promise<void> {
+    const profile = await this.currentProfile(ws);
+    if (!profile || profile.isBanned) return ack(ws, id, { ok: false, error: 'sign_in_required' });
+    const now = Date.now();
+    if (now - (this.typingAt.get(profile.userId) || 0) < TYPING_GAP_MS) return ack(ws, id, { ok: true });
+    this.typingAt.set(profile.userId, now);
+    if (this.typingAt.size > 5000) this.typingAt.clear();
+    ack(ws, id, { ok: true });
+    this.broadcast('global.typing', { userId: profile.userId, name: profile.name }, ws);
   }
 
   /** Contact-form copy from the gateway (POST /contact). Rate limited per IP. */

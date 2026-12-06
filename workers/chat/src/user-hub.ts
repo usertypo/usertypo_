@@ -2,9 +2,12 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   activityEnabled, countFollowers, dropFollows, fanOut, listFollowing, setActivityEnabled, setFollow, type ActivityKind, type ClientNotification,
 } from './activity';
+import { cleanText, MAX_REASON_CHARS } from './admin-feed';
 import {
-  blockExists, canDirectMessage, getChatProfile, getFriendIds, getPbSession, recordPresenceEdge, writeFollowerCounts, type ChatProfile, type Env,
+  blockExists, canDirectMessage, createUserReport, getChatProfile, getFriendIds, getPbSession, recordPresenceEdge, writeFollowerCounts,
+  type ChatProfile, type Env,
 } from './auth';
+import { announceDmDeleted, deleteDirectMessage } from './dm-store';
 import {
   activityAudience, aggregatePresence, CHAT_ACTIVITY_COOLDOWN_MS, chatText, cleanBody, cleanTabState, convKey, createRateLimiter,
   HISTORY_PAGE, parseCursor, PB_MAX_AGE_MS, pbText, pbThrottle, PRESENCE_GRACE_MS,
@@ -34,11 +37,17 @@ const FRIENDS_CHANGED_LIMIT = { count: 10, windowMs: 10_000 };
 const FOLLOW_LIMIT = { count: 30, windowMs: 60_000 };
 const PB_SHARE_LIMIT = { count: 10, windowMs: 60_000 };
 const SHARED_PB_MEMORY = 50;
+/** Typing pings: the client sends at most one every ~3 s while typing. */
+const TYPING_LIMIT = { count: 40, windowMs: 60_000 };
+const REPORT_LIMIT = { count: 5, windowMs: 10 * 60_000 };
+const DELETE_LIMIT = { count: 30, windowMs: 60_000 };
+const REPORT_REASONS = ['Spam', 'Harassment', 'Hate speech', 'Inappropriate', 'Other'];
 
 /**
  * One per signed-in user (`user:<clerkId>`). Holds that user's live sockets.
  *
- * - Chat: `dm.*` / `conv.*`.
+ * - Chat: `dm.*` / `conv.*`. Senders can delete their own DMs (gone for both people); the recipient can
+ *   flag one, which lands in the Admin channel (GlobalChat). `dm.typing` pings the friend's tabs.
  * - Presence: each tab reports online (visible) or away (background). The user is
  *   online if any tab is visible, away if all are hidden, and offline once no tab
  *   has been connected for PRESENCE_GRACE_MS. Only changes are sent, hub to hub,
@@ -54,6 +63,9 @@ export class UserHub extends DurableObject<Env> {
   private friendsLimiter = createRateLimiter(FRIENDS_CHANGED_LIMIT);
   private followLimiter = createRateLimiter(FOLLOW_LIMIT);
   private pbLimiter = createRateLimiter(PB_SHARE_LIMIT);
+  private typingLimiter = createRateLimiter(TYPING_LIMIT);
+  private reportLimiter = createRateLimiter(REPORT_LIMIT);
+  private deleteLimiter = createRateLimiter(DELETE_LIMIT);
   private profile: { value: ChatProfile; at: number } | null = null;
   private permissions = new Map<string, { ok: boolean; at: number }>();
 
@@ -72,6 +84,24 @@ export class UserHub extends DurableObject<Env> {
       if (message && this.ctx.getWebSockets().length) {
         const unread = await this.unreadTotal(message.to);
         this.broadcast('dm.new', { message, unread });
+      }
+      return Response.json({ ok: true });
+    }
+
+    // A friend is typing to this user (sent by their hub).
+    if (url.pathname === '/internal/typing' && request.method === 'POST') {
+      const body = await request.json() as { from?: string };
+      const from = String(body.from || '');
+      if (from) this.broadcast('dm.typing', { from });
+      return Response.json({ ok: true });
+    }
+
+    // A DM in one of this user's conversations was deleted (by its sender or an admin).
+    if (url.pathname === '/internal/dm-deleted' && request.method === 'POST') {
+      const body = await request.json() as { userId?: string; peerId?: string; id?: number; last?: unknown };
+      const userId = String(body.userId || '');
+      if (userId && this.ctx.getWebSockets().length) {
+        this.broadcast('dm.deleted', { id: Number(body.id), peerId: String(body.peerId || ''), last: body.last || null, unread: await this.unreadTotal(userId) });
       }
       return Response.json({ ok: true });
     }
@@ -187,6 +217,15 @@ export class UserHub extends DurableObject<Env> {
         return;
       case 'dm.send':
         await this.handleSend(ws, userId, peerId, msg.p.body, msg.id);
+        return;
+      case 'dm.typing':
+        await this.handleTyping(ws, userId, peerId, msg.id);
+        return;
+      case 'dm.delete':
+        await this.handleDelete(ws, userId, peerId, parseCursor(msg.p.id), msg.id);
+        return;
+      case 'dm.report':
+        await this.handleReport(ws, userId, peerId, msg.p, msg.id);
         return;
       case 'presence.set':
         ws.serializeAttachment({ userId, state: cleanTabState(msg.p.state) } satisfies Attachment);
@@ -408,6 +447,75 @@ export class UserHub extends DurableObject<Env> {
         body: JSON.stringify({ message }),
       }).catch((err) => console.warn('[chat] deliver failed', err)),
     );
+  }
+
+  /** "Typing..." for the friend's open tabs. Friends only. */
+  private async handleTyping(ws: WebSocket, userId: string, peerId: string, id: string): Promise<void> {
+    if (!peerId || peerId === userId) return ack(ws, id, { ok: false, error: 'bad_peer' });
+    if (!this.typingLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+    if (!await this.allowed(userId, peerId)) return ack(ws, id, { ok: false, error: 'not_friends' });
+    ack(ws, id, { ok: true });
+    this.ctx.waitUntil(this.hub(peerId).fetch('https://chat.internal/internal/typing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: userId }),
+    }).catch(() => { /* typing is best effort */ }));
+  }
+
+  /** The sender deletes their own message: gone for both people, everywhere. */
+  private async handleDelete(ws: WebSocket, userId: string, peerId: string, messageId: number, id: string): Promise<void> {
+    if (!peerId || !messageId) return ack(ws, id, { ok: false, error: 'bad_id' });
+    if (!this.deleteLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+    const deleted = await deleteDirectMessage(this.env, messageId, userId);
+    if (!deleted) return ack(ws, id, { ok: false, error: 'not_found' });
+    const unread = await this.unreadTotal(userId);
+    ack(ws, id, { ok: true, last: deleted.last });
+    this.broadcast('dm.deleted', { id: messageId, peerId: deleted.to, last: deleted.last, unread }, ws);
+    this.ctx.waitUntil(announceDmDeleted(this.env, deleted, userId));
+  }
+
+  /** The recipient flags a DM. It goes to the Admin channel (with the message and its sender) and user_reports. */
+  private async handleReport(ws: WebSocket, userId: string, peerId: string, p: Record<string, unknown>, id: string): Promise<void> {
+    const messageId = parseCursor(p.id);
+    if (!peerId || !messageId) return ack(ws, id, { ok: false, error: 'bad_id' });
+    const reason = REPORT_REASONS.includes(String(p.reason)) ? String(p.reason) : 'Other';
+    const note = cleanText(p.note, MAX_REASON_CHARS);
+    if (reason === 'Other' && !note) return ack(ws, id, { ok: false, error: 'reason_required' });
+    const seenKey = `reported:${messageId}`;
+    if (await this.ctx.storage.get(seenKey)) return ack(ws, id, { ok: true, duplicate: true });
+    if (!this.reportLimiter.hit(userId)) return ack(ws, id, { ok: false, error: 'rate_limited' });
+
+    const row = await this.env.CHAT_DB
+      .prepare('SELECT id, sender_id, recipient_id, body, created_at FROM chat_dm WHERE id = ? AND conv_key = ? AND deleted_at IS NULL')
+      .bind(messageId, convKey(userId, peerId))
+      .first<{ id: number; sender_id: string; recipient_id: string; body: string; created_at: number }>();
+    if (!row) return ack(ws, id, { ok: false, error: 'not_found' });
+    // Only messages sent to you can be flagged.
+    if (String(row.sender_id) === userId) return ack(ws, id, { ok: false, error: 'own_message' });
+
+    const [reporterProfile, authorProfile] = await Promise.all([
+      this.ownProfile(userId),
+      getChatProfile(this.env, String(row.sender_id)).catch(() => null),
+    ]);
+    const author = { userId: String(row.sender_id), publicId: authorProfile?.publicId || '', name: authorProfile?.name || 'Unknown player' };
+    const reporter = { userId, publicId: reporterProfile.publicId, name: reporterProfile.name };
+    const res = await this.env.GLOBAL_CHAT.get(this.env.GLOBAL_CHAT.idFromName('global')).fetch('https://chat.internal/internal/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: 'dm', reason, note, messageId, messageAt: Number(row.created_at), body: String(row.body), author, reporter,
+      }),
+    }).catch(() => null);
+    if (!res || !res.ok) return ack(ws, id, { ok: false, error: 'report_failed' });
+    await this.ctx.storage.put(seenKey, Date.now());
+    ack(ws, id, { ok: true });
+    this.ctx.waitUntil(createUserReport(this.env, {
+      reporterUserId: userId,
+      reportedUserId: author.userId,
+      reportedPublicId: author.publicId,
+      reason: 'Chat message',
+      details: `${reason}${note ? ` (${note})` : ''}\nDirect message #${messageId} (${new Date(Number(row.created_at)).toISOString()}):\n${row.body}`,
+    }));
   }
 
   // Memory is wiped when the object hibernates between messages, so these caches are

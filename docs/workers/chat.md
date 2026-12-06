@@ -16,11 +16,21 @@ Frontend: `js/api/chat.js` (`window.usertypoChat`) and `js/ui/chat-box.js` (`win
 ## Protocol
 
 - `wss://…/global/ws` — anyone. Server sends `global.init` (latest 50). Optional `{t:'auth', p:{token}}` to post.
-  Requests: `global.history {before}`, `global.send {body}`, `global.delete {id}` (admins). Events: `global.new`, `global.deleted`.
+  Requests: `global.history {before}`, `global.send {body}`, `global.delete {id}` (admins; `{id, kind:'dm'}` deletes a flagged DM), `global.typing`.
+  Events: `global.new`, `global.deleted`, `global.typing {userId, name}`.
 - `wss://…/user/ws` — subprotocols `['usertypo-chat', <Clerk session token>]`; the gateway verifies the token and routes to `user:<id>`.
-  Requests: `conv.list`, `dm.history {peerId, before}`, `dm.send {peerId, body}`, `dm.read {peerId}`. Events: `hub.ready`, `dm.new`, `dm.read`.
+  Requests: `conv.list`, `dm.history {peerId, before}`, `dm.send {peerId, body}`, `dm.read {peerId}`, `dm.typing {peerId}`,
+  `dm.delete {peerId, id}` (your own message; gone for both people), `dm.report {peerId, id, reason, note}` (a message sent to you).
+  Events: `hub.ready`, `dm.new`, `dm.read`, `dm.typing {from}`, `dm.deleted {id, peerId, last, unread}`.
 
-Rules (`src/rules.mjs`, unit-tested in `test/chat.test.js`): 1–500 characters, control/bidi characters stripped, 5 messages per 10 s per user. Banned users can't send. DMs need an existing friendship and no block. Admins (`ADMIN_PUBLIC_IDS`) can delete Community posts; deletions are written to `admin_audit_log`. Reports go through the admin worker's `POST /reports`.
+Rules (`src/rules.mjs`, unit-tested in `test/chat.test.js`): 1–500 characters, control/bidi characters stripped, 5 messages per 10 s per user.
+Bad words in English, Hindi (Devanagari and Latin spelling) and Telugu (Telugu script and Latin spelling) are replaced with `*` when a
+message is sent (`src/profanity.mjs`, also used by room chat). Matching is case-insensitive and sees through look-alike characters
+(`N1GG@`), dots between letters (`f.u.c.k`), repeated letters and zero-width characters. Short or ambiguous words only match as whole
+words, so words like "class", "Gandhi" and "dengue" are left alone. Messages stored before the filter existed are not changed.
+
+Typing: clients ping at most every 3 s while typing; the other side shows "X is typing…" for 5 s after the last ping or until the
+message arrives. DM pings go hub to hub (friends only); Community pings are broadcast to everyone viewing, at most one per person per 2.5 s. Banned users can't send. DMs need an existing friendship and no block. Admins (`ADMIN_PUBLIC_IDS`) can delete Community posts; deletions are written to `admin_audit_log`. Reports go through the admin worker's `POST /reports`.
 
 ## Setup
 
@@ -62,6 +72,9 @@ D1 Free: 100k rows written/day (a DM is about 3 rows, a Community post 1). Durab
 Admins (`ADMIN_PUBLIC_IDS`) see an **Admin** row above Community in the chat box. It rides on the Community socket and lists:
 
 - **Flagged Community messages**: `global.report {id, reason, note}` (reason is Spam, Harassment, Hate speech, Inappropriate or Other; Other needs a note). Each flag is also written to `user_reports` so it still shows in the admin panel. Limit: 5 flags per user per 10 minutes.
+- **Flagged DMs**: `dm.report` on the reporter's `UserHub` checks the message was sent to them, then posts it to `GlobalChat`
+  `/internal/report`. The card shows the message, who sent it and who flagged it, with a Delete button (`global.delete {id, kind:'dm'}`).
+  Also written to `user_reports`. Limit: 5 flags per user per 10 minutes.
 - **Contact-form messages**: `js/ui/contact.js` POSTs a copy to `POST /contact` (allowed origins only, 3 per IP per 10 minutes) alongside the formsubmit.co email.
 
 Entries are stored in the `GlobalChat` Durable Object's own SQLite storage (`admin_feed` table), not D1. Admin sockets get `admin.new` live; `admin.history {before}` pages back. Admins keep the Community socket open while signed in, so the header dot lights up for new entries.

@@ -1,6 +1,8 @@
 // Pure chat rules shared by the chat worker and `test/chat.test.js`.
 // Keep this file dependency-free plain JS.
 
+import { maskProfanity } from './profanity.mjs';
+
 export const MAX_BODY_CHARS = 500;
 export const RATE_LIMIT_COUNT = 5;
 export const RATE_LIMIT_WINDOW_MS = 10_000;
@@ -11,7 +13,7 @@ export const GLOBAL_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
 const STRIP_RE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F‪-‮⁦-⁩]/g;
 
 /**
- * Normalise a message body.
+ * Normalise a message body (and mask filtered words).
  * @param {unknown} input
  * @returns {{ ok: true, body: string } | { ok: false, error: 'empty' | 'too_long' }}
  */
@@ -21,6 +23,8 @@ export function cleanBody(input) {
   body = body.replace(/\n{3,}/g, '\n\n').trim();
   if (!body) return { ok: false, error: 'empty' };
   if ([...body].length > MAX_BODY_CHARS) return { ok: false, error: 'too_long' };
+  // Bad words (English, Hindi, Telugu) become asterisks; see profanity.mjs.
+  body = maskProfanity(body);
   return { ok: true, body };
 }
 

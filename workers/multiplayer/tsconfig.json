@@ -6,6 +6,7 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types"],
     "resolveJsonModule": true,
+    "allowJs": true,
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true

@@ -834,25 +834,35 @@
             box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
             flex-shrink: 0;
         }
-        /* Main colour by default, secondary colour on hover (beats .menu-btn:hover). */
+        /* Same look and hover as the menu button beside it (.expanding-bubble / .bubble-toggle-icon). */
+        #header-chat-btn {
+            transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+        }
         #header-chat-btn,
-        #header-chat-btn.is-active { color: var(--theme-primary, #ffffff) !important; text-shadow: none; }
-        #header-chat-btn:hover,
-        #header-chat-btn:focus-visible { color: var(--theme-text, #cccccc) !important; text-shadow: none; }
+        #header-chat-btn.is-active,
+        #header-chat-btn:focus,
+        #header-chat-btn:active { color: var(--theme-primary, #ffffff) !important; text-shadow: none; }
         #header-chat-btn .header-chat-icon {
             width: 1.12rem;
             height: 1.12rem;
-            transition: transform 0.2s ease;
+            filter: drop-shadow(0 0 10px rgba(var(--theme-primary-rgb), calc(0.6 * var(--glow-intensity, 1))));
+            transition: color 0.2s ease, filter 0.2s ease;
         }
-        #header-chat-btn:hover .header-chat-icon { transform: scale(1.06); }
+        #header-chat-btn:hover {
+            border-color: rgba(255, 255, 255, 0.2) !important;
+            box-shadow: 0 0 15px rgba(var(--theme-primary-rgb), calc(0.25 * var(--glow-intensity, 1))), 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+            color: var(--theme-fg-strong, #ffffff) !important;
+        }
+        #header-chat-btn:hover .header-chat-icon {
+            filter: drop-shadow(0 0 10px rgba(var(--theme-primary-rgb), calc(0.35 * var(--glow-intensity, 1))));
+        }
         /* Menu open: the bubble grows over the chat button, so drop the button's own glass
            and keep just the icon on top, sitting in the menu's top row next to the X. */
-        #header-chat-btn { transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease; }
         #header-left:has(#expanding-bubble.is-open) #header-chat-btn {
             z-index: 41;
             background: transparent !important;
-            border-color: transparent;
-            box-shadow: none;
+            border-color: transparent !important;
+            box-shadow: none !important;
             -webkit-backdrop-filter: none !important;
             backdrop-filter: none !important;
         }
@@ -986,6 +996,82 @@
         #chat-send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
         #chat-composer-note { flex-shrink: 0; padding: 1rem; text-align: center; font-size: 0.875rem; color: var(--theme-text-muted, #94a3b8); border-top: 1px solid rgba(255, 255, 255, 0.08); }
         #chat-composer-note a { color: var(--theme-primary, #fff); font-weight: 700; }
+        /* ---- Emoji button (corner of the message field), emoji picker, typing indicator ----
+           Shared by the header chat box and room chat (js/ui/emoji-picker.js). */
+        #chat-composer, #room-chat-form { position: relative; }
+        .chat-input-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+        .chat-input-wrap > textarea { flex: 1; min-width: 0; padding-right: 2.75rem !important; }
+        .chat-emoji-btn {
+            position: absolute; right: 0.35rem; bottom: 0.35rem;
+            width: 2rem; height: 2rem; border-radius: 9999px; border: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-text-muted, #94a3b8); background: transparent; cursor: pointer;
+            transition: color 0.15s ease, background-color 0.15s ease;
+        }
+        .chat-emoji-btn:hover, .chat-emoji-btn.is-active {
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+        }
+        .chat-emoji-btn .chat-emoji-icon { width: 1.25rem; height: 1.25rem; }
+        .emoji-picker {
+            position: absolute; right: 0.75rem; bottom: calc(100% + 0.5rem); z-index: 30;
+            width: min(20rem, calc(100% - 1.5rem)); height: min(17rem, 60vh);
+            display: flex; flex-direction: column; overflow: hidden;
+            border-radius: 1.25rem; border: 1px solid rgba(255, 255, 255, 0.1);
+            background: var(--theme-menu-bg, rgba(15, 15, 25, 0.92));
+            -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+        .emoji-picker[hidden] { display: none; }
+        .emoji-picker, .emoji-tab, .emoji-cell { font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+        .emoji-tabs {
+            display: flex; gap: 0.15rem; padding: 0.4rem 0.5rem; flex-shrink: 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08); overflow-x: auto; scrollbar-width: none;
+        }
+        .emoji-tabs::-webkit-scrollbar { display: none; }
+        .emoji-tab {
+            width: 2rem; height: 2rem; flex-shrink: 0; border: 0; border-radius: 9999px; background: transparent;
+            font-size: 1.05rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+            opacity: 0.55; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease;
+        }
+        .emoji-tab:hover { opacity: 1; background: rgba(255, 255, 255, 0.06); }
+        .emoji-tab.is-active { opacity: 1; background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.16); }
+        .emoji-grid {
+            flex: 1; min-height: 0; overflow-y: auto; padding: 0.4rem 0.5rem 0.6rem;
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(2.15rem, 1fr)); align-content: start; gap: 0.1rem;
+            scrollbar-width: thin; scrollbar-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35) transparent;
+        }
+        .emoji-cell {
+            height: 2.15rem; border: 0; border-radius: 9999px; background: transparent; cursor: pointer;
+            font-size: 1.3rem; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+            transition: background-color 0.1s ease, transform 0.1s ease;
+        }
+        .emoji-cell:hover, .emoji-cell:focus-visible { background: rgba(255, 255, 255, 0.08); transform: scale(1.12); outline: none; }
+        .chat-typing {
+            position: absolute; left: 1.25rem; bottom: calc(100% + 0.4rem); z-index: 5;
+            display: inline-flex; align-items: center; gap: 0.45rem; max-width: calc(100% - 2.5rem);
+            padding: 0.25rem 0.75rem; border-radius: 9999px; pointer-events: none;
+            font-size: 0.72rem; color: var(--theme-text-muted, #94a3b8);
+            background: var(--theme-menu-bg, rgba(15, 15, 25, 0.9));
+            -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .chat-typing[hidden] { display: none; }
+        .chat-typing-dots { display: inline-flex; gap: 3px; flex-shrink: 0; }
+        .chat-typing-dots i {
+            width: 5px; height: 5px; border-radius: 9999px; background: var(--theme-primary, #fff);
+            animation: chat-typing-bounce 1.2s infinite ease-in-out;
+        }
+        .chat-typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+        .chat-typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+        @keyframes chat-typing-bounce {
+            0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+            30% { transform: translateY(-3px); opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) { .chat-typing-dots i { animation: none; opacity: 0.7; } }
+        .chat-admin-chips { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
+        .chat-admin-chip.is-where { color: var(--theme-text, #e2e8f0); background: rgba(255, 255, 255, 0.08); }
         .chat-scroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
         .chat-scroll:hover { scrollbar-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35) transparent; }
         .chat-scroll::-webkit-scrollbar { width: 6px; }
@@ -1930,7 +2016,13 @@
                     </div>
                     <div id="chat-messages" class="chat-scroll" aria-live="polite"></div>
                     <form id="chat-composer" autocomplete="off">
-                        <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message" aria-label="Message"></textarea>
+                        <div id="chat-typing" class="chat-typing" aria-live="polite" hidden></div>
+                        <div class="chat-input-wrap">
+                            <textarea id="chat-input" rows="1" maxlength="500" placeholder="Type a message" aria-label="Message"></textarea>
+                            <button type="button" id="chat-emoji-btn" class="chat-emoji-btn" aria-label="Emoji" title="Emoji">
+                                <svg class="chat-emoji-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"></path></svg>
+                            </button>
+                        </div>
                         <span id="chat-counter">0/500</span>
                         <button type="submit" id="chat-send-btn" aria-label="Send">
                             <span class="material-symbols-outlined">send</span>
@@ -2347,9 +2439,10 @@
     <script src="js/api/presence.js?v=6"></script>
     <script src="js/api/notifications.js?v=21"></script>
     <script src="js/api/friend-online-notify.js?v=5"></script>
-    <script src="js/api/chat.js?v=7"></script>
+    <script src="js/api/chat.js?v=8"></script>
     <script src="js/api/admin.js?v=16"></script>
-    <script src="js/ui/chat-box.js?v=7"></script>
+    <script src="js/ui/emoji-picker.js?v=1"></script>
+    <script src="js/ui/chat-box.js?v=8"></script>
     <script src="js/ui/player-actions.js?v=1"></script>
     <script src="js/api/dwell.js?v=3"></script>
     <script src="js/ui/announcement.js?v=6"></script>
@@ -2357,9 +2450,9 @@
     <script src="js/ui/home-tour.js?v=10"></script>
     <script src="js/ui/custom-text.js?v=5"></script>
     <!-- room-race / dual-race / performance-chart / avatar-editor load on demand via router. -->
-    <script src="js/api/multiplayer.js?v=63"></script>
+    <script src="js/api/multiplayer.js?v=64"></script>
     <script src="dual.js?v=15"></script>
-    <script src="js/page-fragments.js?v=424"></script>
+    <script src="js/page-fragments.js?v=425"></script>
     <script src="js/page-scrollbar.js?v=2"></script>
     <script src="js/router.js?v=151"></script>
 

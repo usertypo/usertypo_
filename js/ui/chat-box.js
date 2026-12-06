@@ -27,6 +27,13 @@
     var threadCache = {};
     var COMMUNITY_CACHE_KEY = 'usertypo.chat.community.v1';
     var pendingSeq = 0;
+    // "X is typing…": threadKey → { userId: { name, until } }. Pings arrive about every 3 s while someone types.
+    var typers = {};
+    var TYPING_SHOW_MS = 5000;
+    var TYPING_SEND_MS = 3000;
+    var typingTimer = 0;
+    var lastTypingSent = 0;
+    var emoji = null; // emoji picker for the message field
     try {
         var savedCommunity = JSON.parse(localStorage.getItem(COMMUNITY_CACHE_KEY) || 'null');
         if (Array.isArray(savedCommunity)) threadCache[COMMUNITY] = savedCommunity;
@@ -176,6 +183,8 @@
         var btn = document.getElementById('header-chat-btn');
         if (btn) btn.classList.remove('is-active');
         closeDialog();
+        if (emoji) emoji.close();
+        renderTyping();
         if (chat()) chat().releaseGlobal();
     }
 
@@ -271,11 +280,14 @@
         var c = chat();
         current = target;
         thread = { key: target, messages: [], oldestId: 0, hasMore: true, loading: false };
+        lastTypingSent = 0;
+        if (emoji) emoji.close();
         els.messages.innerHTML = '';
         els.body.setAttribute('data-pane', 'thread');
         renderList();
         renderThreadHeader();
         renderComposer();
+        renderTyping();
         // Show what we had last time straight away; fresh messages merge in when they arrive.
         var cached = threadCache[target];
         if (cached && cached.length && (target !== ADMIN || isAdmin())) {
@@ -368,11 +380,17 @@
         var m = e.meta || {};
         var head, rows = '', actions = '';
         if (e.kind === 'report') {
-            head = '<span class="chat-admin-chip is-report"><span class="material-symbols-outlined">flag</span>' + esc(m.reason || 'Flag') + '</span>';
-            rows += '<div class="chat-admin-row"><span>Message by</span>' + personLink(m.author) + '</div>';
+            var dm = m.source === 'dm';
+            head = '<span class="chat-admin-chips"><span class="chat-admin-chip is-report"><span class="material-symbols-outlined">flag</span>' + esc(m.reason || 'Flag') + '</span>' +
+                '<span class="chat-admin-chip is-where"><span class="material-symbols-outlined">' + (dm ? 'mail' : 'forum') + '</span>' + (dm ? 'Direct message' : 'Community') + '</span></span>';
+            rows += '<div class="chat-admin-row"><span>' + (dm ? 'Sent by' : 'Message by') + '</span>' + personLink(m.author) + '</div>';
             rows += '<div class="chat-admin-row"><span>Flagged by</span>' + personLink(m.reporter) + '</div>';
+            if (m.messageAt) rows += '<div class="chat-admin-row"><span>Sent</span><span>' + esc(timeLabel(m.messageAt)) + '</span></div>';
             if (m.note) rows += '<div class="chat-admin-row"><span>Why</span><em>' + esc(m.note) + '</em></div>';
-            if (m.messageId) actions += '<button type="button" class="chat-admin-btn" data-chat-delete="' + Number(m.messageId) + '"><span class="material-symbols-outlined">delete</span>Delete message</button>';
+            if (m.messageId) {
+                actions += '<button type="button" class="chat-admin-btn" data-chat-delete="' + Number(m.messageId) + '"' + (dm ? ' data-chat-kind="dm"' : '') +
+                    '><span class="material-symbols-outlined">delete</span>Delete message</button>';
+            }
         } else {
             head = '<span class="chat-admin-chip is-contact"><span class="material-symbols-outlined">mail</span>' + esc(m.problem || e.title || 'Contact') + '</span>';
             rows += '<div class="chat-admin-row"><span>From</span><span class="chat-admin-person">' + esc(m.name || '') + '</span></div>';
@@ -405,10 +423,15 @@
                     : '<span class="chat-line-name">' + esc(m.name) + '</span>';
             }
         }
+        var flagBtn = '<button type="button" class="chat-msg-action" data-chat-report="' + m.id + '" title="Flag message" aria-label="Flag message"><span class="material-symbols-outlined">flag</span></button>';
+        var deleteBtn = '<button type="button" class="chat-msg-action" data-chat-delete="' + m.id + '" title="Delete message" aria-label="Delete message"><span class="material-symbols-outlined">delete</span></button>';
         if (community) {
             var auth = chat().getState().globalAuth;
-            if (!mine && signedIn()) actions += '<button type="button" class="chat-msg-action" data-chat-report="' + m.id + '" title="Report"><span class="material-symbols-outlined">flag</span></button>';
-            if (auth.isAdmin) actions += '<button type="button" class="chat-msg-action" data-chat-delete="' + m.id + '" title="Delete"><span class="material-symbols-outlined">delete</span></button>';
+            if (!mine && signedIn()) actions += flagBtn;
+            if (auth.isAdmin) actions += deleteBtn;
+        } else {
+            // DMs: delete your own messages (for both of you), flag theirs.
+            actions += mine ? deleteBtn : flagBtn;
         }
         return '<div class="chat-line' + (mine ? ' is-mine' : '') + (grouped ? ' is-grouped' : '') + (m.pending ? ' is-pending' : '') + '" data-msg-id="' + m.id + '">' +
             avatarHtml +
@@ -501,6 +524,54 @@
         autosize();
     }
 
+    // ---------- typing ----------
+
+    /** Tells the other side we're typing (at most every TYPING_SEND_MS). */
+    function noteTyping() {
+        if (!els.input.value.trim() || !signedIn() || !canSend().ok) return;
+        var now = Date.now();
+        if (now - lastTypingSent < TYPING_SEND_MS) return;
+        lastTypingSent = now;
+        if (current === COMMUNITY) chat().typingGlobal();
+        else if (current !== ADMIN) chat().typingDm(current);
+    }
+
+    function setTyper(key, userId, name) {
+        (typers[key] = typers[key] || {})[userId] = { name: name, until: Date.now() + TYPING_SHOW_MS };
+        renderTyping();
+    }
+
+    function clearTyper(key, userId) {
+        if (typers[key] && typers[key][userId]) {
+            delete typers[key][userId];
+            renderTyping();
+        }
+    }
+
+    function renderTyping() {
+        if (!els.typing) return;
+        clearTimeout(typingTimer);
+        var now = Date.now();
+        var map = typers[current] || {};
+        var names = [];
+        var next = Infinity;
+        Object.keys(map).forEach(function (id) {
+            if (map[id].until <= now) { delete map[id]; return; }
+            names.push(map[id].name);
+            next = Math.min(next, map[id].until);
+        });
+        if (!isOpen || !names.length) {
+            els.typing.hidden = true;
+            return;
+        }
+        var text = names.length === 1 ? names[0] + ' is typing'
+            : names.length === 2 ? names[0] + ' and ' + names[1] + ' are typing'
+                : 'Several people are typing';
+        els.typing.innerHTML = '<span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + esc(text) + '…</span>';
+        els.typing.hidden = false;
+        typingTimer = setTimeout(renderTyping, next - now + 50);
+    }
+
     /** Sends right away on screen; the server's copy replaces it when the ack arrives. */
     async function submit(ev) {
         if (ev) ev.preventDefault();
@@ -515,6 +586,8 @@
         };
         els.input.value = '';
         updateCounter();
+        lastTypingSent = 0;
+        if (emoji) emoji.close();
         els.input.focus();
         if (target === current) {
             addMessages([temp], false);
@@ -614,6 +687,7 @@
     }
 
     var REPORT_ERRORS = {
+        report_failed: 'Couldn’t flag the message. Please try again.',
         reason_required: 'Tell us why you’re flagging this message.',
         rate_limited: 'You’ve flagged a lot of messages. Try again in a few minutes.',
         own_message: 'You can’t flag your own message.',
@@ -624,12 +698,14 @@
     function report(messageId) {
         var m = thread.messages.find(function (x) { return x.id === messageId; });
         if (!m) return;
+        var dmPeer = current !== COMMUNITY && current !== ADMIN ? current : '';
+        var authorName = dmPeer ? friendName(friendById(dmPeer)) : m.name;
         var chips = REPORT_REASONS.map(function (r, i) {
             return '<label class="chat-reason"><input type="radio" name="chat-reason" value="' + esc(r) + '"' + (i === 0 ? ' checked' : '') + '><span>' + esc(r) + '</span></label>';
         }).join('');
         openDialog({
             title: 'Flag message',
-            text: 'Why are you flagging this message from ' + m.name + '?',
+            text: 'Why are you flagging this message from ' + authorName + '? Admins will see it and who sent it.',
             html: '<blockquote class="chat-dialog-quote">' + esc(m.body.length > 160 ? m.body.slice(0, 160) + '…' : m.body) + '</blockquote>' +
                 '<div class="chat-reasons">' + chips + '</div>' +
                 '<textarea class="chat-dialog-input" rows="3" maxlength="300" placeholder="Add details (optional, required for Other)"></textarea>',
@@ -640,14 +716,44 @@
                 var reason = picked ? picked.value : 'Other';
                 var note = dlg.querySelector('.chat-dialog-input').value.trim();
                 if (reason === 'Other' && !note) return REPORT_ERRORS.reason_required;
-                var res = await chat().reportGlobal(messageId, reason, note);
+                var res = dmPeer ? await chat().reportDm(dmPeer, messageId, reason, note) : await chat().reportGlobal(messageId, reason, note);
                 if (!res || !res.ok) return REPORT_ERRORS[(res && res.error) || ''] || 'Couldn’t flag the message. Please try again.';
                 toast('Thanks — the message was flagged for review.');
             },
         });
     }
 
-    function removeMessage(messageId) {
+    function removeMessage(messageId, kind) {
+        if (current === ADMIN && kind === 'dm') {
+            openDialog({
+                title: 'Delete direct message?',
+                text: 'This removes the flagged message for both people in the chat.',
+                confirm: 'Delete',
+                danger: true,
+                onConfirm: async function () {
+                    var res = await chat().adminDeleteDm(messageId);
+                    if (!res || !res.ok) return 'Delete failed. Please try again.';
+                    markAdminDeleted(messageId, 'dm');
+                    toast('Message deleted.');
+                },
+            });
+            return;
+        }
+        if (current !== COMMUNITY && current !== ADMIN) {
+            var peer = current;
+            openDialog({
+                title: 'Delete message?',
+                text: 'This removes the message for you and ' + friendName(friendById(peer)) + '.',
+                confirm: 'Delete',
+                danger: true,
+                onConfirm: async function () {
+                    var res = await chat().deleteDm(peer, messageId);
+                    if (!res || !res.ok) return res && res.error === 'not_found' ? 'That message was already deleted.' : 'Delete failed. Please try again.';
+                    dropDm(peer, messageId, res.last);
+                },
+            });
+            return;
+        }
         openDialog({
             title: 'Delete message?',
             text: 'This removes the message from Community for everyone.',
@@ -659,6 +765,27 @@
                 toast('Message deleted.');
             },
         });
+    }
+
+    /** A DM is gone (deleted by its sender or an admin): drop it from the thread, cache and list preview. */
+    function dropDm(peer, messageId, last) {
+        if (threadCache[peer]) threadCache[peer] = threadCache[peer].filter(function (m) { return m.id !== messageId; });
+        if (convs[peer]) {
+            convs[peer].lastBody = last && last.body ? last.body : '';
+            if (last && last.at) convs[peer].lastAt = last.at;
+        }
+        if (thread.key === peer) {
+            thread.messages = thread.messages.filter(function (m) { return m.id !== messageId; });
+            if (isOpen) renderMessages(true);
+        }
+        if (isOpen) renderList();
+    }
+
+    /** Admin channel: the card's Delete button becomes "Message deleted". */
+    function markAdminDeleted(messageId, kind) {
+        if (!isOpen || current !== ADMIN) return;
+        var sel = '[data-chat-delete="' + Number(messageId) + '"]' + (kind === 'dm' ? '[data-chat-kind="dm"]' : ':not([data-chat-kind="dm"])');
+        els.messages.querySelectorAll(sel).forEach(function (btn) { btn.outerHTML = '<span class="chat-admin-done">Message deleted</span>'; });
     }
 
     // ---------- live events ----------
@@ -700,15 +827,28 @@
             else toast((e.kind === 'report' ? 'Message flagged: ' : 'Contact: ') + String(e.body || '').slice(0, 60));
         });
         c.on('global.new', function (m) {
+            if (m && m.userId) clearTyper(COMMUNITY, m.userId);
             if (!isOpen || current !== COMMUNITY) return;
             var stick = nearBottom();
             addMessages([m], false);
             renderMessages(!stick);
         });
+        c.on('admin.dm-deleted', function (p) { markAdminDeleted(p.id, 'dm'); });
+        c.on('dm.deleted', function (p) {
+            if (p && p.id && p.peerId) dropDm(p.peerId, Number(p.id), p.last);
+        });
+        c.on('global.typing', function (p) {
+            if (!p || !p.userId || p.userId === c.getState().userId) return;
+            setTyper(COMMUNITY, p.userId, p.name || 'Someone');
+        });
+        c.on('dm.typing', function (p) {
+            if (!p || !p.from) return;
+            var f = friendById(p.from);
+            setTyper(p.from, p.from, f ? friendName(f) : 'Your friend');
+        });
         c.on('global.deleted', function (p) {
             if (current === ADMIN && isOpen) {
-                var card = els.messages.querySelector('[data-chat-delete="' + Number(p.id) + '"]');
-                if (card) card.outerHTML = '<span class="chat-admin-done">Message deleted</span>';
+                markAdminDeleted(p.id, 'community');
                 return;
             }
             if (current !== COMMUNITY) return;
@@ -720,6 +860,7 @@
             if (!m) return;
             var me = c.getState().userId;
             var peer = m.from === me ? m.to : m.from;
+            if (m.from !== me) clearTyper(peer, peer);
             var cv = convs[peer] || { peerId: peer, unread: 0 };
             cv.lastBody = m.body.slice(0, 140);
             cv.lastAt = m.at;
@@ -789,6 +930,8 @@
             input: document.getElementById('chat-input'),
             counter: document.getElementById('chat-counter'),
             send: document.getElementById('chat-send-btn'),
+            emojiBtn: document.getElementById('chat-emoji-btn'),
+            typing: document.getElementById('chat-typing'),
         };
         if (!els.modal || !chat()) return;
         bound = true;
@@ -835,9 +978,15 @@
             var rep = ev.target.closest('[data-chat-report]');
             if (rep) { report(Number(rep.getAttribute('data-chat-report'))); return; }
             var del = ev.target.closest('[data-chat-delete]');
-            if (del) removeMessage(Number(del.getAttribute('data-chat-delete')));
+            if (del) removeMessage(Number(del.getAttribute('data-chat-delete')), del.getAttribute('data-chat-kind') || '');
         });
-        els.input.addEventListener('input', updateCounter);
+        els.input.addEventListener('input', function () {
+            updateCounter();
+            noteTyping();
+        });
+        if (window.usertypoEmojiPicker && els.emojiBtn) {
+            emoji = window.usertypoEmojiPicker.attach({ button: els.emojiBtn, input: els.input, host: els.composer });
+        }
         els.input.addEventListener('keydown', function (ev) {
             if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) submit(ev);
             // Keep typing-test shortcuts from firing while composing.

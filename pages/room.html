@@ -270,6 +270,9 @@
         #room-chat-send:hover:not(:disabled) { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22); }
         #room-chat-send:disabled { opacity: 0.35; cursor: not-allowed; }
         #room-chat-send .material-symbols-outlined { font-size: 1.1rem; }
+        /* Emoji button + picker + typing pill: shared styles in index.html ("Emoji button" block). */
+        #room-chat-form .chat-emoji-btn { bottom: 0.25rem; right: 0.3rem; }
+        #room-chat-form .chat-typing { left: 0.85rem; }
         .rc-note { font-size: 0.65rem; color: var(--theme-text-muted, #64748b); text-align: center; padding: 0 0.75rem 0.55rem; flex-shrink: 0; }
         /* Button shape + hover come from the same classes as #invite-toggle-btn (markup). */
         #room-chat-toggle-btn { position: relative; color: var(--theme-primary, #fff); }
@@ -1043,7 +1046,13 @@
             </div>
             <div id="room-chat-messages" class="chat-scroll"></div>
             <form id="room-chat-form" autocomplete="off">
-                <textarea id="room-chat-input" rows="1" maxlength="500" placeholder="Message the room" aria-label="Message the room"></textarea>
+                <div id="room-chat-typing" class="chat-typing" aria-live="polite" hidden></div>
+                <div class="chat-input-wrap">
+                    <textarea id="room-chat-input" rows="1" maxlength="500" placeholder="Message the room" aria-label="Message the room"></textarea>
+                    <button type="button" id="room-chat-emoji-btn" class="chat-emoji-btn" aria-label="Emoji" title="Emoji">
+                        <svg class="chat-emoji-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"></path></svg>
+                    </button>
+                </div>
                 <button type="submit" id="room-chat-send" aria-label="Send">
                     <span class="material-symbols-outlined">send</span>
                 </button>

@@ -59,7 +59,7 @@ window.usertypoFirstBarVisit = (function () {
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
-            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=2'));
+            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=3'));
             jobs.push(loadScriptOnce('js/pages/room-race.js?v=87'));
         }
         if (path === '/dual') {

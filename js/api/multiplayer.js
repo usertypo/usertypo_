@@ -594,7 +594,7 @@
         [
             'race:joined', 'race:countdown', 'race:start', 'race:progress', 'race:cursor',
             'race:finished', 'race:player-left', 'race:invalid', 'race:rematch-state',
-            'race:rematch-start', 'race:chat', 'room:state',
+            'race:rematch-start', 'race:chat', 'race:chat-typing', 'room:state',
             'room:return-lobby-state', 'room:returned-to-lobby',
         ].forEach(function (eventName) {
             activeSocket.on(eventName, function (payload) {
@@ -1017,6 +1017,11 @@
         return emitAck('race:chat-send', { roomId: String(roomId || ''), body: String(body || '') });
     }
 
+    /** "Typing..." ping for the others in the room (room-chat.js sends at most one every ~3 s). */
+    function roomChatTyping(roomId) {
+        return emitAck('race:chat-typing', { roomId: String(roomId || '') }).catch(function () { /* best effort */ });
+    }
+
     if (window.usertypoAuth) {
         window.usertypoAuth.onChange(function (authState) {
             var identity = !authState || !authState.isLoaded
@@ -1097,6 +1102,7 @@
         inviteToRoom: inviteToRoom,
         removeRoomPlayer: removeRoomPlayer,
         roomChatHistory: roomChatHistory,
+        roomChatTyping: roomChatTyping,
         sendRoomChat: sendRoomChat,
         navigateToRoom: navigateToRoom,
         navigateToMatch: navigateToMatch,

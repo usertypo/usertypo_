@@ -11,6 +11,8 @@
 
     var MAX_CHARS = 500;
     var GROUP_MS = 5 * 60 * 1000;
+    var TYPING_SHOW_MS = 5000;
+    var TYPING_SEND_MS = 3000;
 
     function esc(v) {
         if (window.usertypoEscape && typeof window.usertypoEscape.html === 'function') return window.usertypoEscape.html(v);
@@ -60,6 +62,7 @@
         var send = document.getElementById('room-chat-send');
         var badge = document.getElementById('room-chat-badge');
         var count = document.getElementById('room-chat-count');
+        var typingEl = document.getElementById('room-chat-typing');
         if (!container || !panel || !toggle || !list || !form || !input) return;
 
         var signal = opts.signal;
@@ -70,6 +73,12 @@
         var unread = 0;
         var isOpen = false;
         var pendingSeq = 0;
+        var typers = {}; // userId → { name, until }
+        var typingTimer = 0;
+        var lastTypingSent = 0;
+        var emoji = window.usertypoEmojiPicker
+            ? window.usertypoEmojiPicker.attach({ button: document.getElementById('room-chat-emoji-btn'), input: input, host: form, signal: opts.signal })
+            : null;
 
         document.getElementById('room-chat-toggle-icon').innerHTML = chatIcon('chat-icon');
         document.getElementById('room-chat-head-icon').innerHTML = chatIcon('chat-icon');
@@ -108,6 +117,36 @@
                 '<div class="chat-line-stack">' + nameHtml +
                 '<div class="chat-bubble">' + esc(m.body) + '</div>' +
                 '<span class="chat-line-time">' + (m.pending ? 'Sending…' : esc(timeLabel(m.at))) + '</span></div></div>';
+        }
+
+        // ---- "X is typing…" ----
+        function noteTyping() {
+            var rid = roomId();
+            if (!input.value.trim() || !rid || !mp || !mp.roomChatTyping) return;
+            var now = Date.now();
+            if (now - lastTypingSent < TYPING_SEND_MS) return;
+            lastTypingSent = now;
+            mp.roomChatTyping(rid);
+        }
+
+        function renderTyping() {
+            if (!typingEl) return;
+            clearTimeout(typingTimer);
+            var now = Date.now();
+            var names = [];
+            var next = Infinity;
+            Object.keys(typers).forEach(function (id) {
+                if (typers[id].until <= now) { delete typers[id]; return; }
+                names.push(typers[id].name);
+                next = Math.min(next, typers[id].until);
+            });
+            if (!isOpen || !names.length) { typingEl.hidden = true; return; }
+            var text = names.length === 1 ? names[0] + ' is typing'
+                : names.length === 2 ? names[0] + ' and ' + names[1] + ' are typing'
+                    : 'Several people are typing';
+            typingEl.innerHTML = '<span class="chat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' + esc(text) + '…</span>';
+            typingEl.hidden = false;
+            typingTimer = setTimeout(renderTyping, next - now + 50);
         }
 
         function nearBottom() { return list.scrollHeight - list.scrollTop - list.clientHeight < 60; }
@@ -156,6 +195,8 @@
             panel.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
             toggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
             toggle.classList.toggle('scale-110', isOpen); // same as the invite button when open
+            if (!isOpen && emoji) emoji.close();
+            renderTyping();
             if (isOpen) {
                 setUnread(0);
                 updateCount();
@@ -184,6 +225,8 @@
             add(temp);
             input.value = '';
             autosize();
+            lastTypingSent = 0;
+            if (emoji) emoji.close();
             render(true);
             try {
                 var res = await mp.sendRoomChat(rid, body);
@@ -213,7 +256,7 @@
             if (ev.target.closest && ev.target.closest('#player-profile-overlay')) return;
             setOpen(false);
         }, true);
-        on(input, 'input', autosize);
+        on(input, 'input', function () { autosize(); noteTyping(); });
         on(input, 'keydown', function (ev) {
             if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) submit(ev);
             if (ev.key === 'Escape') { setOpen(false); toggle.focus(); }
@@ -225,9 +268,16 @@
             if (prof && window.usertypoPlayerProfileCard) window.usertypoPlayerProfileCard.open(prof.getAttribute('data-room-chat-profile'));
         });
 
+        on(window, 'usertypo:multiplayer:race-chat-typing', function (ev) {
+            var t = ev.detail || {};
+            if (!t.userId || t.userId === selfId() || (t.roomId && String(t.roomId) !== roomId())) return;
+            typers[t.userId] = { name: t.name || 'Someone', until: Date.now() + TYPING_SHOW_MS };
+            renderTyping();
+        });
         on(window, 'usertypo:multiplayer:race-chat', function (ev) {
             var m = ev.detail;
             if (!m || !m.id) return;
+            if (typers[m.userId]) { delete typers[m.userId]; renderTyping(); }
             var stick = nearBottom();
             if (!add(m)) return;
             if (isOpen) render(stick);
@@ -250,6 +300,7 @@
         });
 
         signal.addEventListener('abort', function () {
+            typers = {};
             setOpen(false);
             setUnread(0);
             list.innerHTML = '';

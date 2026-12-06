@@ -7,6 +7,8 @@ import {
   hasBlocked,
 } from './auth';
 import { computeConsistencyFromSnapshots } from './consistency';
+// Shared with the chat worker so every chat on the site filters the same words.
+import { maskProfanity } from '../../chat/src/profanity.mjs';
 import {
   LIMITS,
   normalizeConfig,
@@ -203,7 +205,7 @@ const ROOM_CHAT_KEEP = 100;
 const ROOM_CHAT_RATE_COUNT = 5;
 const ROOM_CHAT_RATE_WINDOW_MS = 10_000;
 
-/** Same rules as the site chat: no control/bidi characters, at most 2 blank lines, 1–500 chars. */
+/** Same rules as the site chat: no control/bidi characters, at most 2 blank lines, 1–500 chars, word filter. */
 function cleanRoomChatBody(input: unknown): string {
   const text = String(input == null ? '' : input)
     // eslint-disable-next-line no-control-regex
@@ -213,7 +215,8 @@ function cleanRoomChatBody(input: unknown): string {
     .trim();
   if (!text) throw new Error('chat_empty');
   if (Array.from(text).length > ROOM_CHAT_MAX_CHARS) throw new Error('chat_too_long');
-  return text;
+  // Bad words (English, Hindi, Telugu) become asterisks — same filter as the site chat.
+  return maskProfanity(text);
 }
 
 function safeAck(ws: WebSocket, id: string | undefined, value: Record<string, unknown>) {
@@ -244,6 +247,7 @@ export class MultiplayerHub implements DurableObject {
   /** Room chat, loaded lazily from storage (`chat:<roomId>`). */
   private roomChats = new Map<string, RoomChatMessage[]>();
   private roomChatHits = new Map<string, number[]>();
+  private roomTypingAt = new Map<string, number>();
 
   constructor(private ctx: DurableObjectState, env: Env) {
     this.env = env;
@@ -2706,7 +2710,7 @@ export class MultiplayerHub implements DurableObject {
         return;
       }
       // ---- Room chat (custom rooms; everyone in the room; gone when the room closes) ----
-      if (event === 'race:chat-history' || event === 'race:chat-send') {
+      if (event === 'race:chat-history' || event === 'race:chat-send' || event === 'race:chat-typing') {
         const p = (payload && typeof payload === 'object' ? payload : {}) as { roomId?: unknown; body?: unknown };
         const room = this.rooms.get(String(p.roomId || '') || this.userToRoom.get(userId) || '');
         if (!room || room.type !== 'custom' || room.state === 'disposed' || !room.allowedUserIds.includes(userId)) {
@@ -2719,6 +2723,19 @@ export class MultiplayerHub implements DurableObject {
         }
         const player = room.players[userId];
         if (!player || player.status === 'left') throw new Error('not_in_room');
+        if (event === 'race:chat-typing') {
+          // "X is typing..." for the others in the room; at most one per person every 2.5 s.
+          const now = Date.now();
+          if (now - (this.roomTypingAt.get(userId) || 0) >= 2500) {
+            this.roomTypingAt.set(userId, now);
+            if (this.roomTypingAt.size > 5000) this.roomTypingAt.clear();
+            for (const uid of room.allowedUserIds) {
+              if (uid !== userId) this.emitToUser(uid, 'race:chat-typing', { roomId: room.id, userId, name: player.name });
+            }
+          }
+          safeAck(ws, reqId, { ok: true });
+          return;
+        }
         const body = cleanRoomChatBody(p.body);
         if (!this.roomChatAllowed(userId)) throw new Error('chat_rate_limited');
         const message: RoomChatMessage = {

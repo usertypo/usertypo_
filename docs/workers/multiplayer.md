@@ -10,8 +10,9 @@ Frontend config: `js/config/public.js` → `multiplayer.url` + `transport: 'cf'`
 
 Custom rooms have one chat for everyone in the room (no DMs), in the lobby and stats views (hidden while racing).
 
-- Events (race socket): `race:chat-history {roomId}` and `race:chat-send {roomId, body}`; pushes `race:chat`.
+- Events (race socket): `race:chat-history {roomId}`, `race:chat-send {roomId, body}` and `race:chat-typing {roomId}`; pushes `race:chat` and `race:chat-typing {roomId, userId, name}`.
 - Rules: 1–500 characters (control/bidi characters stripped), 5 messages per 10 s per player, only players still in the room can send.
+  Bad words are masked with the chat worker's filter (`workers/chat/src/profanity.mjs`). Typing pings go out at most once per player every 2.5 s.
 - Storage: the room's race Durable Object keeps the last 100 messages under `chat:<roomId>`. Every `persist()` deletes chat for rooms that are gone or disposed, so the chat disappears when the room closes.
 - Client: `js/ui/room-chat.js` (mounted by `js/pages/room-race.js`), markup in `pages/room.html`.
 

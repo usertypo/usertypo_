@@ -245,7 +245,7 @@
             scheduleSnapshot();
         } else if (msg.e === 'dm.new' && p.unread != null) {
             setUnread(p.unread);
-        } else if (msg.e === 'dm.read' && p.unread != null) {
+        } else if ((msg.e === 'dm.read' || msg.e === 'dm.deleted') && p.unread != null) {
             setUnread(p.unread);
         } else if (msg.e === 'admin.new' && p && p.id) {
             state.adminLatestId = Math.max(state.adminLatestId, Number(p.id) || 0);
@@ -503,6 +503,11 @@
         /** Flag a Community message. reason: Spam | Harassment | Hate speech | Inappropriate | Other. */
         reportGlobal: function (id, reason, note) { return request(global, 'global.report', { id: id, reason: reason, note: note || '' }); },
         adminHistory: function (before) { return request(global, 'admin.history', { before: before || 0 }); },
+        /** Admin: delete a flagged DM (gone for both people). */
+        adminDeleteDm: function (id) { return request(global, 'global.delete', { id: id, kind: 'dm' }); },
+        /** "Typing..." pings (best effort; chat-box.js sends at most one every ~3 s). */
+        typingGlobal: function () { return request(global, 'global.typing', {}).catch(function () { return null; }); },
+        typingDm: function (peerId) { return request(user, 'dm.typing', { peerId: peerId }).catch(function () { return null; }); },
         markAdminSeen: markAdminSeen,
         adminUnread: adminUnread,
         /** Copy of a contact-form message for the Admin channel. Best effort; never throws. */
@@ -527,6 +532,12 @@
         listConversations: function () { return request(user, 'conv.list', {}); },
         dmHistory: function (peerId, before) { return request(user, 'dm.history', { peerId: peerId, before: before || 0 }); },
         sendDm: function (peerId, body) { return request(user, 'dm.send', { peerId: peerId, body: body }); },
+        /** Delete one of your own DMs (removed for both people). */
+        deleteDm: function (peerId, id) { return request(user, 'dm.delete', { peerId: peerId, id: id }); },
+        /** Flag a DM someone sent you. Same reasons as Community flags. */
+        reportDm: function (peerId, id, reason, note) {
+            return request(user, 'dm.report', { peerId: peerId, id: id, reason: reason, note: note || '' });
+        },
         // The hub only broadcasts dm.read to *other* tabs, so take the new total from the ack here.
         markRead: function (peerId) {
             return request(user, 'dm.read', { peerId: peerId }).then(function (res) {

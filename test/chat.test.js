@@ -124,3 +124,49 @@ test('pbThrottle: every PB counts, even back to back in one test, up to the hour
     assert.equal(pbThrottle(recent, 'other', t0 + 10).ok, false);
     assert.equal(pbThrottle(recent, 'other', t0 + 60 * 60_000 + 10).ok, true);
 });
+
+const loadProfanity = () => import(pathToFileURL(path.join(root, 'workers', 'chat', 'src', 'profanity.mjs')).href);
+
+test('word filter masks English, Hindi and Telugu bad words, case-insensitive and disguised', async () => {
+    const { maskProfanity, hasProfanity } = await loadProfanity();
+    for (const bad of ['niGGa', 'N1GG@', 'f.u.c.k', 'FUUUCKING', 'motherfucker', 'sh!t', 'a$$', 'BehenChod',
+        'chutiya', 'मादरचोद', 'गाँड', 'गांड', 'भोसड़ी', 'भोसडी', 'లంజ', 'dengey', 'n​igga']) {
+        assert.equal(hasProfanity(bad), true, bad);
+        assert.match(maskProfanity(bad), /^\*+$/, bad);
+    }
+    assert.equal(maskProfanity('you f.u.c.k off'), 'you ******* off');
+    assert.equal(maskProfanity('tu chutiya hai'), 'tu ******* hai');
+});
+
+test('word filter leaves normal words alone', async () => {
+    const { maskProfanity } = await loadProfanity();
+    for (const ok of ['class', 'assassin', 'Scunthorpe', 'Gandhi', 'cocktail', 'peacock', 'raccoon', 'dengue',
+        'assignment', 'passage', 'Dickens', 'Fukuoka', 'laudable', 'moddable', 'therapist', 'Hancock', 'cumulative',
+        'pass the test', 'bassist', 'नमस्ते दोस्त', 'నమస్కారం']) {
+        assert.equal(maskProfanity(ok), ok, ok);
+    }
+});
+
+test('cleanBody masks filtered words; room chat uses the same filter', async () => {
+    const { cleanBody } = await loadRules();
+    assert.deepEqual(cleanBody('gg you NIGGA'), { ok: true, body: 'gg you *****' });
+    const hub = read('workers', 'multiplayer', 'src', 'hub.ts');
+    assert.match(hub, /import \{ maskProfanity \} from '\.\.\/\.\.\/chat\/src\/profanity\.mjs'/);
+    assert.match(hub, /return maskProfanity\(text\)/);
+});
+
+test('emoji button and typing indicator in both chats; DM delete/flag and typing events on the server', () => {
+    const index = read('index.html');
+    const room = read('pages', 'room.html');
+    assert.match(index, /<script src="js\/ui\/emoji-picker\.js\?v=\d+"><\/script>\s*<script src="js\/ui\/chat-box\.js/);
+    assert.match(index, /id="chat-emoji-btn"/);
+    assert.match(index, /id="chat-typing"/);
+    assert.match(room, /id="room-chat-emoji-btn"/);
+    assert.match(room, /id="room-chat-typing"/);
+    const userHub = read('workers', 'chat', 'src', 'user-hub.ts');
+    for (const e of ['dm.typing', 'dm.delete', 'dm.report']) assert.ok(userHub.includes(`case '${e}'`), e);
+    const globalChat = read('workers', 'chat', 'src', 'global-chat.ts');
+    assert.ok(globalChat.includes("case 'global.typing'"));
+    assert.ok(globalChat.includes("'/internal/report'"));
+    assert.ok(read('workers', 'multiplayer', 'src', 'hub.ts').includes("'race:chat-typing'"));
+});
