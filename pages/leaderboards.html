@@ -1316,16 +1316,17 @@ window.__spaPageInit = function() {
                         cols: [['Time', function (e) { return dur(e.value); }], ['Tests', function (e) { return num(e.tests); }], ['Avg test', avg], ['Level', function (e) { return num(e.level || 1); }]],
                     };
                 }
-                var today = lbState.timeframe === 'daily';
+                var tf = lbState.timeframe;
+                var windowed = tf === 'daily' || tf === 'weekly';
+                var xpLabel = tf === 'daily' ? 'XP 24h' : tf === 'weekly' ? 'XP 7d' : 'XP';
+                var lastCol = windowed
+                    ? ['Total XP', function (e) { return num(e.totalXp); }]
+                    : ['Tests', function (e) { return num(e.tests); }];
                 return {
-                    big: function (e) { return num(e.value); }, bigLabel: today ? 'xp today' : 'xp',
-                    minors: [['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], today
-                        ? ['Total XP', function (e) { return num(e.totalXp); }]
-                        : ['Tests', function (e) { return num(e.tests); }]],
-                    foot: function () { return today ? 'Today (UTC)' : 'All time'; },
-                    cols: [[today ? 'XP today' : 'XP', function (e) { return num(e.value); }], ['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], today
-                        ? ['Total XP', function (e) { return num(e.totalXp); }]
-                        : ['Tests', function (e) { return num(e.tests); }]],
+                    big: function (e) { return num(e.value); }, bigLabel: 'xp',
+                    minors: [['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], lastCol],
+                    foot: function () { return tf === 'daily' ? 'Last 24 hours' : tf === 'weekly' ? 'Last 7 days' : 'All time'; },
+                    cols: [[xpLabel, function (e) { return num(e.value); }], ['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], lastCol],
                 };
             }
 
@@ -1377,15 +1378,6 @@ window.__spaPageInit = function() {
                     var show = forWhat === 'wpm' ? board === 'wpm' : forWhat === 'timeframe' ? board !== 'streak' : true;
                     if (show) el.removeAttribute('data-cfg-hidden'); else el.setAttribute('data-cfg-hidden', '');
                 });
-                // XP is tracked per UTC day and in total, not per week.
-                var weekly = document.getElementById('cfg-weekly');
-                if (weekly) {
-                    if (board === 'xp') weekly.setAttribute('data-cfg-hidden', ''); else weekly.removeAttribute('data-cfg-hidden');
-                }
-                if (board === 'xp' && lbState.timeframe === 'weekly') {
-                    lbState.timeframe = 'alltime';
-                    setActive('.is-time', document.getElementById('cfg-alltime'));
-                }
             }
 
             function setBoard(v, el) {
@@ -1400,7 +1392,7 @@ window.__spaPageInit = function() {
 
             function statusFor(board, scopeLabel) {
                 var tf = lbState.timeframe;
-                var when = tf === 'daily' ? (board === 'xp' ? 'Today' : 'Last 24h') : tf === 'weekly' ? 'This week' : 'All-time';
+                var when = tf === 'daily' ? 'Last 24h' : tf === 'weekly' ? 'Last 7 days' : 'All-time';
                 var name = board === 'streak' ? 'Current streak' : (when + ' ' + (board === 'xp' ? 'XP' : 'time typed'));
                 return name + ' leaderboard · ' + scopeLabel;
             }
