@@ -3,6 +3,11 @@
  *
  * POST JSON actions:
  *   { action: "top", mode, amount, timeframe, limit }
+ *   { action: "stat", stat: "xp"|"streak"|"time", timeframe, scope: "global"|"country", country_code, limit }
+ *
+ * "top" and "stat" are the same for every visitor (blocked avatars are blanked in the
+ * browser), so they're fetched without the caller's token and cached at the edge for
+ * BOARD_CACHE_S: everyone viewing a board within that window shares one Supabase call.
  *   { action: "rank", mode, amount, timeframe }
  *   { action: "ingest", session_id }
  *   { action: "set_visibility", show_on_leaderboard }
@@ -24,6 +29,9 @@ const ALLTIME_MIN_WPM = 30;
 const MIN_ACCURACY = 75;
 const MAX_INGEST_WPM = 500;
 const MAX_INGEST_AGE_MS = 60 * 60 * 1000;
+const BOARD_CACHE_S = 60;
+const STATS = ['xp', 'streak', 'time'] as const;
+type Stat = typeof STATS[number];
 
 const BOARD_COMBOS: Array<{ mode: Mode; amount: number }> = [
   { mode: 'time', amount: 15 },
@@ -210,18 +218,95 @@ async function requireCallerProfile(env: Env, authHeader: string | null) {
   };
 }
 
-async function handleTop(env: Env, body: Record<string, unknown>, authHeader: string | null, request: Request) {
+/**
+ * Edge-cached JSON body for `key` (BOARD_CACHE_S). `produce` runs on a miss only.
+ * The cached copy holds no CORS headers; they're added per request.
+ */
+async function cachedBody(
+  ctx: ExecutionContext,
+  key: string,
+  produce: () => Promise<unknown>,
+): Promise<{ body: string; hit: boolean }> {
+  const cache = (caches as unknown as { default: Cache }).default;
+  const req = new Request(`https://leaderboards-cache.internal/${key}`);
+  const hit = await cache.match(req).catch(() => undefined);
+  if (hit) return { body: await hit.text(), hit: true };
+  const body = JSON.stringify(await produce());
+  ctx.waitUntil(cache.put(req, new Response(body, {
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${BOARD_CACHE_S}` },
+  })).catch(() => undefined));
+  return { body, hit: false };
+}
+
+function cachedResponse(env: Env, request: Request, body: string, hit: boolean): Response {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Board-Cache': hit ? 'hit' : 'miss',
+  };
+  applyCors(env, request, headers);
+  return new Response(body, { status: 200, headers });
+}
+
+function normalizeStat(value: unknown): Stat {
+  const v = String(value || '').toLowerCase();
+  return (STATS as readonly string[]).includes(v) ? (v as Stat) : 'xp';
+}
+
+async function handleStat(env: Env, body: Record<string, unknown>, request: Request, ctx: ExecutionContext) {
+  const stat = normalizeStat(body.stat);
+  const timeframe = stat === 'streak' ? 'alltime' : normalizeTimeframe(body.timeframe);
+  const scope = body.scope === 'country' ? 'country' : 'global';
+  const country = scope === 'country'
+    ? String(body.country_code || '').trim().toUpperCase().slice(0, 2)
+    : '';
+  if (scope === 'country' && !/^[A-Z]{2}$/.test(country)) {
+    return json(env, 400, { error: 'invalid_country' }, request);
+  }
+  const limit = Math.max(1, Math.min(100, Number(body.limit) || 100));
+  const key = `stat/${stat}/${timeframe}/${scope}/${country || '-'}/${limit}`;
+
+  const { body: out, hit } = await cachedBody(ctx, key, async () => {
+    const rows = await supabaseRpc<Array<Record<string, unknown>>>(env, 'get_stat_leaderboard', {
+      p_stat: stat,
+      p_timeframe: timeframe,
+      p_scope: scope,
+      p_country_code: country || null,
+      p_limit: limit,
+    }, null);
+    const entries = (rows || []).map((row) => ({
+      rank: Number(row.rank) || 0,
+      user_id: row.user_id,
+      username: row.username || 'Player',
+      avatar_url: row.avatar_url || null,
+      country_code: row.country_code || null,
+      level: row.level == null ? null : Number(row.level),
+      percent_to_next: row.percent_to_next == null ? null : Number(row.percent_to_next),
+      value: Number(row.value) || 0,
+      total_xp: Number(row.total_xp) || 0,
+      current_streak: Number(row.current_streak) || 0,
+      longest_streak: Number(row.longest_streak) || 0,
+      tests: Number(row.tests) || 0,
+      seconds: Number(row.seconds) || 0,
+    }));
+    return { source: 'postgres', stat, timeframe, scope, country_code: country || null, limit, entries };
+  });
+  return cachedResponse(env, request, out, hit);
+}
+
+async function handleTop(env: Env, body: Record<string, unknown>, request: Request, ctx: ExecutionContext) {
   const mode = normalizeMode(body.mode);
   const amount = Math.max(1, Math.round(Number(body.amount) || 30));
   const timeframe = normalizeTimeframe(body.timeframe);
   const limit = Math.max(1, Math.min(100, Number(body.limit) || 50));
+  const key = `top/${mode}/${amount}/${timeframe}/${limit}`;
 
+  const { body: out, hit } = await cachedBody(ctx, key, async () => {
   const rows = await supabaseRpc<Array<Record<string, unknown>>>(env, 'get_leaderboard', {
     p_mode: mode,
     p_amount: amount,
     p_timeframe: timeframe,
     p_limit: limit,
-  }, authHeader);
+  }, null);
 
   const entries = (rows || []).map((row) => ({
     rank: Number(row.rank) || 0,
@@ -238,14 +323,16 @@ async function handleTop(env: Env, body: Record<string, unknown>, authHeader: st
     percent_to_next: row.percent_to_next == null ? null : Number(row.percent_to_next),
   }));
 
-  return json(env, 200, {
+  return {
     source: 'postgres',
     mode,
     amount,
     timeframe,
     limit,
     entries,
-  }, request);
+  };
+  });
+  return cachedResponse(env, request, out, hit);
 }
 
 async function handleRank(env: Env, body: Record<string, unknown>, authHeader: string | null, request: Request) {
@@ -411,7 +498,7 @@ async function handleSetVisibility(env: Env, body: Record<string, unknown>, auth
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') {
       const headers: Record<string, string> = {};
       applyCors(env, request, headers);
@@ -445,7 +532,8 @@ export default {
     const authHeader = request.headers.get('Authorization');
 
     try {
-      if (action === 'top') return await handleTop(env, body, authHeader, request);
+      if (action === 'top') return await handleTop(env, body, request, ctx);
+      if (action === 'stat') return await handleStat(env, body, request, ctx);
       if (action === 'rank') return await handleRank(env, body, authHeader, request);
       if (action === 'ingest') return await handleIngest(env, body, authHeader, request);
       if (action === 'set_visibility') return await handleSetVisibility(env, body, authHeader, request);

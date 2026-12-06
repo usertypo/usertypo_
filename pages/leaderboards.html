@@ -555,6 +555,8 @@
         }
         #lb-table-wrap tbody tr td:first-child { border-radius: 9999px 0 0 9999px; border-left: 1px solid var(--theme-panel-border, rgba(255,255,255,0.08)); }
         #lb-table-wrap tbody tr td:last-child  { border-radius: 0 9999px 9999px 0; border-right: 1px solid var(--theme-panel-border, rgba(255,255,255,0.08)); }
+        #config-bar [data-cfg-hidden] { display: none !important; }
+
         /* Single-cell rows (loading / messages): round both ends */
         #lb-table-wrap tbody tr td:only-child {
             border-radius: 9999px;
@@ -587,6 +589,40 @@
             <div class="cfg-inner opacity-0 group-hover:opacity-100 transition-opacity duration-300 w-full flex flex-col min-w-[7.673rem] pointer-events-none"
                 id="inner-config-content">
 
+                <!-- Board: what the leaderboard ranks -->
+                <div class="flex flex-col w-full transition-all duration-500 shrink-0">
+                    <button id="cfg-board-wpm"
+                        class="cfg-btn is-board flex items-center gap-4 text-xs font-mono text-primary font-bold h-8 px-[0.373rem] rounded cursor-pointer w-full shrink-0"
+                        onclick="setBoard('wpm',this)">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0 drop-shadow-[0_0_5px_rgba(0,208,255,0.4)]">speed</span>
+                        <span
+                            class="opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap duration-300 delay-75 drop-shadow-[0_0_5px_rgba(0,208,255,0.4)]">wpm</span>
+                    </button>
+                    <button id="cfg-board-xp"
+                        class="cfg-btn is-board flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0"
+                        onclick="setBoard('xp',this)">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0">bolt</span>
+                        <span
+                            class="opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap duration-300 delay-75">xp</span>
+                    </button>
+                    <button id="cfg-board-streak"
+                        class="cfg-btn is-board flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0"
+                        onclick="setBoard('streak',this)">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0">local_fire_department</span>
+                        <span
+                            class="opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap duration-300 delay-75">streak</span>
+                    </button>
+                    <button id="cfg-board-time"
+                        class="cfg-btn is-board flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0"
+                        onclick="setBoard('time',this)">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0">timer</span>
+                        <span
+                            class="opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap duration-300 delay-75">time typed</span>
+                    </button>
+                </div>
+
+                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500"></div>
+
                 <!-- Scope -->
                 <div class="flex flex-col w-full transition-all duration-500 shrink-0">
                     <button id="cfg-global"
@@ -613,10 +649,10 @@
                     </button>
                 </div>
 
-                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500"></div>
+                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500" data-cfg-for="timeframe"></div>
 
                 <!-- Timeframe -->
-                <div class="flex flex-col w-full transition-all duration-500 shrink-0">
+                <div class="flex flex-col w-full transition-all duration-500 shrink-0" data-cfg-for="timeframe">
                     <button id="cfg-alltime"
                         class="cfg-btn is-time flex items-center gap-4 text-xs font-mono text-primary font-bold h-8 px-[0.373rem] rounded cursor-pointer w-full shrink-0"
                         onclick="setTime('alltime',this)">
@@ -642,10 +678,10 @@
                     </button>
                 </div>
 
-                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500"></div>
+                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500" data-cfg-for="wpm"></div>
 
                 <!-- Mode: time / words -->
-                <div class="flex flex-col w-full transition-all duration-500 shrink-0">
+                <div class="flex flex-col w-full transition-all duration-500 shrink-0" data-cfg-for="wpm">
                     <button id="cfg-mode-time"
                         class="cfg-btn is-mode flex items-center gap-4 text-xs font-mono text-primary font-bold h-8 px-[0.373rem] rounded cursor-pointer w-full shrink-0"
                         onclick="setMode('time',this)">
@@ -662,10 +698,10 @@
                     </button>
                 </div>
 
-                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500"></div>
+                <div class="cfg-divider w-full h-px bg-white/5 my-2 shrink-0 transition-all duration-500" data-cfg-for="wpm"></div>
 
                 <!-- Amount (seconds or word counts) -->
-                <div class="flex flex-col w-full transition-all duration-500 shrink-0" id="cfg-amount-section">
+                <div class="flex flex-col w-full transition-all duration-500 shrink-0" id="cfg-amount-section" data-cfg-for="wpm">
                     <button id="cfg-amt-0"
                         class="cfg-btn is-dur flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.32rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0"
                         onclick="setDurIndex(0,this)">
@@ -715,7 +751,7 @@
             <div class="opacity-0 animate-fade-in-up [animation-delay:300ms]">
                 <table id="lb-table-wrap">
                     <thead>
-                        <tr>
+                        <tr id="lb-thead-row">
                             <th class="py-3 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider w-16">
                                 Rank</th>
                             <th class="py-3 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider">User
@@ -808,6 +844,7 @@ window.__spaPageInit = function() {
             var TIME_AMOUNTS = [15, 30, 60];
             var WORD_AMOUNTS = [10, 25, 50];
             var lbState = {
+                board: 'wpm',
                 scope: 'global',
                 timeframe: 'alltime',
                 mode: 'time',
@@ -1065,8 +1102,8 @@ window.__spaPageInit = function() {
                     '</div>' +
                     '<div class="lb-podium-meta"><span data-pod-joined></span>' + renderFlag(entry) + '</div>' +
                     '<div class="lb-podium-followers" data-pod-followers></div>' +
-                    '<div class="lb-podium-stats">' +
-                        '<div class="lb-podium-wpm"><span class="lb-podium-wpm-value">' + escapeHtml(wpm) + '</span>' +
+                    '<div class="lb-podium-stats">' + (lbState.board !== 'wpm' ? statPodiumStats(entry) + '</div>' : '') +
+                        (lbState.board !== 'wpm' ? '' : '<div class="lb-podium-wpm"><span class="lb-podium-wpm-value">' + escapeHtml(wpm) + '</span>' +
                             '<span class="lb-podium-label">WPM</span></div>' +
                         '<div class="lb-podium-minor">' +
                             '<div><span class="lb-podium-minor-value">' + escapeHtml(raw) + '</span><span class="lb-podium-label">Raw</span></div>' +
@@ -1074,7 +1111,7 @@ window.__spaPageInit = function() {
                             '<div><span class="lb-podium-minor-value">' + escapeHtml(cons) + '</span><span class="lb-podium-label">Cons</span></div>' +
                         '</div>' +
                         '<div class="lb-podium-date">' + escapeHtml(date) + '</div>' +
-                    '</div>';
+                    '</div>');
                 return el;
             }
 
@@ -1084,6 +1121,9 @@ window.__spaPageInit = function() {
                 el.className = 'lb-podium-player ' + PLACE_CLASSES[place] + ' is-' + kind;
                 el.setAttribute('aria-hidden', 'true');
                 var g = function (cls) { return '<span class="lb-podium-ghost ' + cls + '"></span>'; };
+                var view = lbState.board !== 'wpm' ? statView(lbState.board) : null;
+                var bigLabel = view ? view.bigLabel : 'WPM';
+                var minorLabels = view ? view.minors.map(function (m) { return m[0]; }) : ['Raw', 'Acc', 'Cons'];
                 el.innerHTML =
                     '<span class="lb-podium-place">' +
                         (place === 0 ? '<span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>' : '') +
@@ -1097,9 +1137,9 @@ window.__spaPageInit = function() {
                         '<div class="lb-podium-wpm">' + (kind === 'empty'
                             ? '<span class="lb-podium-wpm-value" style="opacity:.5">—</span>'
                             : g('lb-podium-ghost-value')) +
-                            '<span class="lb-podium-label">WPM</span></div>' +
+                            '<span class="lb-podium-label">' + escapeHtml(bigLabel) + '</span></div>' +
                         '<div class="lb-podium-minor">' +
-                            ['Raw', 'Acc', 'Cons'].map(function (label) {
+                            minorLabels.map(function (label) {
                                 return '<div>' + (kind === 'empty'
                                     ? '<span class="lb-podium-minor-value" style="opacity:.5">—</span>'
                                     : g('lb-podium-ghost-minor')) +
@@ -1250,6 +1290,161 @@ window.__spaPageInit = function() {
                 }
             }
 
+            // ── Stat boards (XP, streak, time typed): what the podium and table show ──
+            var WPM_THEAD = null; // the page's own WPM header, kept to restore it
+            var BOARD_NAMES = { wpm: 'WPM', xp: 'XP', streak: 'Streak', time: 'Time typed' };
+
+            function statView(board) {
+                var lb = window.usertypoLeaderboards;
+                var num = function (n) { return lb.formatNumber ? lb.formatNumber(n) : String(Math.round(n || 0)); };
+                var dur = function (s) { return lb.formatDuration ? lb.formatDuration(s) : String(s); };
+                var days = function (n) { return num(n) + 'd'; };
+                if (board === 'streak') {
+                    return {
+                        big: function (e) { return num(e.value); }, bigLabel: 'day streak',
+                        minors: [['Longest', function (e) { return days(e.longestStreak); }], ['Level', function (e) { return num(e.level || 1); }], ['XP', function (e) { return num(e.totalXp); }]],
+                        foot: function () { return 'Current streak'; },
+                        cols: [['Streak', function (e) { return days(e.value); }], ['Longest', function (e) { return days(e.longestStreak); }], ['Level', function (e) { return num(e.level || 1); }], ['XP', function (e) { return num(e.totalXp); }]],
+                    };
+                }
+                if (board === 'time') {
+                    var avg = function (e) { return e.tests ? dur(Math.round(e.seconds / e.tests)) : '—'; };
+                    return {
+                        big: function (e) { return dur(e.value); }, bigLabel: 'typed',
+                        minors: [['Tests', function (e) { return num(e.tests); }], ['Avg test', avg], ['Level', function (e) { return num(e.level || 1); }]],
+                        foot: function () { return lbState.timeframe === 'daily' ? 'Last 24 hours' : lbState.timeframe === 'weekly' ? 'Last 7 days' : 'All time'; },
+                        cols: [['Time', function (e) { return dur(e.value); }], ['Tests', function (e) { return num(e.tests); }], ['Avg test', avg], ['Level', function (e) { return num(e.level || 1); }]],
+                    };
+                }
+                var today = lbState.timeframe === 'daily';
+                return {
+                    big: function (e) { return num(e.value); }, bigLabel: today ? 'xp today' : 'xp',
+                    minors: [['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], today
+                        ? ['Total XP', function (e) { return num(e.totalXp); }]
+                        : ['Tests', function (e) { return num(e.tests); }]],
+                    foot: function () { return today ? 'Today (UTC)' : 'All time'; },
+                    cols: [[today ? 'XP today' : 'XP', function (e) { return num(e.value); }], ['Level', function (e) { return num(e.level || 1); }], ['Streak', function (e) { return days(e.currentStreak); }], today
+                        ? ['Total XP', function (e) { return num(e.totalXp); }]
+                        : ['Tests', function (e) { return num(e.tests); }]],
+                };
+            }
+
+            function renderThead() {
+                var row = document.getElementById('lb-thead-row');
+                if (!row) return;
+                if (WPM_THEAD === null) WPM_THEAD = row.innerHTML;
+                if (lbState.board === 'wpm') { row.innerHTML = WPM_THEAD; return; }
+                var cols = statView(lbState.board).cols;
+                var th = 'py-3 px-5 text-xs font-semibold text-slate-400 uppercase tracking-wider';
+                row.innerHTML =
+                    '<th class="' + th + ' w-16">Rank</th>' +
+                    '<th class="' + th + '">User</th>' +
+                    cols.map(function (c, i) {
+                        var hide = i === 1 ? ' hidden md:table-cell' : i === 3 ? ' hidden sm:table-cell' : '';
+                        return '<th class="' + th + ' text-right' + hide + '">' + escapeHtml(c[0]) + '</th>';
+                    }).join('');
+            }
+
+            function statCells(entry, isMe) {
+                var cols = statView(lbState.board).cols;
+                return cols.map(function (c, i) {
+                    var hide = i === 1 ? ' hidden md:table-cell' : i === 3 ? ' hidden sm:table-cell' : '';
+                    var tone = i === 0
+                        ? (isMe ? 'font-bold lb-text-strong text-base' : 'font-bold text-primary/80')
+                        : (isMe ? 'lb-text-strong-80' : 'text-slate-400');
+                    return '<td class="py-2.5 px-5 text-right ' + tone + hide + '">' + escapeHtml(c[1](entry)) + '</td>';
+                }).join('');
+            }
+
+            function statPodiumStats(entry) {
+                var v = statView(lbState.board);
+                return '<div class="lb-podium-wpm"><span class="lb-podium-wpm-value">' + escapeHtml(v.big(entry)) + '</span>' +
+                        '<span class="lb-podium-label">' + escapeHtml(v.bigLabel) + '</span></div>' +
+                    '<div class="lb-podium-minor">' +
+                        v.minors.map(function (m) {
+                            return '<div><span class="lb-podium-minor-value">' + escapeHtml(m[1](entry)) + '</span>' +
+                                '<span class="lb-podium-label">' + escapeHtml(m[0]) + '</span></div>';
+                        }).join('') +
+                    '</div>' +
+                    '<div class="lb-podium-date">' + escapeHtml(v.foot(entry)) + '</div>';
+            }
+
+            // Show only the filters that apply to this board.
+            function syncBoardFilters() {
+                var board = lbState.board;
+                document.querySelectorAll('#config-bar [data-cfg-for]').forEach(function (el) {
+                    var forWhat = el.getAttribute('data-cfg-for');
+                    var show = forWhat === 'wpm' ? board === 'wpm' : forWhat === 'timeframe' ? board !== 'streak' : true;
+                    if (show) el.removeAttribute('data-cfg-hidden'); else el.setAttribute('data-cfg-hidden', '');
+                });
+                // XP is tracked per UTC day and in total, not per week.
+                var weekly = document.getElementById('cfg-weekly');
+                if (weekly) {
+                    if (board === 'xp') weekly.setAttribute('data-cfg-hidden', ''); else weekly.removeAttribute('data-cfg-hidden');
+                }
+                if (board === 'xp' && lbState.timeframe === 'weekly') {
+                    lbState.timeframe = 'alltime';
+                    setActive('.is-time', document.getElementById('cfg-alltime'));
+                }
+            }
+
+            function setBoard(v, el) {
+                var board = BOARD_NAMES[v] ? v : 'wpm';
+                if (board === lbState.board) return;
+                setActive('.is-board', el || document.getElementById('cfg-board-' + board));
+                lbState.board = board;
+                if (board === 'wpm' && (lbState.scope === 'country' || lbState.scope === 'friends')) forceAlltimeTime30();
+                syncBoardFilters();
+                loadLeaderboard();
+            }
+
+            function statusFor(board, scopeLabel) {
+                var tf = lbState.timeframe;
+                var when = tf === 'daily' ? (board === 'xp' ? 'Today' : 'Last 24h') : tf === 'weekly' ? 'This week' : 'All-time';
+                var name = board === 'streak' ? 'Current streak' : (when + ' ' + (board === 'xp' ? 'XP' : 'time typed'));
+                return name + ' leaderboard · ' + scopeLabel;
+            }
+
+            async function loadStatBoard(reqId) {
+                var scope = lbState.scope;
+                var scopeLabel = 'Global';
+                if (scope === 'country') {
+                    if (!lbState.countryCode) lbState.countryCode = await resolveDefaultCountry();
+                    if (!lbState.countryCode) {
+                        if (reqId !== lbRequestId) return;
+                        setStatus('No countries with players yet.');
+                        renderMessage('No players have a country set yet.');
+                        openCountryModal();
+                        return;
+                    }
+                    scopeLabel = countryLabel(lbState.countryCode);
+                } else if (scope === 'friends') {
+                    if (!getCurrentUserId()) {
+                        if (reqId !== lbRequestId) return;
+                        setStatus('Sign in to see friends leaderboards.');
+                        renderMessage('Sign in to view the friends leaderboard.');
+                        return;
+                    }
+                    scopeLabel = 'Friends';
+                }
+                var result = await window.usertypoLeaderboards.getStatLeaderboard({
+                    stat: lbState.board,
+                    timeframe: lbState.timeframe,
+                    scope: scope,
+                    countryCode: lbState.countryCode,
+                    limit: BOARD_LIMIT,
+                });
+                if (reqId !== lbRequestId) return;
+                setStatus(statusFor(lbState.board, scopeLabel));
+                if (!result.entries.length) {
+                    renderMessage(lbState.board === 'streak'
+                        ? 'No active streaks yet. Complete a test today to start one.'
+                        : 'Nobody on this board yet. Complete a test to appear here.');
+                    return;
+                }
+                renderBoard(result.entries, getCurrentUserId());
+            }
+
             function renderTable(entries, myUserId, offset) {
                 var tbody = document.getElementById('lb-tbody');
                 var lb = window.usertypoLeaderboards;
@@ -1264,6 +1459,25 @@ window.__spaPageInit = function() {
 
                 tbody.innerHTML = entries.map(function (entry, i) {
                     var index = base + i;
+                    if (lbState.board !== 'wpm') {
+                        var meRow = !!(myUserId && entry.userId === myUserId);
+                        var cc = meRow ? 'bg-primary text-background-dark' : lb.colorClassForIndex(index);
+                        var sBadges = window.usertypoBadges && entry.badges && entry.badges.length
+                            ? '<span class="ut-badge-inline">' + window.usertypoBadges.render(entry.badges, { size: 'xs', max: 5 }) + '</span>'
+                            : '';
+                        var sName = '<span class="inline-flex items-center gap-1.5 min-w-0">' +
+                            '<span class="font-sans tracking-wide truncate ' +
+                            (meRow ? 'font-bold lb-text-strong' : 'font-medium lb-name-hover transition-colors') + '">' +
+                            escapeHtml(entry.username || 'Player') + '</span>' + sBadges + renderFlag(entry) +
+                            (meRow ? '<span class="material-symbols-outlined text-primary text-sm shrink-0" title="You">person</span>' : '') +
+                            '</span>';
+                        return '<tr class="' + (meRow ? 'lb-row-me ' : '') + 'group">' +
+                            '<td class="py-2.5 px-5 ' + (meRow ? 'font-bold text-primary' : 'text-slate-400') + '">' + escapeHtml(lb.formatRank(entry.rank)) + '</td>' +
+                            '<td class="py-2.5 px-5"><div class="flex items-center gap-2.5 min-w-0">' +
+                            renderAvatar(entry, cc, meRow) + sName + '</div></td>' +
+                            statCells(entry, meRow) +
+                            '</tr>';
+                    }
                     var isMe = !!(myUserId && entry.userId === myUserId);
                     var colorClass = isMe ? 'bg-primary text-background-dark' : lb.colorClassForIndex(index);
                     var rank = escapeHtml(lb.formatRank(entry.rank));
@@ -1415,11 +1629,17 @@ window.__spaPageInit = function() {
 
                 var reqId = ++lbRequestId;
                 setStatus('Loading leaderboard...');
+                renderThead();
                 renderLoading();
 
                 try {
                     if (window.usertypoAuth && typeof window.usertypoAuth.ready === 'function') {
                         await window.usertypoAuth.ready();
+                    }
+
+                    if (lbState.board !== 'wpm') {
+                        await loadStatBoard(reqId);
+                        return;
                     }
 
                     var result;
@@ -1506,17 +1726,18 @@ window.__spaPageInit = function() {
             function setScope(v, el) {
                 setActive('.is-scope', el);
                 lbState.scope = v;
+                var wpmBoard = lbState.board === 'wpm';
                 if (v === 'country') {
-                    forceAlltimeTime30();
+                    if (wpmBoard) forceAlltimeTime30();
                     loadLeaderboard().then(function () { openCountryModal(); });
                     return;
                 }
-                if (v === 'friends') forceAlltimeTime30();
+                if (v === 'friends' && wpmBoard) forceAlltimeTime30();
                 closeCountryModal();
                 loadLeaderboard();
             }
             function setTime(v, el) {
-                if (lbState.scope === 'country' || lbState.scope === 'friends') {
+                if (lbState.board === 'wpm' && (lbState.scope === 'country' || lbState.scope === 'friends')) {
                     forceAlltimeTime30();
                     return;
                 }
@@ -1549,6 +1770,7 @@ window.__spaPageInit = function() {
             }
 
             window.setScope = setScope;
+            window.setBoard = setBoard;
             window.setTime = setTime;
             window.setMode = setMode;
             window.setDurIndex = setDurIndex;

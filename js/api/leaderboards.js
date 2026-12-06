@@ -605,6 +605,88 @@
         };
     }
 
+    // ── Stat boards: XP, streak, time typed (get_stat_leaderboard) ──
+    var STAT_BOARDS = ['xp', 'streak', 'time'];
+
+    function mapStatEntry(row) {
+        var e = mapEntry(row);
+        e.value = Number(row.value) || 0;
+        e.totalXp = Number(row.total_xp) || 0;
+        e.currentStreak = Number(row.current_streak) || 0;
+        e.longestStreak = Number(row.longest_streak) || 0;
+        e.tests = Number(row.tests) || 0;
+        e.seconds = Number(row.seconds) || 0;
+        return e;
+    }
+
+    /**
+     * options: { stat: 'xp'|'streak'|'time', timeframe, scope: 'global'|'country'|'friends', countryCode, limit }
+     * Global and country boards come from the leaderboards worker (cached for a minute);
+     * friends boards depend on who's asking, so they go straight to Postgres.
+     */
+    async function getStatLeaderboard(options) {
+        var o = options || {};
+        var stat = STAT_BOARDS.indexOf(String(o.stat)) !== -1 ? String(o.stat) : 'xp';
+        var timeframe = stat === 'streak' ? 'alltime' : normalizeTimeframe(o.timeframe);
+        var scope = o.scope === 'friends' ? 'friends' : o.scope === 'country' ? 'country' : 'global';
+        var country = scope === 'country' ? normalizeCountryCode(o.countryCode) : null;
+        var limit = Math.max(1, Math.min(100, Number(o.limit) || 100));
+        var base = { stat: stat, timeframe: timeframe, scope: scope, countryCode: country, limit: limit };
+
+        if (scope === 'friends' && !getSignedInUserId()) {
+            var guestErr = new Error('guest');
+            guestErr.code = 'guest';
+            throw guestErr;
+        }
+
+        if (scope !== 'friends') {
+            try {
+                var worker = await callLeaderboardFunction({
+                    action: 'stat',
+                    stat: stat,
+                    timeframe: timeframe,
+                    scope: scope,
+                    country_code: country,
+                    limit: limit,
+                }, false);
+                if (worker.ok && worker.data && Array.isArray(worker.data.entries)) {
+                    var wEntries = await finalizeEntries(worker.data.entries.map(mapStatEntry));
+                    return Object.assign({ entries: wEntries, source: 'worker' }, base);
+                }
+            } catch (err) {
+                console.warn('[usertypo leaderboards] worker stat failed, using postgres', err);
+            }
+        }
+
+        var client = await getClient();
+        var result = await client.rpc('get_stat_leaderboard', {
+            p_stat: stat,
+            p_timeframe: timeframe,
+            p_scope: scope,
+            p_country_code: country,
+            p_limit: limit,
+        });
+        if (result.error) throw result.error;
+        var entries = await finalizeEntries((result.data || []).map(mapStatEntry));
+        return Object.assign({ entries: entries, source: 'postgres' }, base);
+    }
+
+    /** "3h 05m", "42m 10s", "38s" */
+    function formatDuration(seconds) {
+        var s = Math.max(0, Math.floor(Number(seconds) || 0));
+        var h = Math.floor(s / 3600);
+        var m = Math.floor((s % 3600) / 60);
+        var sec = s % 60;
+        if (h > 0) return h + 'h ' + (m < 10 ? '0' : '') + m + 'm';
+        if (m > 0) return m + 'm ' + (sec < 10 ? '0' : '') + sec + 's';
+        return sec + 's';
+    }
+
+    function formatNumber(n) {
+        var v = Math.max(0, Math.round(Number(n) || 0));
+        try { return v.toLocaleString(); } catch (_) { return String(v); }
+    }
+
     /**
      * Resolve rank by scanning the same top list the leaderboards page renders.
      * Tries the worker first, then Postgres RPC.
@@ -882,6 +964,9 @@
         getLeaderboard: getLeaderboard,
         getCountryLeaderboard: getCountryLeaderboard,
         getFriendsLeaderboard: getFriendsLeaderboard,
+        getStatLeaderboard: getStatLeaderboard,
+        formatDuration: formatDuration,
+        formatNumber: formatNumber,
         listLeaderboardCountries: listLeaderboardCountries,
         getMyRank: getMyRank,
         ingestScore: ingestScore,
