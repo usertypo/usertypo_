@@ -60,16 +60,13 @@
         document.body.appendChild(root);
         root.querySelector('.lvlup__close').addEventListener('click', function () { close(); });
         root.querySelector('.lvlup__unlocks').addEventListener('click', function (e) {
-            var use = e.target.closest && e.target.closest('[data-lvlup-use]');
-            if (use) { useItem(Number(use.getAttribute('data-lvlup-use'))); return; }
-            var set = e.target.closest && e.target.closest('[data-lvlup-set]');
-            if (set) { setItem(Number(set.getAttribute('data-lvlup-set'))); return; }
+            var act = e.target.closest && e.target.closest('[data-lvlup-act]');
+            if (act) { onAction(Number(act.getAttribute('data-lvlup-act'))); return; }
             var btn = e.target.closest && e.target.closest('[data-lvlup-info]');
             if (btn) openDetail(Number(btn.getAttribute('data-lvlup-info')));
         });
         root.querySelector('.lvlup__detail').addEventListener('click', function (e) {
-            if (e.target.closest('[data-lvlup-use]')) useItem(Number(e.target.closest('[data-lvlup-use]').getAttribute('data-lvlup-use')));
-            else if (e.target.closest('[data-lvlup-set]')) setItem(Number(e.target.closest('[data-lvlup-set]').getAttribute('data-lvlup-set')));
+            if (e.target.closest('[data-lvlup-act]')) onAction(Number(e.target.closest('[data-lvlup-act]').getAttribute('data-lvlup-act')));
             else if (e.target.closest('[data-lvlup-back]')) closeDetail();
             else if (e.target.closest('[data-lvlup-open]')) openInSettings(Number(e.target.closest('[data-lvlup-open]').getAttribute('data-lvlup-open')));
             else if (e.target === e.currentTarget) closeDetail();
@@ -86,25 +83,35 @@
         return '<span class="lvlup-unlock__icon material-symbols-outlined" aria-hidden="true">' + esc(item.icon) + '</span>';
     }
 
+    // The thing a Use / Set button applies, as settings.js knows it.
+    function useTarget(item) {
+        if (item.use) return item.use;
+        if (item.set) return { kind: 'bgImage', value: item.set };
+        return null;
+    }
+
+    // Not in use: "Use" (or "Set" for a background, which opens the editor).
+    // In use: "Unuse" (or "Remove") turns it off again.
     function useButtonHtml(item, i, extraClass) {
-        if (item.set) {
-            return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + '" data-lvlup-set="' + i + '"'
-                + ' aria-label="' + esc('Set ' + item.name + ' as your background') + '">'
-                + '<span class="material-symbols-outlined" aria-hidden="true">tune</span>Set</button>';
-        }
-        if (!item.use) return '';
+        if (!useTarget(item)) return '';
         var on = isInUse(item);
-        return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + (on ? ' is-on' : '') + '" data-lvlup-use="' + i + '"'
-            + ' aria-label="' + esc((on ? 'Using ' : 'Use ') + item.name) + '">'
-            + (on ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>Using' : 'Use') + '</button>';
+        var label = on ? (item.set ? 'Remove' : 'Unuse') : (item.set ? 'Set' : 'Use');
+        var icon = on ? 'close' : (item.set ? 'tune' : '');
+        var aria = on
+            ? (item.set ? 'Remove ' + item.name + ' background' : 'Stop using ' + item.name)
+            : (item.set ? 'Set ' + item.name + ' as your background' : 'Use ' + item.name);
+        return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + (on ? ' is-on' : '') + '" data-lvlup-act="' + i + '"'
+            + ' aria-label="' + esc(aria) + '">'
+            + (icon ? '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span>' : '')
+            + label + '</button>';
     }
 
     function tileHtml(item, i) {
         var name = item.coins
             ? '<span class="lvlup-coins" data-coins="' + item.coins + '">+0</span> coins'
             : esc(item.name);
-        var hasAction = !!(item.use || item.set);
-        return '<div class="lvlup-unlock' + (hasAction ? ' has-use' : '') + '">'
+        var hasAction = !!useTarget(item);
+        return '<div class="lvlup-unlock' + (hasAction ? ' has-use' : '') + (hasAction && isInUse(item) ? ' is-in-use' : '') + '">'
             + '<button type="button" class="lvlup-unlock__body" data-lvlup-info="' + i + '" aria-label="' + esc(item.label + ': ' + (item.coins ? item.coins + ' coins' : item.name) + '. More info') + '">'
             + iconHtml(item, 22)
             + '<span class="lvlup-unlock__text"><span class="lvlup-unlock__label">' + esc(item.label) + '</span>'
@@ -117,20 +124,44 @@
 
     function isInUse(item) {
         var api = window.usertypo_settingsApi;
-        if (!item.use || !api || typeof api.isUnlockedItemInUse !== 'function') return false;
-        try { return !!api.isUnlockedItemInUse(item.use.kind, item.use.value); } catch (e) { return false; }
+        var t = useTarget(item);
+        if (!t || !api || typeof api.isUnlockedItemInUse !== 'function') return false;
+        try { return !!api.isUnlockedItemInUse(t.kind, t.value); } catch (e) { return false; }
     }
 
-    function refreshUseButtons() {
+    function refreshUseButtons(popIndex) {
         if (!root) return;
-        root.querySelectorAll('[data-lvlup-use]').forEach(function (btn) {
-            var item = items[Number(btn.getAttribute('data-lvlup-use'))];
+        root.querySelectorAll('[data-lvlup-act]').forEach(function (btn) {
+            var i = Number(btn.getAttribute('data-lvlup-act'));
+            var item = items[i];
             if (!item) return;
-            var on = isInUse(item);
-            btn.classList.toggle('is-on', on);
-            btn.setAttribute('aria-label', (on ? 'Using ' : 'Use ') + item.name);
-            btn.innerHTML = on ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>Using' : 'Use';
+            var tmp = document.createElement('div');
+            tmp.innerHTML = useButtonHtml(item, i, btn.classList.contains('lvlup-use--lg') ? 'lvlup-use--lg' : '');
+            var next = tmp.firstChild;
+            if (i === popIndex) next.classList.add('is-pop');
+            var tile = btn.closest('.lvlup-unlock');
+            if (tile) tile.classList.toggle('is-in-use', isInUse(item));
+            var focused = document.activeElement === btn;
+            btn.replaceWith(next);
+            if (focused) next.focus({ preventScroll: true });
         });
+    }
+
+    function onAction(index) {
+        var item = items[index];
+        if (!item) return;
+        if (isInUse(item)) unuseItem(index);
+        else if (item.set) setItem(index);
+        else useItem(index);
+    }
+
+    function failToast(result) {
+        var toast = window.usertypoNotifications && window.usertypoNotifications.showToast;
+        if (typeof toast === 'function') {
+            toast(result === 'locked'
+                ? 'Still unlocking. Try again in a moment.'
+                : 'Could not change that here. You can do it in Settings.', 'info');
+        }
     }
 
     function useItem(index) {
@@ -139,21 +170,19 @@
         if (!item || !item.use || !api || typeof api.useUnlockedItem !== 'function') return;
         var result = 'unavailable';
         try { result = api.useUnlockedItem(item.use.kind, item.use.value); } catch (e) { console.error('[usertypo level-up] use failed', e); }
-        if (result === 'ok') {
-            refreshUseButtons();
-            root.querySelectorAll('[data-lvlup-use="' + index + '"]').forEach(function (btn) {
-                btn.classList.remove('is-pop');
-                void btn.offsetWidth;
-                btn.classList.add('is-pop');
-            });
-            return;
-        }
-        var toast = window.usertypoNotifications && window.usertypoNotifications.showToast;
-        if (typeof toast === 'function') {
-            toast(result === 'locked'
-                ? 'Still unlocking. Try again in a moment.'
-                : 'Could not apply that here. You can pick it in Settings.', 'info');
-        }
+        if (result === 'ok') refreshUseButtons(index);
+        else failToast(result);
+    }
+
+    function unuseItem(index) {
+        var item = items[index];
+        var api = window.usertypo_settingsApi;
+        var t = item && useTarget(item);
+        if (!t || !api || typeof api.unuseUnlockedItem !== 'function') return;
+        var result = 'unavailable';
+        try { result = api.unuseUnlockedItem(t.kind, t.value); } catch (e) { console.error('[usertypo level-up] unuse failed', e); }
+        if (result === 'ok') refreshUseButtons(index);
+        else failToast(result);
     }
 
     // Backgrounds: go straight to the image editor (opacity / zoom / position) in Settings.

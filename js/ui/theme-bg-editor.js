@@ -31,10 +31,21 @@
         { id: 'dusk', name: 'Dusk', url: '/assets/theme-bgs/dusk.png' },
         { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
         { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
+        { id: 'synthwave', name: 'Synthwave', url: '/assets/theme-bgs/synthwave.jpg' },
+        { id: 'nebula', name: 'Nebula', url: '/assets/theme-bgs/nebula.jpg' },
+        { id: 'forest', name: 'Misty Forest', url: '/assets/theme-bgs/forest.jpg' },
+        { id: 'dunes', name: 'Dunes', url: '/assets/theme-bgs/dunes.jpg' },
+        { id: 'skyline', name: 'Night City', url: '/assets/theme-bgs/skyline.jpg' },
+        { id: 'sakura', name: 'Sakura', url: '/assets/theme-bgs/sakura.jpg' },
+        { id: 'topo', name: 'Topographic', url: '/assets/theme-bgs/topo.jpg' },
+        { id: 'ember', name: 'Ember', url: '/assets/theme-bgs/ember.jpg' },
+        { id: 'snowpeaks', name: 'Snow Peaks', url: '/assets/theme-bgs/snowpeaks.jpg' },
+        { id: 'circuit', name: 'Circuit', url: '/assets/theme-bgs/circuit.jpg' },
     ];
 
     var els = null;
     var mode = 'closed'; // closed | menu | picker | edit
+    var stayAtTop = false; // opened from a deep link (level-up "Set"): no scrolling after save
     var img = null;
     var imgUrl = '';
     var imgId = '';
@@ -186,7 +197,7 @@
                             '<span>Choose background</span>' +
                         '</div>' +
                         '<p class="text-xs text-slate-400 leading-relaxed">Pick a default or import an image from your computer.</p>' +
-                        '<div id="theme-bg-default-grid" class="grid grid-cols-2 gap-2.5 mt-1" style="display:grid;grid-template-columns:1fr 1fr;gap:0.65rem;"></div>' +
+                        '<div id="theme-bg-default-grid" class="grid grid-cols-2 gap-2.5 mt-1" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.55rem;max-height:min(46vh,22rem);overflow-y:auto;padding:2px 6px 2px 2px;"></div>' +
                         '<button type="button" id="theme-bg-import" class="w-full flex items-center justify-center gap-2 px-4 py-3 mt-1 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 text-sm font-bold transition-colors">' +
                             '<span class="material-symbols-outlined text-[1.066rem]">upload</span><span>Import image from PC</span>' +
                         '</button>' +
@@ -823,6 +834,7 @@
     async function cancelEdit() {
         if (busy) return;
         busy = true;
+        stayAtTop = false;
         try {
             await closeEditFlow();
         } finally {
@@ -969,7 +981,8 @@
             } catch (_) { /* ignore */ }
 
             await delay(FLOW.stepGapMs);
-            await scrollToSettingsSearch();
+            if (!stayAtTop) await scrollToSettingsSearch();
+            stayAtTop = false;
             toast('Background image saved.', 'check');
         } catch (err) {
             console.warn('[theme-bg] save/upload failed', err);
@@ -1005,6 +1018,7 @@
         if (busy || mode === 'edit' || !source || !source.url) return;
         ensureDom();
         target = resolveTarget('active');
+        stayAtTop = true;
         openEditorFromSource({ id: source.id || 'custom', url: source.url });
     }
 

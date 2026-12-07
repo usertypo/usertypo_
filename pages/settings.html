@@ -5990,7 +5990,8 @@ window.__spaPageInit = function() {
                 if (!spec || !spec.category) return;
                 setTimeout(function () {
                     try {
-                        navigateToSetting(spec.category, spec.subSetting || '');
+                        // Background deep link: open the editor in place, no jump to the category.
+                        if (!(spec.bgImage && spec.bgImage.url)) navigateToSetting(spec.category, spec.subSetting || '');
                         if (spec.nestedSub === 'Custom Theme') {
                             openNestedCustomTheme();
                         }
@@ -5999,7 +6000,7 @@ window.__spaPageInit = function() {
                             setTimeout(function () {
                                 var ed = window.usertypoThemeBgEditor;
                                 if (ed && typeof ed.editImage === 'function') ed.editImage(spec.bgImage);
-                            }, 450);
+                            }, 150);
                         }
                     } catch (e) { /* ignore */ }
                 }, 80);

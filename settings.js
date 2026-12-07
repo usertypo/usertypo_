@@ -5002,9 +5002,16 @@ function isSettingValueUnlocked(path, value) {
     }
 }
 
+/**
+ * Which unlock a background belongs to: a built-in image ("ocean", ...) or "upload".
+ * Built-ins are saved as "default:<id>" from the picker; the asset URL is the fallback.
+ */
 function bgImageUnlockId(bg) {
     const id = String((bg && bg.id) || '');
-    return id.startsWith('upload') || !id ? 'upload' : id;
+    if (id.startsWith('default:')) return id.slice('default:'.length);
+    const m = String((bg && bg.url) || '').match(/\/assets\/theme-bgs\/([a-z0-9_-]+)\.(?:png|jpe?g|webp)(?:[?#].*)?$/i);
+    if (m) return m[1].toLowerCase();
+    return id.startsWith('upload') || !id || id === 'custom' ? 'upload' : id;
 }
 
 /**
@@ -5948,9 +5955,34 @@ function isUnlockedItemInUse(kind, value) {
     if (kind === 'font') return settings.lookFeel?.fontFamily === value;
     if (kind === 'bgImage') {
         const bg = getThemeBgImage(settings);
-        return !!bg && bgImageUnlockId(bg) === String(value && value.id || value);
+        const want = value && typeof value === 'object' ? bgImageUnlockId(value) : String(value || '');
+        return !!bg && bgImageUnlockId(bg) === want;
     }
     return false;
+}
+
+/** Turn an unlocked item off again: click sounds off, default font, or no background. */
+function unuseUnlockedItem(kind, value) {
+    if (!isUnlockedItemInUse(kind, value)) return 'ok';
+    const settings = loadSettings();
+    if (kind === 'soundPack') {
+        settings.soundscape.clickSounds = false;
+        saveSettings(settings);
+        applyAllSettings(settings);
+        return 'ok';
+    }
+    if (kind === 'font') {
+        settings.lookFeel.fontFamily = DEFAULTS.lookFeel.fontFamily;
+        saveSettings(settings);
+        applyAllSettings(settings);
+        notifyLookFeelCloudSync();
+        return 'ok';
+    }
+    if (kind === 'bgImage') {
+        setThemeBgImage(null);
+        return isUnlockedItemInUse(kind, value) ? 'unavailable' : 'ok';
+    }
+    return 'unavailable';
 }
 
 function useUnlockedItem(kind, value) {
@@ -6040,5 +6072,6 @@ window.usertypo_settingsApi = {
     getEditorThemeConfig,
     clearAccountLookFeel,
     useUnlockedItem,
+    unuseUnlockedItem,
     isUnlockedItemInUse,
 };
