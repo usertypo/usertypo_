@@ -2861,3 +2861,4 @@ input[type="range"].ut-stake__slider::-moz-range-thumb {
 .ut-stake__tick:disabled { opacity: 0.35; cursor: not-allowed; }
 .ut-stake__custom { width: 5.5rem; flex-shrink: 0; }
 .ut-stake__value { min-width: 4.5rem; flex-shrink: 0; text-align: right; font-size: 0.9rem; font-weight: 700; color: var(--theme-fg-strong, #f1f5f9); line-height: 1.279rem; }
+.ut-stake__label { display: inline-flex; align-items: center; gap: 0.4em; }

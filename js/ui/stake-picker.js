@@ -95,8 +95,8 @@
         var head = document.createElement('div');
         head.className = 'flex items-center justify-between mb-2';
         var label = document.createElement('label');
-        label.className = 'block text-slate-400 text-xs font-bold uppercase tracking-wide';
-        label.textContent = 'Entry (coins per player)';
+        label.className = 'ut-stake__label text-slate-400 text-xs font-bold uppercase tracking-wide';
+        label.innerHTML = '<span>Entry</span>' + coinSvg('1.1em') + '<span>(coins per player)</span>';
         head.appendChild(label);
 
         var row = document.createElement('div');
