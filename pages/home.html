@@ -5693,6 +5693,21 @@ window.setTimeout = function(handler, timeout) {
                     }).catch(function () { /* ignore */ });
                 }
 
+                // Coins: start the header count-up now with what this test counted
+                // (same caps as the server's award_session_coins), not after the save.
+                if (!guestForStats && window.usertypoWallet && typeof window.usertypoWallet.expectAward === 'function') {
+                    var coinsChill = false;
+                    try {
+                        var coinSettings = window.usertypo_settings || (typeof loadSettings === 'function' ? loadSettings() : null) || {};
+                        coinsChill = !!(coinSettings.systemData && coinSettings.systemData.saveTestStats === false);
+                    } catch (_) { /* ignore */ }
+                    if (!coinsChill) {
+                        var expectedCoins = Math.min(coinFirstTryChars, Math.ceil(Math.max(0, elapsedSeconds) * 42));
+                        if (!failedReason) expectedCoins = Math.min(expectedCoins, Math.max(0, rawChars));
+                        window.usertypoWallet.expectAward(expectedCoins);
+                    }
+                }
+
                 window.usertypoSessions.saveSession({
                     mode: testMode,
                     amount: getSessionAmount(elapsedSeconds),

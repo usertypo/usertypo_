@@ -331,6 +331,8 @@
     var coinTarget = 0;        // balance the count-up is heading to
     var coinRaf = 0;
     var coinSettleTimer = null;
+    var coinStartTimer = null;
+    var coinPending = false;   // count-up started from the test; waiting for the server award
 
     function formatCoins(n) {
         var v = Math.max(0, Math.floor(Number(n) || 0));
@@ -359,31 +361,48 @@
     function mountCoinIcon() {
         var mount = document.getElementById('header-coins-icon');
         if (!mount || mount.firstChild || !window.usertypoCoinIcon) return;
-        mount.innerHTML = window.usertypoCoinIcon.render({ size: '1.35rem' });
+        mount.innerHTML = window.usertypoCoinIcon.render();
+    }
+
+    function coinAnimating() {
+        return !!(coinRaf || coinStartTimer);
     }
 
     function stopCoinAnimation() {
         if (coinRaf) cancelAnimationFrame(coinRaf);
         coinRaf = 0;
+        if (coinStartTimer) clearTimeout(coinStartTimer);
+        coinStartTimer = null;
         if (coinSettleTimer) clearTimeout(coinSettleTimer);
         coinSettleTimer = null;
+        coinPending = false;
         var wrap = document.getElementById('header-coins');
         if (wrap) wrap.classList.remove('is-earning');
     }
 
-    /** Grow + turn green, count up one coin at a time (≤ ~2s total), then settle back. */
-    function animateCoinGain(to) {
+    var COIN_GROW_MS = 320;   // matches the CSS size transition
+    var COIN_START_DELAY = 250; // header fades back in after the test
+
+    /**
+     * Icon + number grow and the number turns green, then the balance ticks up
+     * one coin at a time (fast) to the target, then everything settles back.
+     * If the target changes mid-count (server correction), the count follows it.
+     */
+    function animateCoinsTo(target) {
         var wrap = document.getElementById('header-coins');
-        var from = coinShown == null ? to : coinShown;
-        coinTarget = to;
-        if (!wrap || to <= from) {
-            paintCoins(to);
+        target = Math.max(0, Math.floor(Number(target) || 0));
+        coinTarget = target;
+        if (!wrap || coinShown == null) {
+            paintCoins(target);
             return;
         }
-        if (coinRaf) cancelAnimationFrame(coinRaf);
+        if (coinAnimating()) return; // running count picks up the new coinTarget
+        if (target <= coinShown) {
+            paintCoins(target);
+            return;
+        }
         if (coinSettleTimer) clearTimeout(coinSettleTimer);
         coinSettleTimer = null;
-        wrap.classList.add('is-earning');
 
         var reduce = false;
         try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
@@ -391,37 +410,50 @@
         var settle = function () {
             coinRaf = 0;
             coinSettleTimer = setTimeout(function () {
-                wrap.classList.remove('is-earning');
                 coinSettleTimer = null;
-            }, 400);
+                if (coinAnimating()) return;
+                wrap.classList.remove('is-earning');
+                coinPending = false;
+            }, 450);
         };
 
-        if (reduce) {
-            paintCoins(to);
-            coinSettleTimer = setTimeout(settle, 500);
-            return;
-        }
-
-        var steps = to - from;
-        // ~45ms per coin for small rewards, shrinking so the whole count stays under ~2s.
-        var duration = Math.min(2000, Math.max(300, steps * 45));
-        var start = null;
-        var startDelay = 220; // let the grow/green transition land first
-        var tick = function (now) {
-            if (start == null) start = now + startDelay;
-            var t = Math.max(0, Math.min(1, (now - start) / duration));
-            // Ease-out so the last coins land a little slower.
-            var eased = 1 - Math.pow(1 - t, 2);
-            var next = from + Math.round(steps * eased);
-            if (next !== coinShown) paintCoins(next);
-            if (t < 1) {
-                coinRaf = requestAnimationFrame(tick);
-            } else {
+        coinStartTimer = setTimeout(function () {
+            coinStartTimer = null;
+            wrap.classList.add('is-earning');
+            if (reduce) {
                 paintCoins(coinTarget);
                 settle();
+                return;
             }
-        };
-        coinRaf = requestAnimationFrame(tick);
+            var from = coinShown;
+            var start = null;
+            var tick = function (now) {
+                if (start == null) start = now + COIN_GROW_MS * 0.6; // count as the grow lands
+                var steps = Math.max(0, coinTarget - from);
+                // ~28ms per coin, kept between 0.4s and 1.6s so it's fast but readable.
+                var duration = Math.min(1600, Math.max(400, steps * 28));
+                var t = Math.max(0, Math.min(1, (now - start) / duration));
+                var next = from + Math.round(steps * t);
+                if (next !== coinShown) paintCoins(next);
+                if (t < 1 || coinShown !== coinTarget) {
+                    coinRaf = requestAnimationFrame(tick);
+                } else {
+                    settle();
+                }
+            };
+            coinRaf = requestAnimationFrame(tick);
+        }, COIN_START_DELAY);
+    }
+
+    /** Test just ended: start counting up right away with the coins the test counted. */
+    function onWalletPending(detail) {
+        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        if (!(state && state.isSignedIn && state.user) || coinShown == null) return;
+        var amount = Math.max(0, Math.floor(Number(detail && detail.amount) || 0));
+        if (amount <= 0) return;
+        coinPending = true;
+        var base = coinAnimating() ? coinTarget : coinShown;
+        animateCoinsTo(base + amount);
     }
 
     function onWalletUpdated(detail) {
@@ -431,14 +463,15 @@
         var award = detail && detail.award;
         mountCoinIcon();
         setCoinsVisible(true);
-        if (award && !award.skipped && !award.duplicate && award.coinsAwarded > 0 && coinShown != null) {
-            // Count up from what the header showed before this test.
-            animateCoinGain(balance);
-        } else if (!coinRaf) {
-            paintCoins(balance);
-        } else {
-            coinTarget = balance;
+        if (award && !award.skipped) {
+            // Server's word on this test: count to it (or correct a running count).
+            coinPending = false;
+            animateCoinsTo(balance);
+            return;
         }
+        // Plain balance refresh: don't disturb a count-up that is still waiting on the server.
+        if (coinPending || coinAnimating()) return;
+        paintCoins(balance);
     }
 
     function syncCoins(isSignedIn) {
@@ -606,6 +639,9 @@
 
         window.addEventListener('usertypo:wallet-updated', function (ev) {
             try { onWalletUpdated(ev && ev.detail); } catch (e) { /* ignore */ }
+        });
+        window.addEventListener('usertypo:wallet-pending', function (ev) {
+            try { onWalletPending(ev && ev.detail); } catch (e) { /* ignore */ }
         });
 
         window.addEventListener('usertypo:progression-updated', function (ev) {

@@ -113,6 +113,21 @@
             payload.failed ? '(failed)' : (inserted.data && inserted.data.is_pb ? '(PB)' : '')
         );
 
+        // Coins are awarded for every saved test, failed ones included. Ask right away,
+        // in parallel with the XP lookup below, so the header can settle quickly.
+        var coinAwardPromise = Promise.resolve(null);
+        if (window.usertypoWallet && typeof window.usertypoWallet.getAwardForSession === 'function') {
+            coinAwardPromise = window.usertypoWallet.getAwardForSession(inserted.data.id).then(function (award) {
+                if (award && !award.skipped) {
+                    console.info('[usertypo wallet] +' + award.coinsAwarded + ' coins', 'balance ' + award.balance);
+                }
+                return award;
+            }).catch(function (err) {
+                console.warn('[usertypo wallet] award fetch failed', err);
+                return null;
+            });
+        }
+
         // New PB: tell friends and followers through the chat worker (it re-checks the saved row).
         if (
             !payload.failed &&
@@ -191,18 +206,7 @@
             }
         }
 
-        // Coins are awarded for every saved test, failed ones included.
-        var coinAward = null;
-        if (window.usertypoWallet && typeof window.usertypoWallet.getAwardForSession === 'function') {
-            try {
-                coinAward = await window.usertypoWallet.getAwardForSession(inserted.data.id);
-                if (coinAward && !coinAward.skipped) {
-                    console.info('[usertypo wallet] +' + coinAward.coinsAwarded + ' coins', 'balance ' + coinAward.balance);
-                }
-            } catch (err) {
-                console.warn('[usertypo wallet] award fetch failed', err);
-            }
-        }
+        var coinAward = await coinAwardPromise;
 
         return { skipped: false, session: inserted.data, xpAward: xpAward, coinAward: coinAward };
     }

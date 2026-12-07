@@ -75,6 +75,19 @@
         return award;
     }
 
+    /**
+     * Called at test end with the coins the test counted, so the header can start
+     * the count-up right away. The server award then corrects the final number.
+     * Event: 'usertypo:wallet-pending' { detail: { amount } }
+     */
+    function expectAward(amount) {
+        var n = toInt(amount);
+        if (n <= 0) return;
+        try {
+            window.dispatchEvent(new CustomEvent('usertypo:wallet-pending', { detail: { amount: n } }));
+        } catch (e) { /* ignore */ }
+    }
+
     function getCached() {
         return cached;
     }
@@ -88,6 +101,7 @@
         getMine: getMine,
         getCached: getCached,
         getAwardForSession: getAwardForSession,
+        expectAward: expectAward,
         clear: clear,
     };
 })();
