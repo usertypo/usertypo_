@@ -6,7 +6,9 @@ import type { Env } from './auth';
  * (matchKey, userId), so retries never move coins twice.
  */
 
-/** Highest entry per player (duels and rooms). 0 = free match. */
+/** Duel entries per player. 0 = free match. */
+export const STAKE_OPTIONS = [0, 100, 500, 1000] as const;
+/** Highest room entry per player. */
 export const MAX_STAKE = 1000;
 /** Share of the pot that leaves the economy (house fee). */
 export const HOUSE_FEE = 0.10;
@@ -17,8 +19,14 @@ export const MIN_ACTIVE_WORDS = 5;
 /** WPM above this over 3+ seconds can't be verified; a paid round with one is refunded. */
 export const SUSPECT_WPM = 350;
 
-/** Entry per player: 0 to MAX_STAKE in steps of 10 (the slider locks onto 100/500/1000). */
+/** Duels: only the four STAKE_OPTIONS; anything else is a free match. */
 export function normalizeStake(value: unknown): number {
+  const n = Math.floor(Number(value) || 0);
+  return (STAKE_OPTIONS as readonly number[]).includes(n) ? n : 0;
+}
+
+/** Rooms: any entry from 0 to MAX_STAKE in steps of 10. */
+export function normalizeRoomStake(value: unknown): number {
   const n = Math.round((Number(value) || 0) / 10) * 10;
   return Math.max(0, Math.min(MAX_STAKE, n));
 }

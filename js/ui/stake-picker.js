@@ -60,9 +60,20 @@
         return MESSAGES[String(code || '')] || '';
     }
 
-    /** Round to the step, keep in 0..MAX, and lock onto a nearby snap point. */
-    function normalize(n, snap) {
+    /** Nearest of 0 / 100 / 500 / 1000 (duels only allow these). */
+    function nearestSnap(n) {
+        var best = SNAPS[0];
+        SNAPS.forEach(function (s) { if (Math.abs(n - s) < Math.abs(n - best)) best = s; });
+        return best;
+    }
+
+    /**
+     * Duels: always one of 0 / 100 / 500 / 1000. Rooms: round to the step, keep in
+     * 0..MAX, and lock onto a nearby snap point while dragging.
+     */
+    function normalize(n, snap, duel) {
         n = Math.max(0, Math.min(MAX, Math.round(toInt(n) / STEP) * STEP));
+        if (duel) return nearestSnap(n);
         if (snap) {
             for (var i = 0; i < SNAPS.length; i += 1) {
                 if (Math.abs(n - SNAPS[i]) <= SNAP_RANGE) return SNAPS[i];
@@ -75,7 +86,8 @@
         if (!container) return null;
         var o = opts || {};
         var kind = o.kind === 'room' ? 'room' : 'duel';
-        var value = normalize(o.value, false);
+        var isDuel = kind === 'duel';
+        var value = normalize(o.value, false, isDuel);
         if (container.__utStake) container.__utStake.destroy();
         container.innerHTML = '';
         container.classList.add('ut-stake');
@@ -139,6 +151,10 @@
         function cap() {
             var el = eligibility();
             if (!el.ok) return 0;
+            if (isDuel) {
+                // Highest of the four values this player can afford.
+                return SNAPS.filter(function (s) { return s <= el.coins; }).pop() || 0;
+            }
             return Math.min(MAX, Math.floor(el.coins / STEP) * STEP);
         }
 
@@ -181,7 +197,7 @@
         }
 
         function set(n, snap) {
-            var next = normalize(n, !!snap);
+            var next = normalize(n, !!snap, isDuel);
             next = Math.min(next, cap());
             var changed = next !== value;
             value = next;

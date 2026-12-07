@@ -37,7 +37,7 @@ export interface RaceConfig {
   lang: string;
   punct: boolean;
   nums: boolean;
-  /** Coins each player puts in (0 = free). 0 to 1000, see coins.ts normalizeStake. */
+  /** Coins each player puts in (0 = free). Duels: coins.ts STAKE_OPTIONS; rooms: 0 to 1000. */
   stake: number;
 }
 
