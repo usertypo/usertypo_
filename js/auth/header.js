@@ -380,8 +380,8 @@
         if (wrap) wrap.classList.remove('is-earning');
     }
 
-    var COIN_GROW_MS = 320;   // matches the CSS size transition
-    var COIN_START_DELAY = 250; // header fades back in after the test
+    var COIN_GROW_MS = 240;   // matches the CSS size transition
+    var COIN_START_DELAY = 150; // header fades back in after the test
 
     /**
      * Icon + number grow and the number turns green, then the balance ticks up
@@ -414,7 +414,7 @@
                 if (coinAnimating()) return;
                 wrap.classList.remove('is-earning');
                 coinPending = false;
-            }, 450);
+            }, 350);
         };
 
         coinStartTimer = setTimeout(function () {
@@ -428,10 +428,10 @@
             var from = coinShown;
             var start = null;
             var tick = function (now) {
-                if (start == null) start = now + COIN_GROW_MS * 0.6; // count as the grow lands
+                if (start == null) start = now + COIN_GROW_MS * 0.5; // count as the grow lands
                 var steps = Math.max(0, coinTarget - from);
-                // ~28ms per coin, kept between 0.4s and 1.6s so it's fast but readable.
-                var duration = Math.min(1600, Math.max(400, steps * 28));
+                // ~16ms per coin (about one per frame), kept between 0.3s and 1s.
+                var duration = Math.min(1000, Math.max(300, steps * 16));
                 var t = Math.max(0, Math.min(1, (now - start) / duration));
                 var next = from + Math.round(steps * t);
                 if (next !== coinShown) paintCoins(next);
