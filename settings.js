@@ -5965,7 +5965,6 @@ function useUnlockedItem(kind, value) {
         settings.soundscape.muted = false;
         saveSettings(settings);
         applyAllSettings(settings);
-        if (typeof window.triggerSave === 'function') window.triggerSave();
         if (typeof window.playKeystrokeSound === 'function') setTimeout(() => window.playKeystrokeSound('a'), 150);
         return 'ok';
     }
@@ -5977,7 +5976,6 @@ function useUnlockedItem(kind, value) {
         saveSettings(settings);
         applyAllSettings(settings);
         notifyLookFeelCloudSync();
-        if (typeof window.triggerSave === 'function') window.triggerSave();
         return 'ok';
     }
     if (kind === 'bgImage') {

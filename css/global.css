@@ -2476,14 +2476,14 @@ body.room-docked #back-to-top-btn { right: calc(var(--room-dock-w, 320px) + 2.75
     gap: 0.55rem;
     margin-top: 1.75rem;
 }
-.lvlup__unlocks > .lvlup-unlock:last-child:nth-child(odd) {
+.lvlup__unlocks > .lvlup-unlock.is-solo {
     grid-column: 1 / -1;
     justify-self: center;
     width: calc(50% - 0.275rem);
 }
 @media (max-width: 560px) {
     .lvlup__unlocks { grid-template-columns: minmax(0, 1fr); }
-    .lvlup__unlocks > .lvlup-unlock:last-child:nth-child(odd) { width: auto; justify-self: stretch; }
+    .lvlup__unlocks > .lvlup-unlock.is-solo { width: auto; justify-self: stretch; }
 }
 .lvlup:not(.has-unlocks) .lvlup__unlocks,
 .lvlup:not(.has-unlocks) .lvlup__tip { display: none; }

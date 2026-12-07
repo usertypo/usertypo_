@@ -453,11 +453,22 @@
         }
 
         stack.insertBefore(toast, stack.firstChild);
+        trimToastStack(stack);
         requestAnimationFrame(function () { toast.classList.add('is-visible'); });
         // Choice toasts stay until the user picks an action.
         if (actions.length) return toast;
         scheduleToastDismiss(toast);
         return toast;
+    }
+
+    // At most MAX_VISIBLE_TOASTS on screen: a new one pushes out the oldest (the stack's
+    // newest toast is first, so the oldest are at the end).
+    var MAX_VISIBLE_TOASTS = 5;
+    function trimToastStack(stack) {
+        var live = Array.prototype.filter.call(stack.children, function (el) {
+            return el.classList && el.classList.contains('notification-toast') && el.dataset.removing !== 'true';
+        });
+        for (var i = MAX_VISIBLE_TOASTS; i < live.length; i++) removeToastElement(live[i]);
     }
 
     function scheduleToastDismiss(toast) {

@@ -62,11 +62,14 @@
         root.querySelector('.lvlup__unlocks').addEventListener('click', function (e) {
             var use = e.target.closest && e.target.closest('[data-lvlup-use]');
             if (use) { useItem(Number(use.getAttribute('data-lvlup-use'))); return; }
+            var set = e.target.closest && e.target.closest('[data-lvlup-set]');
+            if (set) { setItem(Number(set.getAttribute('data-lvlup-set'))); return; }
             var btn = e.target.closest && e.target.closest('[data-lvlup-info]');
             if (btn) openDetail(Number(btn.getAttribute('data-lvlup-info')));
         });
         root.querySelector('.lvlup__detail').addEventListener('click', function (e) {
             if (e.target.closest('[data-lvlup-use]')) useItem(Number(e.target.closest('[data-lvlup-use]').getAttribute('data-lvlup-use')));
+            else if (e.target.closest('[data-lvlup-set]')) setItem(Number(e.target.closest('[data-lvlup-set]').getAttribute('data-lvlup-set')));
             else if (e.target.closest('[data-lvlup-back]')) closeDetail();
             else if (e.target.closest('[data-lvlup-open]')) openInSettings(Number(e.target.closest('[data-lvlup-open]').getAttribute('data-lvlup-open')));
             else if (e.target === e.currentTarget) closeDetail();
@@ -84,6 +87,11 @@
     }
 
     function useButtonHtml(item, i, extraClass) {
+        if (item.set) {
+            return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + '" data-lvlup-set="' + i + '"'
+                + ' aria-label="' + esc('Set ' + item.name + ' as your background') + '">'
+                + '<span class="material-symbols-outlined" aria-hidden="true">tune</span>Set</button>';
+        }
         if (!item.use) return '';
         var on = isInUse(item);
         return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + (on ? ' is-on' : '') + '" data-lvlup-use="' + i + '"'
@@ -95,12 +103,13 @@
         var name = item.coins
             ? '<span class="lvlup-coins" data-coins="' + item.coins + '">+0</span> coins'
             : esc(item.name);
-        return '<div class="lvlup-unlock' + (item.use ? ' has-use' : '') + '">'
+        var hasAction = !!(item.use || item.set);
+        return '<div class="lvlup-unlock' + (hasAction ? ' has-use' : '') + '">'
             + '<button type="button" class="lvlup-unlock__body" data-lvlup-info="' + i + '" aria-label="' + esc(item.label + ': ' + (item.coins ? item.coins + ' coins' : item.name) + '. More info') + '">'
             + iconHtml(item, 22)
             + '<span class="lvlup-unlock__text"><span class="lvlup-unlock__label">' + esc(item.label) + '</span>'
             + '<span class="lvlup-unlock__name">' + name + '</span></span>'
-            + (item.use ? '' : '<span class="lvlup-unlock__more material-symbols-outlined" aria-hidden="true">info</span>')
+            + (hasAction ? '' : '<span class="lvlup-unlock__more material-symbols-outlined" aria-hidden="true">info</span>')
             + '</button>'
             + useButtonHtml(item, i)
             + '</div>';
@@ -129,7 +138,7 @@
         var api = window.usertypo_settingsApi;
         if (!item || !item.use || !api || typeof api.useUnlockedItem !== 'function') return;
         var result = 'unavailable';
-        try { result = api.useUnlockedItem(item.use.kind, item.use.value); } catch (e) { /* ignore */ }
+        try { result = api.useUnlockedItem(item.use.kind, item.use.value); } catch (e) { console.error('[usertypo level-up] use failed', e); }
         if (result === 'ok') {
             refreshUseButtons();
             root.querySelectorAll('[data-lvlup-use="' + index + '"]').forEach(function (btn) {
@@ -143,8 +152,19 @@
         if (typeof toast === 'function') {
             toast(result === 'locked'
                 ? 'Still unlocking. Try again in a moment.'
-                : 'Pick a built-in theme first, then set the background in Settings.', 'info');
+                : 'Could not apply that here. You can pick it in Settings.', 'info');
         }
+    }
+
+    // Backgrounds: go straight to the image editor (opacity / zoom / position) in Settings.
+    function setItem(index) {
+        var item = items[index];
+        if (!item || !item.set) return;
+        var spec = { category: 'look-feel', subSetting: '', bgImage: item.set };
+        try { sessionStorage.setItem('usertypo_settings_open', JSON.stringify(spec)); } catch (e) { /* ignore */ }
+        forceClose();
+        if (typeof window.navigateTo === 'function') window.navigateTo('/settings');
+        else window.location.assign('/settings');
     }
 
     function previewHtml(item) {
@@ -180,7 +200,7 @@
             + '<p class="lvlup-detail__h">How to use it</p><p class="lvlup-detail__p">' + esc(item.how) + '</p>'
             + '<div class="lvlup-detail__actions">'
             + useButtonHtml(item, index, 'lvlup-use--lg')
-            + (item.open ? '<button type="button" class="lvlup-detail__open" data-lvlup-open="' + index + '">Open in Settings<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>' : '')
+            + (item.open && !item.set ? '<button type="button" class="lvlup-detail__open" data-lvlup-open="' + index + '">Open in Settings<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>' : '')
             + '</div>'
             + '</div>';
         detail.hidden = false;
@@ -263,7 +283,7 @@
             return u.images.map(function (img) {
                 return Object.assign({}, u, {
                     label: 'Background', name: img.name, images: [img], thumb: img.url,
-                    use: { kind: 'bgImage', value: { id: img.id || String(img.name).toLowerCase(), url: img.url } },
+                    set: { id: 'default:' + (img.id || String(img.name).toLowerCase()), url: img.url },
                 });
             });
         }
@@ -283,8 +303,7 @@
         var coins = coinsOverride != null ? Math.max(0, Math.floor(Number(coinsOverride) || 0)) : configCoins;
         if (coins > 0) {
             var info = (api && api.COIN_INFO) || {};
-            // Next to the first unlock, so pairs (two fonts, two backgrounds) share a row.
-            list.splice(Math.min(1, list.length), 0, {
+            list.push({
                 coins: coins,
                 label: info.label || 'Coins',
                 about: info.about || '',
@@ -311,6 +330,14 @@
         el.querySelector('#level-up-number').textContent = String(newLevel);
         el.querySelector('#level-up-title').textContent = o.title || '';
         el.querySelector('.lvlup__unlocks').innerHTML = items.map(tileHtml).join('');
+        // A one-of-a-kind unlock (sound pack, coins) gets its own centred row; two fonts or
+        // two backgrounds share one.
+        var kindCount = {};
+        items.forEach(function (it) { var k = it.coins ? 'coins' : (it.kind || ''); kindCount[k] = (kindCount[k] || 0) + 1; });
+        el.querySelectorAll('.lvlup-unlock').forEach(function (tile, i) {
+            var it = items[i];
+            tile.classList.toggle('is-solo', kindCount[it.coins ? 'coins' : (it.kind || '')] % 2 === 1);
+        });
         el.classList.toggle('has-unlocks', items.length > 0);
         var detail = el.querySelector('.lvlup__detail');
         detail.hidden = true;

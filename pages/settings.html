@@ -5103,6 +5103,8 @@ window.__spaPageInit = function() {
                 const toast = document.getElementById('save-toast');
                 const msg = document.getElementById('toast-msg');
                 const icon = document.getElementById('toast-icon');
+                // Still defined after leaving Settings; the toast only exists on this page.
+                if (!toast || !msg || !icon) return;
                 if (type === 'reset') {
                     msg.textContent = 'Settings reset to defaults';
                     icon.textContent = 'refresh';
@@ -5991,6 +5993,13 @@ window.__spaPageInit = function() {
                         navigateToSetting(spec.category, spec.subSetting || '');
                         if (spec.nestedSub === 'Custom Theme') {
                             openNestedCustomTheme();
+                        }
+                        // Level-up "Set" on a background: straight into the image editor.
+                        if (spec.bgImage && spec.bgImage.url) {
+                            setTimeout(function () {
+                                var ed = window.usertypoThemeBgEditor;
+                                if (ed && typeof ed.editImage === 'function') ed.editImage(spec.bgImage);
+                            }, 450);
                         }
                     } catch (e) { /* ignore */ }
                 }, 80);

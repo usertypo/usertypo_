@@ -1000,8 +1000,17 @@
         else showPicker();
     }
 
+    /** Open the edit stage (opacity / zoom / position) for one image, on the active theme. */
+    function editImage(source) {
+        if (busy || mode === 'edit' || !source || !source.url) return;
+        ensureDom();
+        target = resolveTarget('active');
+        openEditorFromSource({ id: source.id || 'custom', url: source.url });
+    }
+
     window.usertypoThemeBgEditor = {
         open: open,
+        editImage: editImage,
         close: function () {
             if (mode === 'edit') cancelEdit();
             else closeModal();
