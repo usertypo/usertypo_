@@ -39,6 +39,105 @@
     pointer-events: none;
 }
 
+/* Header account pill: avatar + coin balance. Signed out it is just the avatar. */
+#header-account-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    transition: background-color 200ms ease, border-color 150ms ease, box-shadow 150ms ease, padding 200ms ease;
+}
+#header-account-pill.has-coins {
+    gap: 0.5rem;
+    padding: 0.125rem 0.95rem 0.125rem 0.125rem;
+    background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+    border-color: rgba(255, 255, 255, 0.05);
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+}
+#header-account-pill.has-coins:hover {
+    border-color: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 0 15px rgba(var(--theme-primary-rgb, 255, 255, 255), calc(0.25 * var(--glow-intensity, 1))), 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+#header-coins {
+    display: none;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: default;
+    user-select: none;
+}
+#header-account-pill.has-coins #header-coins {
+    display: inline-flex;
+}
+#header-coins-value {
+    display: inline-block;
+    min-width: 1ch;
+    font-size: 0.875rem;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--theme-fg-strong, #ffffff);
+    transform-origin: left center;
+    transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1), color 260ms ease, text-shadow 260ms ease;
+}
+#header-coins.is-earning #header-coins-value {
+    transform: scale(1.3);
+    color: #4ade80;
+    text-shadow: 0 0 12px rgba(74, 222, 128, 0.55);
+}
+#header-coins.is-earning .ut-coin {
+    filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.45));
+}
+
+/* Coin: dark glass octagon with the logo's o_ (see js/ui/coin-icon.js) */
+.ut-coin {
+    --coin-size: 1.25rem;
+    --ut-oct: polygon(29.3% 0, 70.7% 0, 100% 29.3%, 100% 70.7%, 70.7% 100%, 29.3% 100%, 0 70.7%, 0 29.3%);
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    width: var(--coin-size);
+    height: var(--coin-size);
+    -webkit-clip-path: var(--ut-oct);
+    clip-path: var(--ut-oct);
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.07) 60%, rgba(255, 255, 255, 0.16));
+    transition: filter 260ms ease;
+}
+.ut-coin__face {
+    position: absolute;
+    inset: max(1px, calc(var(--coin-size) * 0.06));
+    -webkit-clip-path: var(--ut-oct);
+    clip-path: var(--ut-oct);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(160deg, rgba(56, 60, 72, 0.82), rgba(14, 16, 20, 0.92));
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+}
+.ut-coin__mark {
+    display: flex;
+    align-items: flex-start;
+    gap: calc(var(--coin-size) * 0.035);
+    transform: translateY(-6%);
+}
+.ut-coin__o {
+    display: block;
+    width: calc(var(--coin-size) * 0.3);
+    height: calc(var(--coin-size) * 0.3);
+    image-rendering: pixelated;
+    filter: drop-shadow(0 0 calc(var(--coin-size) * 0.07) rgba(255, 51, 68, 0.75));
+}
+.ut-coin__bar {
+    display: block;
+    width: calc(var(--coin-size) * 0.3);
+    height: calc(var(--coin-size) * 0.06);
+    margin-top: calc(var(--coin-size) * 0.34);
+    background: var(--theme-primary, #ffffff);
+    box-shadow: 0 0 calc(var(--coin-size) * 0.1) rgba(var(--theme-primary-rgb, 255, 255, 255), calc(0.6 * var(--glow-intensity, 1)));
+}
+
 html::-webkit-scrollbar,
 body::-webkit-scrollbar {
     display: none !important;

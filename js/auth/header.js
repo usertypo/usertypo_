@@ -326,8 +326,143 @@
         }, 5000);
     }
 
+    // ── Coins (header pill) ──────────────────────────────────────────
+    var coinShown = null;      // number currently painted in the header
+    var coinTarget = 0;        // balance the count-up is heading to
+    var coinRaf = 0;
+    var coinSettleTimer = null;
+
+    function formatCoins(n) {
+        var v = Math.max(0, Math.floor(Number(n) || 0));
+        if (v < 10000) return String(v);
+        if (v < 1000000) return (Math.floor(v / 100) / 10).toFixed(1).replace(/\.0$/, '') + 'k';
+        return (Math.floor(v / 100000) / 10).toFixed(1).replace(/\.0$/, '') + 'M';
+    }
+
+    function paintCoins(n) {
+        coinShown = Math.max(0, Math.floor(Number(n) || 0));
+        var valueEl = document.getElementById('header-coins-value');
+        var wrap = document.getElementById('header-coins');
+        if (valueEl) valueEl.textContent = formatCoins(coinShown);
+        if (wrap) {
+            var label = coinShown.toLocaleString() + ' coins';
+            wrap.title = label;
+            wrap.setAttribute('aria-label', label);
+        }
+    }
+
+    function setCoinsVisible(visible) {
+        var pill = document.getElementById('header-account-pill');
+        if (pill) pill.classList.toggle('has-coins', !!visible);
+    }
+
+    function mountCoinIcon() {
+        var mount = document.getElementById('header-coins-icon');
+        if (!mount || mount.firstChild || !window.usertypoCoinIcon) return;
+        mount.innerHTML = window.usertypoCoinIcon.render({ size: '1.35rem' });
+    }
+
+    function stopCoinAnimation() {
+        if (coinRaf) cancelAnimationFrame(coinRaf);
+        coinRaf = 0;
+        if (coinSettleTimer) clearTimeout(coinSettleTimer);
+        coinSettleTimer = null;
+        var wrap = document.getElementById('header-coins');
+        if (wrap) wrap.classList.remove('is-earning');
+    }
+
+    /** Grow + turn green, count up one coin at a time (≤ ~2s total), then settle back. */
+    function animateCoinGain(to) {
+        var wrap = document.getElementById('header-coins');
+        var from = coinShown == null ? to : coinShown;
+        coinTarget = to;
+        if (!wrap || to <= from) {
+            paintCoins(to);
+            return;
+        }
+        if (coinRaf) cancelAnimationFrame(coinRaf);
+        if (coinSettleTimer) clearTimeout(coinSettleTimer);
+        coinSettleTimer = null;
+        wrap.classList.add('is-earning');
+
+        var reduce = false;
+        try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
+
+        var settle = function () {
+            coinRaf = 0;
+            coinSettleTimer = setTimeout(function () {
+                wrap.classList.remove('is-earning');
+                coinSettleTimer = null;
+            }, 400);
+        };
+
+        if (reduce) {
+            paintCoins(to);
+            coinSettleTimer = setTimeout(settle, 500);
+            return;
+        }
+
+        var steps = to - from;
+        // ~45ms per coin for small rewards, shrinking so the whole count stays under ~2s.
+        var duration = Math.min(2000, Math.max(300, steps * 45));
+        var start = null;
+        var startDelay = 220; // let the grow/green transition land first
+        var tick = function (now) {
+            if (start == null) start = now + startDelay;
+            var t = Math.max(0, Math.min(1, (now - start) / duration));
+            // Ease-out so the last coins land a little slower.
+            var eased = 1 - Math.pow(1 - t, 2);
+            var next = from + Math.round(steps * eased);
+            if (next !== coinShown) paintCoins(next);
+            if (t < 1) {
+                coinRaf = requestAnimationFrame(tick);
+            } else {
+                paintCoins(coinTarget);
+                settle();
+            }
+        };
+        coinRaf = requestAnimationFrame(tick);
+    }
+
+    function onWalletUpdated(detail) {
+        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        if (!(state && state.isSignedIn && state.user)) return;
+        var balance = Math.max(0, Math.floor(Number(detail && detail.balance) || 0));
+        var award = detail && detail.award;
+        mountCoinIcon();
+        setCoinsVisible(true);
+        if (award && !award.skipped && !award.duplicate && award.coinsAwarded > 0 && coinShown != null) {
+            // Count up from what the header showed before this test.
+            animateCoinGain(balance);
+        } else if (!coinRaf) {
+            paintCoins(balance);
+        } else {
+            coinTarget = balance;
+        }
+    }
+
+    function syncCoins(isSignedIn) {
+        if (!isSignedIn) {
+            stopCoinAnimation();
+            coinShown = null;
+            setCoinsVisible(false);
+            if (window.usertypoWallet && typeof window.usertypoWallet.clear === 'function') {
+                window.usertypoWallet.clear();
+            }
+            return;
+        }
+        if (!window.usertypoWallet) return;
+        var cached = window.usertypoWallet.getCached();
+        if (cached) {
+            onWalletUpdated({ balance: cached.coins, award: null });
+        } else {
+            window.usertypoWallet.getMine().catch(function () { /* ignore */ });
+        }
+    }
+
     function updateHeader(state) {
         var isSignedIn = !!(state && state.isSignedIn && state.user);
+        syncCoins(isSignedIn);
         var profile = window.__USERTYPO_PROFILE__ || null;
         var progression = (window.usertypoProgression && window.usertypoProgression.getCached)
             ? window.usertypoProgression.getCached()
@@ -467,6 +602,10 @@
 
         window.addEventListener('usertypo:profile-synced', function () {
             try { updateHeader(window.usertypoAuth.getState()); } catch (e) { /* ignore */ }
+        });
+
+        window.addEventListener('usertypo:wallet-updated', function (ev) {
+            try { onWalletUpdated(ev && ev.detail); } catch (e) { /* ignore */ }
         });
 
         window.addEventListener('usertypo:progression-updated', function (ev) {

@@ -64,6 +64,7 @@
             duration_seconds: Math.max(0, Math.round(Number(input.duration_seconds) || 0)),
             failed: !!input.failed,
             fail_reason: input.fail_reason || null,
+            first_try_correct_chars: Math.max(0, Math.round(Number(input.first_try_correct_chars) || 0)),
         };
 
         var inserted = await client
@@ -88,6 +89,19 @@
                 // Column missing — still keep adapt tests off boards client-side.
                 inserted.data = Object.assign({}, inserted.data, { adapt_refine: true });
             }
+        }
+
+        // Older DBs may lack first_try_correct_chars until the coins migration is applied.
+        if (
+            inserted.error &&
+            /first_try_correct_chars/i.test(String(inserted.error.message || inserted.error.code || ''))
+        ) {
+            delete payload.first_try_correct_chars;
+            inserted = await client
+                .from('typing_sessions')
+                .insert(payload)
+                .select('*')
+                .single();
         }
 
         if (inserted.error) throw inserted.error;
@@ -177,7 +191,20 @@
             }
         }
 
-        return { skipped: false, session: inserted.data, xpAward: xpAward };
+        // Coins are awarded for every saved test, failed ones included.
+        var coinAward = null;
+        if (window.usertypoWallet && typeof window.usertypoWallet.getAwardForSession === 'function') {
+            try {
+                coinAward = await window.usertypoWallet.getAwardForSession(inserted.data.id);
+                if (coinAward && !coinAward.skipped) {
+                    console.info('[usertypo wallet] +' + coinAward.coinsAwarded + ' coins', 'balance ' + coinAward.balance);
+                }
+            } catch (err) {
+                console.warn('[usertypo wallet] award fetch failed', err);
+            }
+        }
+
+        return { skipped: false, session: inserted.data, xpAward: xpAward, coinAward: coinAward };
     }
 
     var TIMED_AMOUNTS = [15, 30, 60, 120];

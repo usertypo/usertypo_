@@ -2060,6 +2060,19 @@ window.setTimeout = function(handler, timeout) {
         let wpmHistory = [];   // average WPM per second
         let rawHistory = [];   // raw WPM per second
         let errorMarkers = []; // { time, type } per mistake
+        // Coins: 1 per letter typed correctly on its first attempt (keyed by absolute word index).
+        let coinSeen = new Set();
+        let coinFirstTryChars = 0;
+        function recordCoinAttempt(correct) {
+            const key = (wordsPrunedCount + currentWordIndex) + ':' + currentCharIndex;
+            if (coinSeen.has(key)) return;
+            coinSeen.add(key);
+            if (correct) coinFirstTryChars++;
+        }
+        function resetCoinCounter() {
+            coinSeen = new Set();
+            coinFirstTryChars = 0;
+        }
         let lastSecondKeystrokes = 0; // keystrokes at last second tick
         let graphEndTime = null;
 
@@ -3299,6 +3312,7 @@ window.setTimeout = function(handler, timeout) {
                 wpmHistory = [];
                 rawHistory = [];
                 errorMarkers = [];
+                resetCoinCounter();
                 graphEndTime = null;
                 advWordsVisible = null;
                 graphAnimationPlayed = { basic: false, advanced: false };
@@ -4348,6 +4362,7 @@ window.setTimeout = function(handler, timeout) {
                         shiftCorrect = lastShiftSide === 'left';
                     }
                     if (!shiftCorrect) {
+                        if (currentCharIndex < currentWord.length) recordCoinAttempt(false);
                         // Treat as an error â€” wrong shift hand
                         if (window.playErrorSound) window.playErrorSound(e.key);
                         errorsMade++;
@@ -4398,6 +4413,8 @@ window.setTimeout = function(handler, timeout) {
                     const compareExpected = lazyMode ? normalizeLazy(expectedChar) : expectedChar;
 
                     charEl.className = 'char';
+
+                    recordCoinAttempt(compareKey === compareExpected);
 
                     if (compareKey === compareExpected) {
                         if (window.playKeystrokeSound) window.playKeystrokeSound(e.key);
@@ -5693,6 +5710,7 @@ window.setTimeout = function(handler, timeout) {
                     duration_seconds: elapsedSeconds,
                     failed: !!failedReason,
                     fail_reason: failedReason || null,
+                    first_try_correct_chars: coinFirstTryChars,
                     diagnostics: diagnosticsSummary,
                 }).then(function (saveResult) {
                     loadStatsGlobalRank();
@@ -5890,6 +5908,7 @@ window.setTimeout = function(handler, timeout) {
             wpmHistory = [];
             rawHistory = [];
             errorMarkers = [];
+            resetCoinCounter();
             graphEndTime = null;
             advWordsVisible = null;
             graphAnimationPlayed = { basic: false, advanced: false };

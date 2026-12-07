@@ -1,0 +1,93 @@
+/**
+ * Coins wallet
+ * Public API: window.usertypoWallet
+ *
+ * Server is source of truth (award_session_coins trigger on typing_sessions).
+ * The client only reads the balance and the award for a just-saved test.
+ * Event: window 'usertypo:wallet-updated' { detail: { balance, award } }
+ */
+(function () {
+    var cached = null; // { coins, lifetimeEarned }
+    var inFlight = null;
+
+    function toInt(v) {
+        var n = Math.floor(Number(v) || 0);
+        return n > 0 ? n : 0;
+    }
+
+    function notify(award) {
+        try {
+            window.dispatchEvent(new CustomEvent('usertypo:wallet-updated', {
+                detail: { balance: cached ? cached.coins : 0, wallet: cached, award: award || null },
+            }));
+        } catch (e) { /* ignore */ }
+    }
+
+    async function requireAuthClient() {
+        if (!window.usertypoAuth || !window.usertypoDb) {
+            return { skipped: true, reason: 'auth_or_db_missing' };
+        }
+        await window.usertypoAuth.ready();
+        var state = window.usertypoAuth.getState();
+        if (!state.isSignedIn || !state.user) {
+            return { skipped: true, reason: 'guest' };
+        }
+        var client = await window.usertypoDb.getClient();
+        return { skipped: false, client: client, userId: state.user.id };
+    }
+
+    async function fetchMine() {
+        var auth = await requireAuthClient();
+        if (auth.skipped) return null;
+        var rpc = await auth.client.rpc('get_my_wallet');
+        if (rpc.error) throw rpc.error;
+        var data = rpc.data || {};
+        cached = { coins: toInt(data.coins), lifetimeEarned: toInt(data.lifetimeEarned) };
+        notify(null);
+        return cached;
+    }
+
+    function getMine(options) {
+        var force = !!(options && options.force);
+        if (!force && cached) return Promise.resolve(cached);
+        if (inFlight) return inFlight;
+        inFlight = fetchMine().finally(function () { inFlight = null; });
+        return inFlight;
+    }
+
+    async function getAwardForSession(sessionId) {
+        if (!sessionId) return { skipped: true, reason: 'missing_session' };
+        var auth = await requireAuthClient();
+        if (auth.skipped) return auth;
+        var rpc = await auth.client.rpc('get_session_coin_award', { p_session_id: sessionId });
+        if (rpc.error) throw rpc.error;
+        var data = rpc.data || {};
+        if (data.skipped) return { skipped: true, reason: data.reason || 'skipped' };
+        var award = {
+            skipped: false,
+            duplicate: !!data.duplicate,
+            coinsAwarded: toInt(data.coinsAwarded),
+            balance: toInt(data.balance),
+            lifetimeEarned: toInt(data.lifetimeEarned),
+        };
+        cached = { coins: award.balance, lifetimeEarned: award.lifetimeEarned };
+        notify(award);
+        return award;
+    }
+
+    function getCached() {
+        return cached;
+    }
+
+    function clear() {
+        cached = null;
+        inFlight = null;
+    }
+
+    window.usertypoWallet = {
+        getMine: getMine,
+        getCached: getCached,
+        getAwardForSession: getAwardForSession,
+        clear: clear,
+    };
+})();

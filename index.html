@@ -252,7 +252,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=JetBrains+Mono:wght@400;700&family=Roboto+Mono:wght@400;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
         rel="stylesheet" />
     <link href="css/tailwind.css?v=20" rel="stylesheet" />
-    <link href="css/global.css?v=73" rel="stylesheet" />
+    <link href="css/global.css?v=74" rel="stylesheet" />
     <link href="css/custom-text.css?v=2" rel="stylesheet" />
     <link href="css/material-symbols.css?v=13" rel="stylesheet" />
     <link href="css/test-activity.css?v=8" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -1878,9 +1878,15 @@
                     class="px-2.5 py-1.5 bg-black/40 border border-white/10 shadow-2xl backdrop-blur-md rounded-lg text-[0.586rem] font-mono font-bold text-white"
                     aria-hidden="true">Chill â€” pause saving tests</span>
             </button>
-            <a href="/signin" data-spa-link id="header-account-btn"
-                class="relative inline-flex items-center justify-center w-11 h-11 rounded-full text-slate-300 hover:text-white transition-all group outline-none"
-                title="Sign in" aria-label="Sign in"></a>
+            <div id="header-account-pill">
+                <a href="/signin" data-spa-link id="header-account-btn"
+                    class="relative inline-flex items-center justify-center w-11 h-11 rounded-full text-slate-300 hover:text-white transition-all group outline-none"
+                    title="Sign in" aria-label="Sign in"></a>
+                <span id="header-coins" role="status" aria-label="Coins">
+                    <span id="header-coins-icon"></span>
+                    <span id="header-coins-value">0</span>
+                </span>
+            </div>
         </div>
     </header>
 
@@ -2416,21 +2422,23 @@
     <script src="js/api/theme-assets.js?v=6"></script>
     <script src="js/api/look-feel.js?v=6"></script>
     <script src="js/ui/theme-bg-editor.js?v=11"></script>
-    <script src="js/api/sessions.js?v=21"></script>
+    <script src="js/api/sessions.js?v=22"></script>
     <script src="js/api/account.js?v=15"></script>
     <script src="js/api/progression.js?v=12"></script>
+    <script src="js/api/wallet.js?v=1"></script>
     <script src="js/api/site-stats.js?v=2"></script>
     <script src="js/util/escape.js?v=1"></script>
     <script src="js/util/mobile.js?v=5"></script>
     <script src="js/util/mobile-typing.js?v=1"></script>
     <script src="js/typing-cursor.js?v=4"></script>
     <script src="js/ui/player-avatar.js?v=5"></script>
+    <script src="js/ui/coin-icon.js?v=1"></script>
     <script src="js/ui/badges.js?v=7"></script>
     <script src="js/api/public-profile.js?v=6"></script>
     <script src="js/ui/player-profile-card.js?v=9"></script>
     <script src="js/ui/system-confirm.js?v=7"></script>
     <script src="js/ui/contact.js?v=207"></script>
-    <script src="js/auth/header.js?v=17"></script>
+    <script src="js/auth/header.js?v=18"></script>
     <script src="js/api/diagnostics.js?v=7"></script>
     <script src="js/api/adapt-refine.js?v=1"></script>
     <script src="js/api/test-activity.js?v=3"></script>
@@ -2452,7 +2460,7 @@
     <!-- room-race / dual-race / performance-chart / avatar-editor load on demand via router. -->
     <script src="js/api/multiplayer.js?v=65"></script>
     <script src="dual.js?v=15"></script>
-    <script src="js/page-fragments.js?v=425"></script>
+    <script src="js/page-fragments.js?v=426"></script>
     <script src="js/page-scrollbar.js?v=2"></script>
     <script src="js/ui/room-dock.js?v=2"></script>
     <script src="js/router.js?v=152"></script>
