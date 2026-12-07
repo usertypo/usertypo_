@@ -43,6 +43,7 @@
 
         var client = await window.usertypoDb.getClient();
         var userId = state.user.id;
+        invalidateAllSessionsCache();
 
         var payload = {
             user_id: userId,
@@ -631,7 +632,36 @@
         };
     }
 
+    // One shared copy of "all my sessions": the start-up pace-history prefetch and the
+    // stats page reuse it instead of downloading the list twice. Saving a test drops it.
+    var ALL_SESSIONS_TTL_MS = 60000;
+    var allSessionsCache = null; // { userId, at, promise }
+
+    function invalidateAllSessionsCache() {
+        allSessionsCache = null;
+    }
+
     async function fetchAllMySessions() {
+        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        var userId = state && state.user ? state.user.id : null;
+        var c = allSessionsCache;
+        if (userId && c && c.userId === userId && (c.at == null || Date.now() - c.at < ALL_SESSIONS_TTL_MS)) {
+            return c.promise;
+        }
+        var entry = { userId: userId, at: null, promise: null };
+        entry.promise = fetchAllMySessionsFresh().then(function (result) {
+            if (result && !result.error && allSessionsCache === entry) entry.at = Date.now();
+            else if (allSessionsCache === entry) allSessionsCache = null;
+            return result;
+        }, function (err) {
+            if (allSessionsCache === entry) allSessionsCache = null;
+            throw err;
+        });
+        if (userId) allSessionsCache = entry;
+        return entry.promise;
+    }
+
+    async function fetchAllMySessionsFresh() {
         var auth = await requireAuthClient();
         if (auth.error) {
             return { sessions: [], error: auth.error };
@@ -809,6 +839,7 @@
         listMySessions: listMySessions,
         getMyStats: getMyStats,
         fetchAllMySessions: fetchAllMySessions,
+        invalidateAllSessionsCache: invalidateAllSessionsCache,
         exportTestHistoryCsv: exportTestHistoryCsv,
         computeScoreDistribution: computeScoreDistribution,
         formatCompactNumber: formatCompactNumber,

@@ -1572,7 +1572,7 @@ if ('scrollRestoration' in history) {
                     }
 
                     fillProfileFollowers(user.id);
-                    await fillProfileProgression();
+                    fillProfileProgression();
                 } catch (err) {
                     console.error('[usertypo userstats] profile load failed', err);
                     apply('Player', null, '');
@@ -1628,13 +1628,14 @@ if ('scrollRestoration' in history) {
                 var ring = document.getElementById('profile-xp-ring');
                 var PROFILE_XP_RING_CIRCUMFERENCE = 2 * Math.PI * 18;
 
-                var progression = null;
-                if (window.usertypoProgression && typeof window.usertypoProgression.getMine === 'function') {
+                // Paint what we already have straight away; a fresh copy (if any) arrives
+                // through usertypo:progression-updated and repaints.
+                var progression = window.usertypoProgression && typeof window.usertypoProgression.getCached === 'function'
+                    ? window.usertypoProgression.getCached()
+                    : null;
+                if (!progression && window.usertypoProgression && typeof window.usertypoProgression.getMine === 'function') {
                     try {
-                        progression = await window.usertypoProgression.getMine({ force: true });
-                        if (progression) {
-                            console.info('[usertypo userstats] progression', 'lvl ' + progression.level, progression.totalXp + ' xp');
-                        }
+                        progression = await window.usertypoProgression.getMine();
                     } catch (err) {
                         console.warn('[usertypo userstats] progression load failed', err);
                     }
@@ -1666,10 +1667,11 @@ if ('scrollRestoration' in history) {
             }
 
             bindProfileAvatarUpload();
-            fillProfileIdentity().then(function () {
-                loadUserStats();
-                loadUserRank();
-            });
+            // Identity, stats, rank and diagnostics load side by side; none waits on another.
+            fillProfileIdentity();
+            loadUserStats();
+            loadUserRank();
+            loadErrorDiagnostics();
 
             window.addEventListener('usertypo:profile-synced', function () {
                 fillProfileIdentity();
@@ -2466,8 +2468,6 @@ if ('scrollRestoration' in history) {
 
                     var exportBtn = document.getElementById('test-history-export');
                     if (exportBtn) exportBtn.disabled = allHistorySessions.length === 0;
-
-                    loadErrorDiagnostics();
                 } catch (err) {
                     console.error('[usertypo userstats] stats load failed', err);
                 }

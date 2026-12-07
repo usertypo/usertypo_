@@ -5,6 +5,9 @@
  * Server is source of truth (award_session_xp trigger). Client only reads/displays.
  */
 (function () {
+    // Page scripts swap window.setTimeout for a tracked copy and clear every tracked timer
+    // when you navigate away. Keep the real one so this module's waits can't be cancelled.
+    var nativeSetTimeout = window.setTimeout ? window.setTimeout.bind(window) : setTimeout;
     var cached = null;
     var PUBLIC_CACHE_TTL_MS = 120000; // 2 min — avoids repeat RPCs on free tiers
     var PUBLIC_BATCH_LIMIT = 50;
@@ -226,7 +229,7 @@
     var inFlightMine = null;
     var pendingForcedMine = null;
     var lastMineFetchAt = 0;
-    var MINE_MIN_GAP_MS = 5000;
+    var MINE_MIN_GAP_MS = 2000;
 
     function startMineFetch() {
         lastMineFetchAt = Date.now();
@@ -248,10 +251,12 @@
             .then(function () {
                 var wait = lastMineFetchAt + MINE_MIN_GAP_MS - Date.now();
                 if (wait <= 0) return null;
-                return new Promise(function (resolve) { setTimeout(resolve, wait); });
+                return new Promise(function (resolve) { nativeSetTimeout(resolve, wait); });
+            })
+            .finally(function () {
+                pendingForcedMine = null;
             })
             .then(function () {
-                pendingForcedMine = null;
                 return startMineFetch();
             });
         return pendingForcedMine;

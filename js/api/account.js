@@ -75,19 +75,36 @@
         } catch (e) { /* ignore */ }
     }
 
+    // Everything this browser keeps for the account (settings, caches, custom text, layout).
+    // Cookie consent, guest id, chat caches and analytics ids are left alone.
+    var ACCOUNT_LOCAL_KEYS = [
+        'usertypo_settings',
+        'usertypo_theme_boot',
+        'usertypo_look_feel_owner',
+        'usertypo_custom_themes',
+        'usertypo:profile-cache:v1',
+        'usertypo:unlockState',
+        'usertypo_pace_history_v1',
+        'usertypo_pot_filters',
+        'usertypo_pot_chart',
+        'usertypo_pot_presets',
+        'usertypo_auth_welcome',
+        'usertypo_custom_text',
+        'usertypo_custom_text_saved',
+        'usertypo_home_tour_hidden',
+        'userstats-card-order',
+    ];
+
     function clearLocalAccountArtifacts() {
-        var keys = [
-            'usertypo_settings',
-            'usertypo:profile-cache:v1',
-            'usertypo_pace_history_v1',
-            'usertypo_pot_filters',
-            'usertypo_pot_chart',
-            'usertypo_pot_presets',
-            'usertypo_auth_welcome',
-        ];
-        keys.forEach(function (key) {
+        ACCOUNT_LOCAL_KEYS.forEach(function (key) {
             try { window.localStorage.removeItem(key); } catch (e) { /* ignore */ }
         });
+        // Custom themes are also mirrored to a .usertypo.com cookie; empty it so they don't come back.
+        try {
+            if (window.usertypoCookies && typeof window.usertypoCookies.writeSharedCustomThemes === 'function') {
+                window.usertypoCookies.writeSharedCustomThemes({ presets: [], customTheme: null, updatedAt: Date.now() });
+            }
+        } catch (e) { /* ignore */ }
     }
 
     async function purgeLeaderboards(options) {
@@ -326,22 +343,29 @@
         return [];
     }
 
+    var RESET_DONE_FLAG = 'usertypo_account_reset_done';
+
+    /**
+     * Back to a brand-new account: the server clears tests, XP, coins (fresh 500),
+     * friends and synced settings in one call; this browser's copies are cleared and
+     * the page reloads so nothing old stays in memory.
+     */
     async function resetAccountData() {
         await requireAuth();
         var client = await window.usertypoDb.getClient();
         var result = await client.rpc('reset_my_account_data');
         if (result.error) throw result.error;
 
-        await purgeLeaderboards({ required: false });
-        try {
-            var profile = window.__USERTYPO_PROFILE__;
-            if (profile && profile.show_on_leaderboard !== false && window.usertypoLeaderboards) {
-                await window.usertypoLeaderboards.syncVisibility(true);
-            }
-        } catch (e) { /* ignore */ }
-
-        await clearClientCaches();
+        // Leaderboards read straight from Postgres, so there's nothing to purge there.
+        // Notifications live in a worker: clear them, but never wait long on it.
+        await Promise.race([
+            clearClientCaches(),
+            new Promise(function (resolve) { setTimeout(resolve, 1500); }),
+        ]);
         clearLocalAccountArtifacts();
+        try { window.sessionStorage.setItem(RESET_DONE_FLAG, '1'); } catch (e) { /* ignore */ }
+        try { window.usertypo_settings = null; } catch (e) { /* ignore */ }
+        window.location.reload();
         if (window.usertypoAuth) {
             var state = window.usertypoAuth.getState();
             if (state.user && window.usertypoProfiles) {
@@ -537,6 +561,21 @@
                 : csvResult,
         };
     }
+
+    // After the reload that finishes an account reset, say so once.
+    (function announceReset() {
+        var done = false;
+        try {
+            done = window.sessionStorage.getItem(RESET_DONE_FLAG) === '1';
+            if (done) window.sessionStorage.removeItem(RESET_DONE_FLAG);
+        } catch (e) { /* ignore */ }
+        if (!done) return;
+        setTimeout(function () {
+            if (window.usertypoNotifications && typeof window.usertypoNotifications.showToast === 'function') {
+                window.usertypoNotifications.showToast('Your account was reset.', 'restart_alt');
+            }
+        }, 1200);
+    })();
 
     window.usertypoAccount = {
         updateUsername: updateUsername,

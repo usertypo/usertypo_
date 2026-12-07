@@ -3,6 +3,9 @@
  * Public API: window.usertypoProfiles
  */
 (function () {
+    // Real timers: page scripts clear every window.setTimeout made while they're mounted.
+    var nativeSetTimeout = window.setTimeout.bind(window);
+    var nativeClearTimeout = window.clearTimeout.bind(window);
     var STORAGE_KEY = 'usertypo:profile-cache:v1';
     var lastSyncedUserId = null;
     var syncInFlight = null;
@@ -550,7 +553,7 @@
 
         function scheduleRetry() {
             if (retryTimer) return;
-            retryTimer = setTimeout(function () {
+            retryTimer = nativeSetTimeout(function () {
                 retryTimer = null;
                 lastSyncedKey = null;
                 syncFromAuth(window.usertypoAuth.getState());
@@ -566,7 +569,7 @@
             if (key === lastSyncedKey) return;
             lastSyncedKey = key;
             if (retryTimer) {
-                clearTimeout(retryTimer);
+                nativeClearTimeout(retryTimer);
                 retryTimer = null;
             }
 

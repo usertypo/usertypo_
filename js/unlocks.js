@@ -36,6 +36,8 @@
     };
 
     // Shown on the level-up screen. Coins must match public.level_rewards.
+    // Each unlock: short label for the tile, plus the details shown when it is clicked
+    // (what it is, where to find it, how to use it) and where the "Open" button goes.
     var LEVEL_REWARDS = {
         2: {
             coins: 500,
@@ -43,27 +45,49 @@
                 {
                     kind: 'soundPack',
                     icon: 'graphic_eq',
-                    title: 'Sound packs unlocked',
-                    detail: 'Turn on click sounds and use the Steelseries Apex Pro V2 pack.',
-                    items: [{ name: 'Steelseries Apex Pro V2' }],
+                    label: 'Sound pack',
+                    name: 'Steelseries Apex Pro V2',
+                    about: 'Click sounds play a keyboard sound for every letter you type. Your first sound pack is the Steelseries Apex Pro V2. More packs unlock at later levels.',
+                    where: 'Settings → Soundscape.',
+                    how: 'Turn on Click Sounds, then open Sound Pack and pick Steelseries Apex Pro V2. Use the volume slider to set how loud it is.',
+                    open: { category: 'soundscape', subSetting: '' },
                 },
                 {
                     kind: 'font',
                     icon: 'text_fields',
-                    title: 'New fonts unlocked',
-                    items: [{ name: 'Roboto Mono', font: 'Roboto Mono' }, { name: 'Roboto', font: 'Roboto' }],
+                    label: 'New fonts',
+                    name: 'Roboto Mono & Roboto',
+                    fonts: ['Roboto Mono', 'Roboto'],
+                    about: 'Two new typefaces for the typing test: Roboto Mono, a clean monospace font, and Roboto, a rounded sans-serif.',
+                    where: 'Settings → Look & Feel → Font.',
+                    how: 'Open Font and click Roboto Mono or Roboto. The test text switches straight away.',
+                    open: { category: 'look-feel', subSetting: 'Font' },
                 },
                 {
                     kind: 'bgImage',
                     icon: 'wallpaper',
-                    title: 'Background images unlocked',
-                    items: [
-                        { name: 'Ocean', image: '/assets/theme-bgs/ocean.png' },
-                        { name: 'Geometry', image: '/assets/theme-bgs/geometry.png' },
+                    label: 'Backgrounds',
+                    name: 'Ocean & Geometry',
+                    images: [
+                        { name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
+                        { name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
                     ],
+                    about: 'Put an image behind the whole site. Ocean and Geometry are unlocked now; the other backgrounds and your own images unlock later.',
+                    where: 'Settings → Look & Feel → Background Image.',
+                    how: 'Click Set background image, choose Ocean or Geometry, then drag to position it and adjust the opacity and zoom before saving.',
+                    open: { category: 'look-feel', subSetting: '' },
                 },
             ],
         },
+    };
+
+    // Details for the coin tile on the level-up screen.
+    var COIN_INFO = {
+        icon: 'toll',
+        label: 'Coins',
+        about: 'Coins are added to your balance, shown next to your avatar at the top of the page. You also earn 1 coin for every letter you type right the first time.',
+        where: 'The coin counter next to your profile picture in the header.',
+        how: 'Keep collecting: you will be able to spend coins in the upcoming marketplace.',
     };
 
     var state = readCache() || { known: false, signedIn: false, userId: null, level: 1, admin: false };
@@ -339,6 +363,7 @@
     window.usertypoUnlocks = {
         RULES: RULES,
         LEVEL_REWARDS: LEVEL_REWARDS,
+        COIN_INFO: COIN_INFO,
         LOCKED_DEFAULTS: LOCKED_DEFAULTS,
         getState: getState,
         isKnown: function () { return state.known; },
