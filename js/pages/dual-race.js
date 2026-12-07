@@ -2019,9 +2019,16 @@
                 if (offerBot) {
                     label.textContent = 'Go against a bot';
                 } else {
-                    label.textContent = rematchVotes > 0
+                    var rematchText = rematchVotes > 0
                         ? ('Rematch (' + rematchVotes + '/' + rematchNeeded + ')')
                         : 'Rematch';
+                    var rematchCost = currentStake();
+                    if (rematchCost > 0) {
+                        // Paid duel: a rematch takes the entry again.
+                        label.innerHTML = rematchText + ' · ' + coinHtml(rematchCost);
+                    } else {
+                        label.textContent = rematchText;
+                    }
                 }
             }
             if (button) {
@@ -3541,6 +3548,97 @@
             }, { signal: signal });
         }
 
+        // ---- Paid duels: pot during the race, payout on results, rematch cost ----
+        var potInfo = { stake: 0, pot: 0 };
+        var lastPayout = null;
+
+        function currentStake() {
+            if (isBotMatch()) return 0;
+            return Math.max(0, Number(config && config.stake) || 0);
+        }
+
+        function coinHtml(n) {
+            return window.usertypoStake ? window.usertypoStake.coin(n) : String(n);
+        }
+
+        function renderPot() {
+            var wrapper = document.getElementById('timer-progress-wrapper');
+            if (!wrapper || !wrapper.parentElement) return;
+            var el = document.getElementById('dual-pot');
+            if (!potInfo.pot) {
+                if (el) el.remove();
+                return;
+            }
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'dual-pot';
+                el.className = 'ut-pot';
+                wrapper.parentElement.insertBefore(el, wrapper);
+            }
+            el.innerHTML = '<span class="ut-pot__label">Pot</span>' + coinHtml(potInfo.pot);
+            el.title = 'Winner gets ' + Math.floor(potInfo.pot * 0.9).toLocaleString() + ' coins (10% fee).';
+        }
+
+        function setPot(info) {
+            if (!info || (info.roomId && String(info.roomId) !== String(roomId))) return;
+            if (info.stake == null && info.pot == null) return;
+            potInfo = { stake: Number(info.stake) || 0, pot: Number(info.pot) || 0 };
+            renderPot();
+        }
+
+        function payoutText(payout) {
+            var me = String(selfUserId || '');
+            var won = payout.paid && payout.paid[me] ? Number(payout.paid[me]) : 0;
+            var refunded = Array.isArray(payout.refunded) && payout.refunded.indexOf(me) !== -1;
+            if (won > 0) return { cls: '', html: 'You won ' + coinHtml(won) + ' from the ' + coinHtml(payout.pot) + ' pot' };
+            if (payout.reason === 'error') {
+                return { cls: ' ut-payout--refund', html: 'Coins couldn\u2019t be settled right now. Your entry comes back within an hour.' };
+            }
+            if (refunded) {
+                var why = {
+                    tie: 'It\u2019s a tie',
+                    inactive: 'A player barely typed',
+                    unverified: 'The speed couldn\u2019t be verified',
+                    cancelled: 'Match cancelled',
+                }[payout.reason] || 'Match cancelled';
+                return { cls: ' ut-payout--refund', html: why + ' \u2014 your ' + coinHtml(payout.stake) + ' entry was refunded' };
+            }
+            return { cls: ' ut-payout--lost', html: 'You lost your ' + coinHtml(payout.stake) + ' entry' };
+        }
+
+        function renderPayout() {
+            var capture = document.getElementById('stats-capture-area');
+            if (!capture) return;
+            var existing = capture.querySelector('[data-dual-payout]');
+            if (existing) existing.remove();
+            if (!lastPayout || String(lastPayout.roomId) !== String(roomId) || state !== 'finished') return;
+            var t = payoutText(lastPayout);
+            var el = document.createElement('div');
+            el.setAttribute('data-dual-payout', '1');
+            el.className = 'ut-payout mx-auto' + t.cls;
+            el.innerHTML = t.html;
+            var compare = document.getElementById('dual-stats-compare');
+            if (compare && compare.parentElement === capture) compare.insertAdjacentElement('afterend', el);
+            else capture.appendChild(el);
+        }
+
+        function handleStakeFailed(detail) {
+            if (!detail || String(detail.roomId) !== String(roomId)) return;
+            var mine = String(detail.userId) === String(selfUserId);
+            var text = mine
+                ? ((window.usertypoStake && window.usertypoStake.message(detail.error)) || 'Could not take your entry.')
+                : ((detail.name || 'Your opponent') + ' couldn\u2019t pay the entry. No coins were taken.');
+            if (state === 'finished') {
+                // Rematch didn't start: stay on results.
+                selfRematchVoted = false;
+                rematchVotes = 0;
+                updateRematchButton();
+                if (window.usertypoNotifications) window.usertypoNotifications.showToast(text, 'error');
+                return;
+            }
+            closeDualToFriends(text, 'error');
+        }
+
         function bindEvents() {
             listen('race-countdown', function (event) {
                 var payload = event.detail;
@@ -3557,8 +3655,17 @@
             });
             listen('race-start', function (event) {
                 if (state === 'finished') return;
+                setPot(event.detail);
                 startRace(event.detail);
             });
+            listen('race-pot', function (event) { setPot(event.detail); });
+            listen('race-payout', function (event) {
+                var payout = event.detail;
+                if (!payout || String(payout.roomId) !== String(roomId)) return;
+                lastPayout = payout;
+                renderPayout();
+            });
+            listen('race-stake-failed', function (event) { handleStakeFailed(event.detail); });
             document.addEventListener('visibilitychange', function () {
                 if (document.visibilityState !== 'visible') return;
                 beginRaceIfAlreadyLive();
@@ -3621,6 +3728,7 @@
                 // Bot matches may still receive a server finished after the local UI settled.
                 if (isBotMatch() && state === 'finished') return;
                 showResults(detail);
+                renderPayout();
             });
             listen('race-rematch-state', function (event) {
                 var payload = event.detail;
@@ -3637,6 +3745,10 @@
                 if (!payload.roomId || payload.roomId !== roomId) return;
                 matchReason = payload.reason || matchReason;
                 opponentLeft = false;
+                lastPayout = null;
+                potInfo = { stake: 0, pot: 0 };
+                renderPayout();
+                renderPot();
                 clearOpponentLeftStatsUi();
                 if (window.usertypoMultiplayer && typeof window.usertypoMultiplayer.markActiveRoomBot === 'function') {
                     window.usertypoMultiplayer.markActiveRoomBot(matchReason === 'bot');
@@ -3652,6 +3764,10 @@
             });
             listen('match-resumed', function (event) {
                 var response = event && event.detail || {};
+                if (response.room) {
+                    setPot(Object.assign({ roomId: roomId }, response.room));
+                    if (response.room.payout) lastPayout = response.room.payout;
+                }
                 if (response.state === 'finished' && Array.isArray(response.results)) {
                     showResults([
                         roomId,
@@ -3660,6 +3776,7 @@
                         response.opponentLeft ? 1 : 0,
                         matchReason || (response.room && response.room.reason) || 'public',
                     ]);
+                    renderPayout();
                     return;
                 }
                 if (state === 'racing' || state === 'waiting-result') hideMessage();

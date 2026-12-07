@@ -308,6 +308,9 @@
                         </div>
                     </div>
 
+                    <!-- Entry (paid rooms) -->
+                    <div id="create-room-stake"></div>
+
                     <!-- Submit Action -->
                     <button id="submit-create-room-btn"
                         class="mp-create-btn w-full bg-primary text-background-dark font-bold py-3 mt-4 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(0,208,255,0.4)] transition-all flex items-center justify-center gap-2">
@@ -449,6 +452,8 @@
                             </div>
                         </div>
                     </div>
+
+                    <div id="fm-stake"></div>
 
                     <button id="submit-find-match-btn"
                         class="mp-create-btn w-full bg-primary text-background-dark font-bold py-3 mt-4 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(0,208,255,0.4)] transition-all flex items-center justify-center gap-2">
@@ -703,6 +708,7 @@ window.__spaPageInit = function() {
                     lang: arr[2] || 'english',
                     punct: arr[3] === 1,
                     nums: arr[4] === 1,
+                    stake: Number(arr[5]) || 0,
                 };
             }
 
@@ -828,6 +834,7 @@ window.__spaPageInit = function() {
             const createRoomForm = document.getElementById('create-room-form');
             const createRoomConfirmation = document.getElementById('create-room-confirmation');
             const submitCreateRoomBtn = document.getElementById('submit-create-room-btn');
+            const createRoomStakeEl = document.getElementById('create-room-stake');
             const closeConfirmationBtn = document.getElementById('close-confirmation-btn');
             const generatedRoomIdSpan = document.getElementById('generated-room-id');
 
@@ -835,6 +842,9 @@ window.__spaPageInit = function() {
                 resetCreateRoomForm();
 
                 createRoomModal.classList.remove('opacity-0', 'pointer-events-none');
+                if (createRoomStakeEl && window.usertypoStake) {
+                    window.usertypoStake.mount(createRoomStakeEl, { kind: 'room', value: 0 });
+                }
                 createRoomModal.removeAttribute('inert');
                 createRoomContent.classList.remove('scale-95');
                 createRoomContent.classList.add('scale-100');
@@ -957,6 +967,7 @@ window.__spaPageInit = function() {
                                 lang: 'english',
                                 punct: usePunct,
                                 nums: useNums,
+                                stake: createRoomStakeEl && createRoomStakeEl.__utStake ? createRoomStakeEl.__utStake.get() : 0,
                             },
                         });
                         navigateTo('/room?' + new URLSearchParams({
@@ -1053,6 +1064,7 @@ window.__spaPageInit = function() {
             const publicDualList = document.getElementById('public-dual-list');
             const publicDualListEmpty = document.getElementById('public-dual-list-empty');
             const fmAmountContainer = document.getElementById('fm-amount-container');
+            const fmStakeEl = document.getElementById('fm-stake');
             const fmBtnPunct = document.getElementById('fm-btn-punct');
             const fmBtnNum = document.getElementById('fm-btn-num');
             let dualChoiceKeyboardTarget = 'join';
@@ -1112,6 +1124,7 @@ window.__spaPageInit = function() {
                     lang: raw[2] || 'english',
                     punct: raw[3] === 1,
                     nums: raw[4] === 1,
+                    stake: Number(raw[5]) || 0,
                 };
             }
 
@@ -1144,7 +1157,14 @@ window.__spaPageInit = function() {
                 const joinButton = document.createElement('button');
                 joinButton.type = 'button';
                 joinButton.className = 'px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold transition-colors';
-                joinButton.textContent = 'Join';
+                const joinStake = Number(config.stake) || 0;
+                if (joinStake > 0 && window.usertypoStake) {
+                    // Paid duel: the button says what joining costs.
+                    joinButton.innerHTML = 'Join · ' + window.usertypoStake.coin(joinStake);
+                    joinButton.title = 'Costs ' + joinStake + ' coins. Winner gets ' + Math.floor(joinStake * 2 * 0.9) + '.';
+                } else {
+                    joinButton.textContent = 'Join';
+                }
                 joinButton.addEventListener('click', async () => {
                     joinButton.disabled = true;
                     try {
@@ -1236,6 +1256,7 @@ window.__spaPageInit = function() {
                     lang: 'english',
                     punct: usePunct,
                     nums: useNums,
+                    stake: fmStakeEl && fmStakeEl.__utStake ? fmStakeEl.__utStake.get() : 0,
                     avatar: ''
                 };
             }
@@ -1278,6 +1299,9 @@ window.__spaPageInit = function() {
                 findMatchListView?.classList.add('hidden');
                 findMatchForm?.classList.remove('hidden');
                 resetFindMatchForm();
+                if (fmStakeEl && window.usertypoStake) {
+                    window.usertypoStake.mount(fmStakeEl, { kind: 'duel', value: 0 });
+                }
             });
             backFromDualListBtn?.addEventListener('click', showFindMatchChoice);
             window.addEventListener('usertypo:multiplayer:listings', (event) => {

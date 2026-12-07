@@ -481,15 +481,16 @@
         coinSettleTimer = null;
         coinPending = false;
         var wrap = document.getElementById('header-coins');
-        if (wrap) wrap.classList.remove('is-earning');
+        if (wrap) wrap.classList.remove('is-earning', 'is-spending');
     }
 
     var COIN_GROW_MS = 240;   // matches the CSS size transition
     var COIN_START_DELAY = 150; // header fades back in after the test
 
     /**
-     * Icon + number grow and the number turns green, then the balance ticks up
-     * one coin at a time (fast) to the target, then everything settles back.
+     * Icon + number grow and the number turns green with a "+" (coins added) or red
+     * with a "−" (coins taken), then the balance ticks one coin at a time (fast) to
+     * the target, then everything settles back.
      * If the target changes mid-count (server correction), the count follows it.
      */
     function animateCoinsTo(target) {
@@ -501,10 +502,13 @@
             return;
         }
         if (coinAnimating()) return; // running count picks up the new coinTarget
-        if (target <= coinShown) {
+        if (target === coinShown) {
             paintCoins(target);
             return;
         }
+        var cls = target > coinShown ? 'is-earning' : 'is-spending';
+        var sign = document.getElementById('header-coins-plus');
+        if (sign) sign.textContent = target > coinShown ? '+' : '−';
         if (coinSettleTimer) clearTimeout(coinSettleTimer);
         coinSettleTimer = null;
 
@@ -516,14 +520,15 @@
             coinSettleTimer = setTimeout(function () {
                 coinSettleTimer = null;
                 if (coinAnimating()) return;
-                wrap.classList.remove('is-earning');
+                wrap.classList.remove('is-earning', 'is-spending');
                 coinPending = false;
             }, 350);
         };
 
         coinStartTimer = setTimeout(function () {
             coinStartTimer = null;
-            wrap.classList.add('is-earning');
+            wrap.classList.remove('is-earning', 'is-spending');
+            wrap.classList.add(cls);
             if (reduce) {
                 paintCoins(coinTarget);
                 settle();
@@ -535,9 +540,9 @@
             var tick = function (now) {
                 if (start == null) start = now + COIN_GROW_MS * 0.5; // count as the grow lands
                 start = pauseOnStall(start, now, lastCoinFrame); lastCoinFrame = now;
-                var steps = Math.max(0, coinTarget - from);
+                var steps = coinTarget - from;
                 // ~16ms per coin (about one per frame), kept between 0.3s and 1s.
-                var duration = Math.min(1000, Math.max(300, steps * 16));
+                var duration = Math.min(1000, Math.max(300, Math.abs(steps) * 16));
                 var t = Math.max(0, Math.min(1, (now - start) / duration));
                 var next = from + Math.round(steps * t);
                 if (next !== coinShown) paintCoins(next);
@@ -569,8 +574,9 @@
         var award = detail && detail.award;
         mountCoinIcon();
         setCoinsVisible(true);
-        if (award && !award.skipped) {
-            // Server's word on this test: count to it (or correct a running count).
+        if ((award && !award.skipped) || (detail && detail.animate)) {
+            // Server's word on this test (or a stake / payout / refund): count to it
+            // (or correct a running count). Up is green "+", down is red "−".
             coinPending = false;
             animateCoinsTo(balance);
             return;

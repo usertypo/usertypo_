@@ -252,6 +252,11 @@
             listing_unavailable: 'That duel is no longer available.',
             already_searching: 'You cannot create a duel while already looking for a duel.',
             own_listing: 'You cannot join your own duel.',
+            stake_guest: 'Sign in to play for coins.',
+            stake_level: 'Paid matches unlock at level 3.',
+            stake_insufficient: 'Not enough coins for this match.',
+            stake_unavailable: 'Coins are unavailable right now. Try again in a moment.',
+            room_changed: 'The room changed. Press Ready again.',
             already_in_match: 'You are already in a match.',
             friend_in_match: 'That player is in a match.',
             room_not_found: 'Room not found. Check the Room ID and try again.',
@@ -588,6 +593,14 @@
             });
             dispatch('room-closed', payload);
         });
+        // Paid matches: the server took, paid or refunded coins. Show the new balance
+        // in the header (red count down, green count up).
+        activeSocket.on('wallet:changed', function (payload) {
+            var wallet = window.usertypoWallet;
+            if (!wallet) return;
+            if (payload && typeof payload.balance === 'number') wallet.setBalance(payload.balance);
+            else if (typeof wallet.refreshAnimated === 'function') wallet.refreshAnimated();
+        });
         activeSocket.on('room:kicked', function (payload) {
             var kickedRoomId = payload && payload.roomId ? String(payload.roomId) : '';
             if (activeRoomId && kickedRoomId && activeRoomId === kickedRoomId) activeRoomId = '';
@@ -598,6 +611,7 @@
             'race:finished', 'race:player-left', 'race:invalid', 'race:rematch-state',
             'race:rematch-start', 'race:chat', 'race:chat-typing', 'room:state',
             'room:return-lobby-state', 'room:returned-to-lobby',
+            'race:pot', 'race:payout', 'race:stake-failed',
         ].forEach(function (eventName) {
             activeSocket.on(eventName, function (payload) {
                 if (eventName === 'race:finished') {
@@ -764,6 +778,7 @@
             config.amount + ' seconds',
             flagOn(config.punct) ? 'punctuation' : '',
             flagOn(config.nums) ? 'numbers' : '',
+            Number(config.stake) > 0 ? Number(config.stake) + ' coins each' : '',
         ].filter(Boolean).join(' · ');
     }
 

@@ -15,12 +15,22 @@
         return n > 0 ? n : 0;
     }
 
-    function notify(award) {
+    function notify(award, animate) {
         try {
             window.dispatchEvent(new CustomEvent('usertypo:wallet-updated', {
-                detail: { balance: cached ? cached.coins : 0, wallet: cached, award: award || null },
+                detail: { balance: cached ? cached.coins : 0, wallet: cached, award: award || null, animate: !!animate },
             }));
         } catch (e) { /* ignore */ }
+    }
+
+    /**
+     * The multiplayer server moved coins (stake taken, pot won, stake refunded) and
+     * sent the new balance: show it with the header count (green up, red down).
+     */
+    function setBalance(balance) {
+        var n = toInt(balance);
+        cached = { coins: n, lifetimeEarned: cached ? cached.lifetimeEarned : 0 };
+        notify(null, true);
     }
 
     async function requireAuthClient() {
@@ -36,15 +46,26 @@
         return { skipped: false, client: client, userId: state.user.id };
     }
 
-    async function fetchMine() {
+    async function fetchMine(animate) {
         var auth = await requireAuthClient();
         if (auth.skipped) return null;
         var rpc = await auth.client.rpc('get_my_wallet');
         if (rpc.error) throw rpc.error;
         var data = rpc.data || {};
         cached = { coins: toInt(data.coins), lifetimeEarned: toInt(data.lifetimeEarned) };
-        notify(null);
+        notify(null, !!animate);
         return cached;
+    }
+
+    /** Re-read the balance after a payout or refund and animate the change. */
+    var refreshTimer = null;
+    function refreshAnimated() {
+        // Several coin events often land together (payout + refunds): read once.
+        if (refreshTimer) clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(function () {
+            refreshTimer = null;
+            fetchMine(true).catch(function () { /* ignore */ });
+        }, 250);
     }
 
     function getMine(options) {
@@ -102,6 +123,8 @@
         getCached: getCached,
         getAwardForSession: getAwardForSession,
         expectAward: expectAward,
+        setBalance: setBalance,
+        refreshAnimated: refreshAnimated,
         clear: clear,
     };
 })();

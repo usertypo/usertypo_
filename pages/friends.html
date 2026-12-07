@@ -393,6 +393,8 @@
                         </div>
                     </div>
 
+                    <div id="dual-stake"></div>
+
                     <button id="submit-dual-request-btn"
                         class="w-full bg-primary text-background-dark font-bold py-3 mt-4 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(var(--theme-primary-rgb,0,208,255),0.4)] transition-all flex items-center justify-center">
                         <span>Send Match Request</span>
@@ -1269,6 +1271,7 @@ window.__spaPageInit = function() {
             const dualAmountContainer = document.getElementById('dual-amount-container');
             const dualBtnPunct = document.getElementById('dual-btn-punct');
             const dualBtnNum = document.getElementById('dual-btn-num');
+            const dualStakeEl = document.getElementById('dual-stake');
             let dualTargetFriend = null;
             let dualTargetAvatar = '';
 
@@ -1300,6 +1303,9 @@ window.__spaPageInit = function() {
 
                 configureDualModal.classList.remove('opacity-0', 'pointer-events-none');
                 configureDualModal.removeAttribute('inert');
+                if (dualStakeEl && window.usertypoStake) {
+                    window.usertypoStake.mount(dualStakeEl, { kind: 'duel', value: 0 });
+                }
                 configureDualContent.classList.remove('scale-95');
                 configureDualContent.classList.add('scale-100');
                 setPageBackgroundInert(true);
@@ -1331,6 +1337,7 @@ window.__spaPageInit = function() {
                     lang: 'english',
                     punct: usePunct,
                     nums: useNums,
+                    stake: dualStakeEl && dualStakeEl.__utStake ? dualStakeEl.__utStake.get() : 0,
                     avatar: dualTargetAvatar || ''
                 };
             }

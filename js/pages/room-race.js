@@ -499,6 +499,15 @@
             readyButton.disabled = false;
             readyButton.removeAttribute('aria-disabled');
 
+            if (sittingOut) {
+                readyButton.dataset.mode = 'ready';
+                readyButton.disabled = true;
+                readyButton.classList.add('is-disabled');
+                readyButton.setAttribute('aria-disabled', 'true');
+                readyButtonLabel.textContent = 'Round in progress';
+                return;
+            }
+
             if (isHost && self && self.ready) {
                 readyButton.dataset.mode = 'start';
                 var canStart = readyCount >= MIN_READY_TO_START;
@@ -517,6 +526,10 @@
                 readyButton.classList.add('is-disabled');
                 readyButton.setAttribute('aria-disabled', 'true');
                 readyButtonLabel.textContent = 'Ready (' + readyCount + '/' + totalPlayers + ')';
+            } else if (potState.stake > 0) {
+                // Paid room: pressing Ready takes the entry.
+                readyButtonLabel.innerHTML = 'Ready · ' + coinHtml(potState.stake)
+                    + ' (' + readyCount + '/' + totalPlayers + ')';
             } else {
                 readyButtonLabel.textContent = 'Ready Up (' + readyCount + '/' + totalPlayers + ')';
             }
@@ -1708,6 +1721,7 @@
             room = response.room;
             setRoundHistory(room.roundHistory);
             config = room.config;
+            if (room.payout) lastPayout = room.payout;
             roomCode = room.roomCode || roomCode;
             isHost = room.hostUserId === selfUserId;
             if (response.countdownEndsAt) {
@@ -1721,6 +1735,12 @@
             }
             if (response.state === 'racing' && response.race) {
                 if (state === 'finished' || state === 'closed') return true;
+                setPotState(response.race);
+                if (isUnpaidForRound()) {
+                    renderLobby(room);
+                    sitOutPaidRound();
+                    return true;
+                }
                 countdownSequenceStarted = true;
                 introBusy = false;
                 beginActualRace(response.race);
@@ -1791,6 +1811,8 @@
                 config.punct ? 'Punctuation' : '',
                 config.nums ? 'Numbers' : '',
             ].filter(Boolean).join(' · ');
+
+            setPotState(room);
 
             // Show edit button for host only
             var editBtn = document.getElementById('lobby-edit-config-btn');
@@ -1864,6 +1886,148 @@
         var editConfigNums = false;
         var editConfigAmount = 30;
 
+        // ---- Paid rooms: entry, prize pool, payouts, sitting out a round you didn't pay for ----
+        var potState = { stake: 0, pot: 0, heldIds: [] };
+        var lastPayout = null;
+        var sittingOut = false;
+
+        function coinHtml(n) {
+            return window.usertypoStake ? window.usertypoStake.coin(n) : String(n);
+        }
+
+        function setPotState(info) {
+            if (!info || (info.roomId && String(info.roomId) !== String(roomId))) return;
+            if (info.stake == null && info.pot == null) return;
+            potState = {
+                stake: Number(info.stake) || 0,
+                pot: Number(info.pot) || 0,
+                heldIds: Array.isArray(info.heldIds) ? info.heldIds.map(String) : [],
+            };
+            renderLobbyPot();
+            renderRacePot();
+            updateLobbyButtons();
+        }
+
+        /** Paid round underway and I didn't pay (never pressed Ready, or joined late). */
+        function isUnpaidForRound() {
+            return potState.stake > 0 && !!selfUserId && potState.heldIds.indexOf(String(selfUserId)) === -1;
+        }
+
+        function renderLobbyPot() {
+            var el = document.getElementById('lobby-pot');
+            if (!el) return;
+            if (!potState.stake) {
+                el.style.display = 'none';
+                el.innerHTML = '';
+                return;
+            }
+            el.style.display = '';
+            el.innerHTML = '<span class="ut-pot__label">Entry</span>' + coinHtml(potState.stake)
+                + '<span class="ut-pot__label">Prize pool</span>' + coinHtml(potState.pot);
+            el.title = 'Each player pays the entry when they press Ready. The pool pays 1st 40%, 2nd 30%, 3rd 20% (10% fee).';
+        }
+
+        function renderRacePot() {
+            var wrapper = document.getElementById('room-timer-progress-wrapper');
+            if (!wrapper) return;
+            var el = document.getElementById('room-race-pot');
+            if (!potState.pot) {
+                if (el) el.remove();
+                return;
+            }
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'room-race-pot';
+                el.className = 'ut-pot absolute right-0 bottom-0';
+                wrapper.appendChild(el);
+            }
+            el.innerHTML = '<span class="ut-pot__label">Prize pool</span>' + coinHtml(potState.pot);
+        }
+
+        function renderSitOutBanner() {
+            var lobby = document.getElementById('lobby-view');
+            var el = document.getElementById('room-sitout-banner');
+            if (!sittingOut) {
+                if (el) el.remove();
+                return;
+            }
+            if (!lobby) return;
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'room-sitout-banner';
+                el.className = 'ut-payout ut-payout--refund mx-auto mb-4';
+                lobby.insertBefore(el, lobby.firstChild);
+            }
+            el.innerHTML = 'A paid round (' + coinHtml(potState.stake) + ' entry) is in progress. You\u2019ll play the next round.';
+        }
+
+        function sitOutPaidRound() {
+            if (sittingOut) return;
+            sittingOut = true;
+            abortCountdownIntro();
+            countdownSequenceStarted = false;
+            pendingRacePayload = null;
+            state = 'lobby';
+            if (testView) {
+                testView.classList.add('hidden');
+                testView.style.display = 'none';
+            }
+            if (lobbyView) {
+                lobbyView.classList.remove('hidden', 'opacity-0');
+                lobbyView.style.display = '';
+                lobbyView.classList.add('flex');
+            }
+            renderSitOutBanner();
+            updateLobbyButtons();
+        }
+
+        function clearSitOut() {
+            if (!sittingOut) return;
+            sittingOut = false;
+            renderSitOutBanner();
+        }
+
+        function payoutView(payout) {
+            var me = String(selfUserId || '');
+            var held = Array.isArray(payout.refunded) ? payout.refunded : [];
+            var won = payout.paid && payout.paid[me] ? Number(payout.paid[me]) : 0;
+            var paidTotal = Object.keys(payout.paid || {}).reduce(function (sum, id) { return sum + (Number(payout.paid[id]) || 0); }, 0);
+            var played = potState.heldIds.indexOf(me) !== -1 || won > 0 || held.indexOf(me) !== -1;
+            if (won > 0) return { cls: '', html: 'You won ' + coinHtml(won) + ' from the ' + coinHtml(payout.pot) + ' prize pool' };
+            if (payout.reason === 'error') {
+                return { cls: ' ut-payout--refund', html: 'Coins couldn\u2019t be settled right now. Entries come back within an hour.' };
+            }
+            if (held.indexOf(me) !== -1) {
+                var why = {
+                    inactive: 'You barely typed',
+                    unverified: 'The speed couldn\u2019t be verified',
+                    not_enough_players: 'Not enough active players',
+                }[payout.reason] || 'You barely typed';
+                if (payout.reason === 'paid') why = 'You barely typed';
+                return { cls: ' ut-payout--refund', html: why + ' \u2014 your ' + coinHtml(payout.stake) + ' entry was refunded' };
+            }
+            if (played) return { cls: ' ut-payout--lost', html: 'You lost your ' + coinHtml(payout.stake) + ' entry' };
+            if (paidTotal > 0) return { cls: '', html: coinHtml(paidTotal) + ' paid out from the ' + coinHtml(payout.pot) + ' prize pool' };
+            return null;
+        }
+
+        function renderRoomPayout() {
+            var capture = document.getElementById('stats-capture-area');
+            if (!capture) return;
+            var existing = document.getElementById('room-payout');
+            if (existing) existing.remove();
+            if (!lastPayout || String(lastPayout.roomId) !== String(roomId) || state !== 'finished') return;
+            var view = payoutView(lastPayout);
+            if (!view) return;
+            var el = document.createElement('div');
+            el.id = 'room-payout';
+            el.className = 'ut-payout mx-auto' + view.cls;
+            el.innerHTML = view.html;
+            var podium = document.getElementById('stats-podium');
+            if (podium && podium.parentElement) podium.insertAdjacentElement('afterend', el);
+            else capture.insertBefore(el, capture.firstChild);
+        }
+
         function bindEditConfigUI() {
             var editBtn = document.getElementById('lobby-edit-config-btn');
             var modal = document.getElementById('edit-config-modal');
@@ -1886,6 +2050,10 @@
                 editConfigPunct = config.punct;
                 editConfigNums = config.nums;
                 refreshEditConfigUI();
+                var stakeEl = document.getElementById('edit-config-stake');
+                if (stakeEl && window.usertypoStake) {
+                    window.usertypoStake.mount(stakeEl, { kind: 'room', value: Number(config.stake) || 0 });
+                }
                 modal.classList.remove('pointer-events-none', 'opacity-0');
                 modal.classList.add('opacity-100');
                 if (content) content.style.transform = 'scale(1)';
@@ -1938,6 +2106,10 @@
                     amount: editConfigAmount,
                     punct: editConfigPunct,
                     nums: editConfigNums,
+                    stake: (function () {
+                        var stakeEl = document.getElementById('edit-config-stake');
+                        return stakeEl && stakeEl.__utStake ? stakeEl.__utStake.get() : (Number(config && config.stake) || 0);
+                    })(),
                 }).then(function () {
                     closeEditConfig();
                     if (window.usertypoNotifications) {
@@ -2797,6 +2969,10 @@
 
         function switchToLobbyFromStats(payload) {
             finished = false;
+            lastPayout = null;
+            clearSitOut();
+            var oldPayout = document.getElementById('room-payout');
+            if (oldPayout) oldPayout.remove();
             selfReturnLobby = false;
             returnLobbyAgreed = 0;
             returnLobbyNeeded = 0;
@@ -2930,6 +3106,8 @@
             statsView.style.display = 'flex';
             statsView.classList.add('flex');
             showStatsView();
+            clearSitOut();
+            renderRoomPayout();
         }
 
         function bindEvents() {
@@ -2944,6 +3122,10 @@
                 var payload = event.detail;
                 if (!Array.isArray(payload) || payload[0] !== roomId) return;
                 if (state === 'racing' || state === 'finished' || state === 'closed') return;
+                if (isUnpaidForRound()) {
+                    sitOutPaidRound();
+                    return;
+                }
                 if (payload[2]) {
                     countdownEndsAtTarget = Number(payload[2]) || countdownEndsAtTarget;
                 } else if (payload[1] != null && Number(payload[1]) > 0) {
@@ -2954,7 +3136,19 @@
             });
             listen('race-start', function (event) {
                 if (state === 'finished' || state === 'closed') return;
+                setPotState(event.detail);
+                if (isUnpaidForRound()) {
+                    sitOutPaidRound();
+                    return;
+                }
                 startRace(event.detail);
+            });
+            listen('race-pot', function (event) { setPotState(event.detail); });
+            listen('race-payout', function (event) {
+                var payout = event.detail;
+                if (!payout || String(payout.roomId) !== String(roomId)) return;
+                lastPayout = payout;
+                renderRoomPayout();
             });
             listen('room-match-starting', function (event) {
                 var payload = event.detail || {};

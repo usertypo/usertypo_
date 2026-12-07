@@ -1,3 +1,5 @@
+import { normalizeStake } from './coins';
+
 export const LIMITS = Object.freeze({
   maxPlayersPerRoom: 8,
   maxActiveRooms: 250,
@@ -35,6 +37,8 @@ export interface RaceConfig {
   lang: string;
   punct: boolean;
   nums: boolean;
+  /** Coins each player puts in (0 = free). See coins.ts STAKE_OPTIONS. */
+  stake: number;
 }
 
 export function clampInteger(value: unknown, min: number, max: number, fallback: number): number {
@@ -60,6 +64,7 @@ export function normalizeConfig(input: unknown): RaceConfig {
     lang: 'english',
     punct: raw.punct === true || raw.punct === 1 || raw.punct === '1',
     nums: raw.nums === true || raw.nums === 1 || raw.nums === '1',
+    stake: normalizeStake(raw.stake),
   });
 }
 
@@ -70,16 +75,18 @@ export function configKey(config: RaceConfig): string {
     config.lang,
     config.punct ? 1 : 0,
     config.nums ? 1 : 0,
+    Number(config.stake) || 0,
   ].join(':');
 }
 
 /** Wire format expected by the SPA. */
-export function serializeConfig(config: RaceConfig): [string, number, string, number, number] {
+export function serializeConfig(config: RaceConfig): [string, number, string, number, number, number] {
   return [
     config.mode,
     config.amount,
     config.lang,
     config.punct ? 1 : 0,
     config.nums ? 1 : 0,
+    Number(config.stake) || 0,
   ];
 }

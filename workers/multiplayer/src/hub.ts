@@ -18,6 +18,18 @@ import {
   type RaceConfig,
 } from './config';
 import { createPrompt, type Prompt } from './prompt';
+import {
+  MIN_ACTIVE_WORDS,
+  SUSPECT_WPM,
+  duelPayout,
+  holdStake,
+  normalizeRoomStake,
+  paidStatus,
+  refundAll,
+  refundStake,
+  roomPayouts,
+  settleStakes,
+} from './coins';
 
 type RoomState = 'waiting' | 'countdown' | 'racing' | 'finished' | 'disposed';
 
@@ -51,6 +63,8 @@ interface Player {
   /** Custom rooms: when this player started typing (late joiners join mid-race). Null = room.startsAt. */
   raceStartedAt?: number | null;
   leftMidGame: boolean;
+  /** Paid matches: progress faster than SUSPECT_WPM (the round is refunded). */
+  suspect?: boolean;
   snapshots: Array<[number, number, number, number]>;
   lastSnapshotAt: number;
   lastCursorAt?: number;
@@ -98,6 +112,25 @@ interface Room {
   opponentLeft: boolean;
   rematchVotes: string[];
   returnLobbyVotes: string[];
+  /** Paid matches: one number per round, part of the stake key. */
+  stakeRound?: number;
+  /** Paid matches: players whose stake is held for this round. */
+  stakeHeld?: string[];
+  /** Paid matches: this round was already paid out or refunded. */
+  stakeSettled?: boolean;
+  /** Paid matches: last round's payout (for players who reconnect on the results screen). */
+  lastPayout?: StakePayout | null;
+}
+
+/** What happened to a paid round's coins. paid = userId -> coins won. */
+interface StakePayout {
+  roomId: string;
+  stake: number;
+  pot: number;
+  paid: Record<string, number>;
+  refunded: string[];
+  /** paid | tie | inactive | unverified | not_enough_players | cancelled | error */
+  reason: string;
 }
 
 interface Listing {
@@ -180,7 +213,7 @@ const ROOM_BOT_NAMES = [
   'TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace',
 ];
 
-const LOBBY_RELAY_EVENTS = new Set(['room:match-starting', 'room:closed']);
+const LOBBY_RELAY_EVENTS = new Set(['room:match-starting', 'room:closed', 'wallet:changed']);
 
 function shortId(bytes = 9): string {
   const arr = new Uint8Array(bytes);
@@ -248,6 +281,8 @@ export class MultiplayerHub implements DurableObject {
   private roomChats = new Map<string, RoomChatMessage[]>();
   private roomChatHits = new Map<string, number[]>();
   private roomTypingAt = new Map<string, number>();
+  /** Rooms whose duel stakes are being taken right now (not persisted). */
+  private holdingRooms = new Set<string>();
 
   constructor(private ctx: DurableObjectState, env: Env) {
     this.env = env;
@@ -806,7 +841,8 @@ export class MultiplayerHub implements DurableObject {
       }
       // Late joiners land in whatever the room is doing: mid-race they type with
       // everyone (own clock); on the results screen they wait there for the next lobby.
-      if (added && room.state === 'racing') {
+      // Paid rounds: late joiners didn't pay, so they wait for the next round.
+      if (added && room.state === 'racing' && !this.roomStake(room)) {
         added.status = 'racing';
         added.raceStartedAt = Date.now();
       }
@@ -891,6 +927,7 @@ export class MultiplayerHub implements DurableObject {
         if (room.state !== 'racing') {
           if (room.type === 'custom') {
             const player = room.players[userId];
+            if (room.state !== 'finished') await this.refundPlayerStake(room, userId, true);
             player.status = 'left';
             player.joined = false;
             this.userToRoom.delete(userId);
@@ -1187,6 +1224,10 @@ export class MultiplayerHub implements DurableObject {
   private disposeRoom(roomId: string) {
     const room = this.rooms.get(roomId);
     if (!room) return;
+    if (!room.stakeSettled && room.stakeHeld && room.stakeHeld.length) {
+      // Room gone before the round was paid out: everyone gets their stake back.
+      this.ctx.waitUntil(this.refundRoundStakes(room, true));
+    }
     for (const uid of room.allowedUserIds) {
       if (this.userToRoom.get(uid) === roomId) this.userToRoom.delete(uid);
     }
@@ -1289,6 +1330,7 @@ export class MultiplayerHub implements DurableObject {
     room.finishReason = '';
     room.returnLobbyVotes = [];
     room.bot = null;
+    this.beginStakeRound(room);
     room.lastActivityAt = Date.now();
     this.scheduleInactivityCheck(room);
     for (const [uid, player] of Object.entries(room.players)) {
@@ -1381,6 +1423,7 @@ export class MultiplayerHub implements DurableObject {
     }
 
     if (room.state === 'waiting' || room.state === 'countdown') {
+      await this.refundPlayerStake(room, userId, true);
       player.status = 'left';
       player.joined = false;
       this.userToRoom.delete(userId);
@@ -1437,6 +1480,8 @@ export class MultiplayerHub implements DurableObject {
       hostUserId: room.hostUserId,
       maxPlayers: room.maxPlayers,
       state: room.state,
+      ...this.potInfo(room),
+      payout: room.lastPayout || null,
       roundHistory: room.type === 'custom' ? (room.roundHistory || []) : [],
       players: Object.values(room.players).map((p) => ({
         userId: p.userId,
@@ -1472,6 +1517,7 @@ export class MultiplayerHub implements DurableObject {
       endsAt,
       endsInMs: endsAt ? Math.max(0, endsAt - Date.now()) : null,
       config: room.config,
+      ...this.potInfo(room),
       words: room.prompt.words,
       textHash: room.prompt.textHash,
       players: Object.values(room.players).map((p) => ({
@@ -1485,6 +1531,223 @@ export class MultiplayerHub implements DurableObject {
       })),
       bot: room.bot ? { index: room.bot.index, name: room.bot.name, isBot: true } : null,
     };
+  }
+
+  // ---- Paid matches -------------------------------------------------------
+
+  /** Coins each player puts in this round. Bot duels are always free. */
+  private roomStake(room: Room): number {
+    if (room.type !== 'custom' && room.bot) return 0;
+    return Math.max(0, Number(room.config?.stake) || 0);
+  }
+
+  private stakeKey(room: Room): string {
+    return `${room.type === 'custom' ? 'room' : 'duel'}:${room.id}:${room.stakeRound || 0}`;
+  }
+
+  private potInfo(room: Room) {
+    const stake = this.roomStake(room);
+    const heldIds = (room.stakeHeld || []).slice();
+    return { stake, pot: stake * heldIds.length, heldIds };
+  }
+
+  private emitPot(room: Room) {
+    this.emitRoom(room, 'race:pot', { roomId: room.id, ...this.potInfo(room) });
+  }
+
+  /** Room settings: like duels, but the entry can be anything from 0 to 1000. */
+  private roomConfig(input: unknown): RaceConfig {
+    const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
+    return { ...normalizeConfig(raw), stake: normalizeRoomStake(raw.stake) };
+  }
+
+  /** New round: new stake key, nothing held yet. */
+  private beginStakeRound(room: Room) {
+    room.stakeRound = (room.stakeRound || 0) + 1;
+    room.stakeHeld = [];
+    room.stakeSettled = false;
+    room.lastPayout = null;
+  }
+
+  /** Throws stake_guest / stake_level / stake_insufficient / stake_unavailable. */
+  private async assertCanStake(userId: string, stake: number) {
+    if (!stake) return;
+    if (String(userId).startsWith('guest_')) throw new Error('stake_guest');
+    let status;
+    try {
+      status = await paidStatus(this.env, userId);
+    } catch {
+      throw new Error('stake_unavailable');
+    }
+    if ((Number(status?.level) || 1) < (Number(status?.minLevel) || 3)) throw new Error('stake_level');
+    if ((Number(status?.coins) || 0) < stake) throw new Error('stake_insufficient');
+  }
+
+  /** Take one player's stake for this round. Returns an error code, or null when held. */
+  private async holdPlayerStake(room: Room, userId: string): Promise<string | null> {
+    const stake = this.roomStake(room);
+    if (!stake) return null;
+    if (!room.stakeHeld) room.stakeHeld = [];
+    if (room.stakeHeld.includes(userId)) return null;
+    if (String(userId).startsWith('guest_')) return 'stake_guest';
+    const key = this.stakeKey(room);
+    let res;
+    try {
+      res = await holdStake(this.env, key, userId, stake);
+    } catch (err) {
+      console.error('[multiplayer] stake hold failed:', err);
+      return 'stake_unavailable';
+    }
+    if (!res || !res.ok) {
+      if (res?.reason === 'level') return 'stake_level';
+      if (res?.reason === 'insufficient' || res?.reason === 'no_wallet') return 'stake_insufficient';
+      return 'stake_unavailable';
+    }
+    // The round changed or the player left while we waited: give it straight back.
+    const player = room.players[userId];
+    if (this.stakeKey(room) !== key || !player || player.status === 'left' || room.state === 'disposed') {
+      try { await refundStake(this.env, key, userId); } catch { /* stale-hold refund catches it */ }
+      this.emitToUser(userId, 'wallet:changed', {});
+      return 'room_changed';
+    }
+    if (!room.stakeHeld.includes(userId)) room.stakeHeld.push(userId);
+    this.emitToUser(userId, 'wallet:changed', { balance: res.balance });
+    return null;
+  }
+
+  /** Give one player's held stake back (left the lobby, kicked, ...). */
+  private async refundPlayerStake(room: Room, userId: string, relay = false) {
+    if (!room.stakeHeld || !room.stakeHeld.includes(userId)) return;
+    room.stakeHeld = room.stakeHeld.filter((id) => id !== userId);
+    let balance: number | undefined;
+    try {
+      const res = await refundStake(this.env, this.stakeKey(room), userId);
+      balance = res?.balance;
+    } catch (err) {
+      console.error('[multiplayer] stake refund failed:', err);
+    }
+    this.emitToUser(userId, 'wallet:changed', { balance });
+    if (relay) await this.relayViaLobby('wallet:changed', [userId], { balance });
+    this.emitPot(room);
+  }
+
+  /** Give every held stake of this round back (round cancelled, room closed, config changed). */
+  private async refundRoundStakes(room: Room, relay = false) {
+    const held = (room.stakeHeld || []).slice();
+    if (!held.length || room.stakeSettled) return;
+    room.stakeHeld = [];
+    try {
+      await refundAll(this.env, this.stakeKey(room));
+    } catch (err) {
+      console.error('[multiplayer] stake refund-all failed:', err);
+    }
+    for (const uid of held) this.emitToUser(uid, 'wallet:changed', {});
+    if (relay) await this.relayViaLobby('wallet:changed', held, {});
+    if (room.state !== 'disposed' && this.rooms.has(room.id)) this.emitPot(room);
+  }
+
+  /** Duels: take both stakes right before the countdown. False = someone couldn't pay. */
+  private async holdDuelStakes(room: Room): Promise<boolean> {
+    if (!this.roomStake(room)) return true;
+    if (this.holdingRooms.has(room.id)) return false;
+    this.holdingRooms.add(room.id);
+    try {
+      for (const p of this.remainingDualHumans(room)) {
+        const error = await this.holdPlayerStake(room, p.userId);
+        if (error) {
+          await this.refundRoundStakes(room);
+          this.emitRoom(room, 'race:stake-failed', {
+            roomId: room.id,
+            userId: p.userId,
+            name: p.name,
+            error,
+          });
+          return false;
+        }
+      }
+      this.emitPot(room);
+      return true;
+    } finally {
+      this.holdingRooms.delete(room.id);
+    }
+  }
+
+  /**
+   * Pay out (or refund) this round's stakes. Players with fewer than MIN_ACTIVE_WORDS
+   * correct words are refunded and left out; a round with unverifiable speed is refunded.
+   */
+  private async settleRound(room: Room, results: Array<Array<string | number>>): Promise<void> {
+    const stake = Math.max(0, Number(room.config?.stake) || 0);
+    const held = (room.stakeHeld || []).slice();
+    if (!stake || !held.length || room.stakeSettled) return;
+    room.stakeSettled = true;
+    const isActive = (uid: string) => (room.players[uid]?.completedWords || 0) >= MIN_ACTIVE_WORDS;
+    let paid: Record<string, number> = {};
+    let refunded: string[] = [];
+    let reason = 'paid';
+    const resultWpm = (uid: string) => {
+      const row = results.find((r) => String(r[1]) === uid);
+      return row && Number(row[12]) >= 3 ? Number(row[3]) || 0 : 0;
+    };
+    if (held.some((uid) => room.players[uid]?.suspect || resultWpm(uid) > SUSPECT_WPM)) {
+      refunded = held;
+      reason = 'unverified';
+    } else if (room.type !== 'custom') {
+      // Duel: either player inactive = both refunded. A leaver who typed forfeits.
+      const rows = results.filter((row) => held.includes(String(row[1])));
+      const [first, second] = rows;
+      if (held.length < 2 || held.some((uid) => !isActive(uid))) {
+        refunded = held;
+        reason = held.length < 2 ? 'cancelled' : 'inactive';
+      } else if (!first || String(first[6]) === 'left') {
+        refunded = held;
+        reason = 'cancelled';
+      } else if (
+        second
+        && String(second[6]) === String(first[6])
+        && Number(second[3]) === Number(first[3])
+        && Number(second[4]) === Number(first[4])
+      ) {
+        refunded = held;
+        reason = 'tie';
+      } else {
+        paid = { [String(first[1])]: duelPayout(stake * held.length) };
+      }
+    } else {
+      // Room: inactive players get their stake back and don't place. Leavers who typed forfeit.
+      refunded = held.filter((uid) => !isActive(uid));
+      const paying = held.filter((uid) => !refunded.includes(uid));
+      const racing = paying.filter((uid) => room.players[uid] && room.players[uid].status !== 'left');
+      if (paying.length < 2 || !racing.length) {
+        refunded = held;
+        reason = 'not_enough_players';
+      } else {
+        const ranking = results
+          .map((row) => String(row[1]))
+          .filter((uid) => uid === 'bot' || racing.includes(uid));
+        paid = roomPayouts(stake * paying.length, ranking, new Set(racing));
+      }
+    }
+    try {
+      await settleStakes(this.env, this.stakeKey(room), paid, refunded);
+    } catch (err) {
+      console.error('[multiplayer] stake settle failed:', err);
+      // Holds stay held; the hourly stale-hold refund gives them back.
+      paid = {};
+      refunded = [];
+      reason = 'error';
+    }
+    const payout: StakePayout = {
+      roomId: room.id,
+      stake,
+      pot: stake * held.length,
+      paid,
+      refunded,
+      reason,
+    };
+    room.lastPayout = payout;
+    this.emitRoom(room, 'race:payout', payout);
+    for (const uid of held) this.emitToUser(uid, 'wallet:changed', {});
   }
 
   private async createRoom(
@@ -1612,8 +1875,11 @@ export class MultiplayerHub implements DurableObject {
     if (room.state !== 'countdown') return;
     room.state = 'racing';
     room.startsAt = Date.now();
+    const paidRound = room.type === 'custom' && this.roomStake(room) > 0;
     for (const p of Object.values(room.players)) {
-      if (p.status !== 'left') p.status = 'racing';
+      if (p.status === 'left') continue;
+      // Paid room round: players who didn't pay (never pressed Ready) sit this one out.
+      p.status = paidRound && !(room.stakeHeld || []).includes(p.userId) ? 'waiting' : 'racing';
     }
     this.emitRoom(room, 'race:start', this.raceStartPayload(room));
     if (room.bot) {
@@ -1664,9 +1930,17 @@ export class MultiplayerHub implements DurableObject {
     return total;
   }
 
+  /** Most correct characters possible with `wordCount` words: the longest words plus their spaces. */
+  private validCharsCap(room: Room, wordCount: number): number {
+    const lengths = room.prompt.words.map((w) => w.length).sort((a, b) => b - a);
+    let total = 0;
+    for (let i = 0; i < wordCount && i < lengths.length; i += 1) total += lengths[i] + 1;
+    return total;
+  }
+
   private async maybeFinishRoom(room: Room) {
     if (room.state !== 'racing') return;
-    const active = Object.values(room.players).filter((p) => p.status !== 'left');
+    const active = Object.values(room.players).filter((p) => p.status === 'racing' || p.status === 'finished');
     const everyoneDone = active.length > 0 && active.every((p) => p.status === 'finished');
     if (everyoneDone && (!room.bot || room.bot.status === 'finished')) {
       await this.finishRoom(room, 'complete');
@@ -1704,6 +1978,7 @@ export class MultiplayerHub implements DurableObject {
     player.finalStats = null;
     player.finishedAt = null;
     player.leftMidGame = false;
+    player.suspect = false;
     player.snapshots = [];
     player.lastSnapshotAt = 0;
   }
@@ -1739,6 +2014,10 @@ export class MultiplayerHub implements DurableObject {
     }
     const player = room.players[userId];
     if (!player || player.status === 'left') throw new Error('rematch_unavailable');
+    const rematchStake = Math.max(0, Number(room.config?.stake) || 0);
+    if (rematchStake && !room.opponentLeft && this.remainingDualHumans(room).length >= 2) {
+      await this.assertCanStake(userId, rematchStake);
+    }
     if (!room.rematchVotes) room.rematchVotes = [];
     if (!room.rematchVotes.includes(userId)) room.rematchVotes.push(userId);
     this.pruneRematchVotes(room);
@@ -1758,6 +2037,17 @@ export class MultiplayerHub implements DurableObject {
     if (votes.length >= needed) {
       // Solo rematch after an opponent left must be vs a bot — never a 1-player ghost race.
       const withBot = !!room.opponentLeft || remaining.length < 2;
+      this.beginStakeRound(room);
+      // Paid rematch: take both stakes again (the last round is already paid out).
+      if (!withBot && !(await this.holdDuelStakes(room))) {
+        room.rematchVotes = [];
+        this.emitRematchState(room);
+        await this.persist();
+        return {
+          userIds: room.allowedUserIds.slice(),
+          rematchState: [room.id, 0, needed, []],
+        };
+      }
       const reason = await this.startDualRematch(room, { withBot });
       rematchStart = {
         roomId: room.id,
@@ -1822,6 +2112,9 @@ export class MultiplayerHub implements DurableObject {
     if (!player || player.status === 'left') return;
 
     const priorState = room.state;
+    if (priorState === 'waiting' || priorState === 'countdown') {
+      await this.refundRoundStakes(room, true);
+    }
     const leaveReason = priorState === 'finished'
       ? 'stats-left'
       : priorState === 'racing'
@@ -1870,7 +2163,10 @@ export class MultiplayerHub implements DurableObject {
     const startAt = this.playerStartAt(player, room);
     const progress = Math.min(100, Math.round(((Date.now() - (room.startsAt || Date.now())) / (room.config.amount * 1000)) * 100));
     const fs = player.finalStats;
-    const validChars = fs?.validChars ?? player.correctChars ?? 0;
+    // Correct characters can't exceed the longest (finished words + 1) words of the text, so a
+    // client can't report more than it could have typed. Honest numbers are never lowered.
+    const reportedValid = fs?.validChars ?? player.correctChars ?? 0;
+    const validChars = Math.min(reportedValid, this.validCharsCap(room, (player.completedWords || 0) + 1));
     const rawChars = fs?.rawChars ?? player.totalKeystrokes ?? 0;
     const errorsMade = fs?.errorsMade ?? Math.max(0, rawChars - validChars);
     const extraChars = fs?.extraChars ?? 0;
@@ -1949,7 +2245,10 @@ export class MultiplayerHub implements DurableObject {
     room.state = 'finished';
     room.finishReason = reason;
     room.rematchVotes = [];
-    const results = Object.values(room.players).map((p) => this.playerResult(p, room));
+    const results = Object.values(room.players)
+      // Players who sat out a paid round (status 'waiting') have no result.
+      .filter((p) => p.status !== 'waiting')
+      .map((p) => this.playerResult(p, room));
     if (room.bot) {
       results.push(this.botResult(room.bot, room));
     }
@@ -1976,6 +2275,7 @@ export class MultiplayerHub implements DurableObject {
       room.type,
       room.type === 'custom' ? (room.roundHistory || []) : [],
     ]);
+    await this.settleRound(room, results);
     if (room.type === 'custom') {
       room.returnLobbyVotes = [];
       this.emitReturnLobbyState(room);
@@ -2147,6 +2447,7 @@ export class MultiplayerHub implements DurableObject {
           if (l.ownerUserId === userId) throw new Error('already_searching');
         }
         const config = normalizeConfig(payload);
+        await this.assertCanStake(userId, config.stake);
         const profile = this.profiles.get(userId) || await getProfile(this.env, userId);
         this.profiles.set(userId, profile);
         for (const listing of [...this.listings.values()]) {
@@ -2217,6 +2518,7 @@ export class MultiplayerHub implements DurableObject {
         if (!listing || listing.status !== 'waiting') throw new Error('listing_unavailable');
         if (listing.ownerUserId === userId) throw new Error('own_listing');
         if (await areBlocked(this.env, userId, listing.ownerUserId)) throw new Error('blocked');
+        await this.assertCanStake(userId, Number(listing.config.stake) || 0);
         await this.abandonStuckMembership(userId);
         if (!this.isOnline(listing.ownerUserId)) {
           this.removeListing(listing.id);
@@ -2265,7 +2567,7 @@ export class MultiplayerHub implements DurableObject {
           finishedAt: null,
           snapshots: [],
         };
-        const room = await this.createRoom('public', listing.config, [userId], { bot });
+        const room = await this.createRoom('public', { ...listing.config, stake: 0 }, [userId], { bot });
         this.notifyMatchReady(room, 'bot');
         safeAck(ws, reqId, { ok: true, roomId: room.id });
         return;
@@ -2343,8 +2645,16 @@ export class MultiplayerHub implements DurableObject {
         if (room.type === 'custom') {
           this.emitRoomState(room);
         }
-        if (room.type !== 'custom' && this.requiredPlayersJoined(room)) {
-          this.startCountdown(room);
+        if (room.type !== 'custom' && this.requiredPlayersJoined(room) && room.state === 'waiting') {
+          if (await this.holdDuelStakes(room)) {
+            this.startCountdown(room);
+          } else if (!this.holdingRooms.has(room.id) && room.state === 'waiting') {
+            // Someone couldn't pay: the match is off (everyone already refunded).
+            const ids = room.allowedUserIds.slice();
+            this.disposeRoom(room.id);
+            await this.notifyLobbyMembershipClear(room.id, ids);
+            return;
+          }
         }
         await this.persist();
         return;
@@ -2473,6 +2783,8 @@ export class MultiplayerHub implements DurableObject {
         player.correctChars = this.cumulativeCorrectChars(room, completedWords);
         const playerStart = this.playerStartAt(player, room);
         player.wpm = (player.correctChars / 5) / Math.max((Date.now() - (playerStart || Date.now())) / 60_000, 1 / 120);
+        // Faster than any human over 3+ seconds: the payout for this round can't be trusted.
+        if (playerStart && Date.now() - playerStart >= 3000 && player.wpm > SUSPECT_WPM) player.suspect = true;
         player.accuracy = totalKeystrokes > 0
           ? (player.correctChars / totalKeystrokes) * 100
           : 100;
@@ -2515,6 +2827,7 @@ export class MultiplayerHub implements DurableObject {
         if (await areBlocked(this.env, userId, toUserId)) throw new Error('blocked');
         if (!(await areFriends(this.env, userId, toUserId))) throw new Error('not_friends');
         const config = normalizeConfig(body?.config);
+        await this.assertCanStake(userId, config.stake);
         const invite: Invite = {
           id: shortId(),
           fromUserId: userId,
@@ -2546,6 +2859,8 @@ export class MultiplayerHub implements DurableObject {
         const accepted = Number(arr[1]) === 1;
         const invite = this.invites.get(inviteId);
         if (!invite || invite.toUserId !== userId) throw new Error('invite_not_found');
+        // Can't afford a paid invite: say so and keep it open (they can still decline).
+        if (accepted) await this.assertCanStake(userId, Number(invite.config.stake) || 0);
         this.invites.delete(inviteId);
         if (!accepted) {
           this.emitToUser(invite.fromUserId, 'duel:rejected', [inviteId, userId, (this.profiles.get(userId) || {}).name]);
@@ -2596,7 +2911,8 @@ export class MultiplayerHub implements DurableObject {
         const body = (payload && typeof payload === 'object')
           ? payload as Record<string, unknown>
           : {};
-        const config = normalizeConfig(body.config);
+        const config = this.roomConfig(body.config);
+        await this.assertCanStake(userId, config.stake);
         const maxPlayers = clampInteger(body.maxPlayers, 2, LIMITS.maxPlayersPerRoom, 8);
         const roomCode = this.allocateRoomCode();
         const isPrivate = body.isPrivate === true || body.isPrivate === 1 || body.isPrivate === '1';
@@ -2769,6 +3085,11 @@ export class MultiplayerHub implements DurableObject {
         if (!room || room.type !== 'custom' || room.state !== 'waiting' || !player) {
           throw new Error('room_not_found');
         }
+        if (!player.ready) {
+          const stakeError = await this.holdPlayerStake(room, userId);
+          if (stakeError) throw new Error(stakeError);
+          if (room.state !== 'waiting' || player.status === 'left') throw new Error('room_not_found');
+        }
         player.ready = true;
         this.emitRoomState(room);
         safeAck(ws, reqId, { ok: true });
@@ -2823,7 +3144,11 @@ export class MultiplayerHub implements DurableObject {
           throw new Error('room_not_found');
         }
         if (room.hostUserId !== userId) throw new Error('forbidden');
-        const newConfig = normalizeConfig(body.config);
+        const newConfig = this.roomConfig(body.config);
+        await this.assertCanStake(userId, newConfig.stake);
+        // Settings changed: everyone has to press Ready again, so hand back their stakes.
+        await this.refundRoundStakes(room);
+        this.beginStakeRound(room);
         room.config = newConfig;
         room.prompt = await createPrompt(this.env.PUBLIC_SITE_URL || 'https://dev.usertypo.com', newConfig);
         for (const player of Object.values(room.players)) player.ready = false;
@@ -2856,6 +3181,7 @@ export class MultiplayerHub implements DurableObject {
         }
         const target = room.players[targetUserId];
         if (!target || target.status === 'left') throw new Error('player_not_found');
+        await this.refundPlayerStake(room, targetUserId, true);
         this.emitToUser(targetUserId, 'room:kicked', {
           roomId: room.id,
           roomCode: room.roomCode || '',

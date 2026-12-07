@@ -95,7 +95,8 @@
     --coin-size: 14px;
     transition: --coin-size 240ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 240ms ease;
 }
-#header-coins.is-earning .ut-coin {
+#header-coins.is-earning .ut-coin,
+#header-coins.is-spending .ut-coin {
     --coin-size: 21px;
     filter: drop-shadow(0 0 5px rgba(74, 222, 128, 0.5));
 }
@@ -110,7 +111,8 @@
     color: var(--theme-fg-strong, #ffffff);
     transition: font-size 240ms cubic-bezier(0.34, 1.56, 0.64, 1), height 240ms cubic-bezier(0.34, 1.56, 0.64, 1), color 240ms ease, text-shadow 240ms ease;
 }
-#header-coins.is-earning #header-coins-amount {
+#header-coins.is-earning #header-coins-amount,
+#header-coins.is-spending #header-coins-amount {
     height: 21px;
     font-size: 0.95rem;
     color: #4ade80;
@@ -125,7 +127,8 @@
     transform: scale(0.4);
     transition: max-width 200ms ease, opacity 200ms ease, transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), margin 200ms ease;
 }
-#header-coins.is-earning #header-coins-plus {
+#header-coins.is-earning #header-coins-plus,
+#header-coins.is-spending #header-coins-plus {
     max-width: 1ch;
     margin-right: 0.08em;
     opacity: 1;
@@ -134,6 +137,9 @@
 #header-coins-value {
     min-width: 1ch;
 }
+/* Coins taken (stakes): same grow, but red with a minus sign. */
+#header-coins.is-spending .ut-coin { filter: drop-shadow(0 0 5px rgba(248, 113, 113, 0.5)); }
+#header-coins.is-spending #header-coins-amount { color: #f87171; text-shadow: 0 0 12px rgba(248, 113, 113, 0.55); }
 
 /* Coin: pixel-art gold coin with the logo's o_ engraved (see js/ui/coin-icon.js) */
 /* Registered so the size can animate. initial-value must be an absolute unit (rem is rejected). */
@@ -2781,3 +2787,11 @@ body.room-docked #back-to-top-btn { right: calc(var(--room-dock-w, 320px) + 2.75
 @supports (-moz-appearance: none) {
     * { scrollbar-width: thin; scrollbar-color: rgba(var(--theme-primary-rgb, 0, 208, 255), 0.35) transparent; }
 }
+
+/* Paid matches: coin + amount inline (stake picker, join buttons, pot, payouts). */
+.ut-stake-coin { display: inline-flex; align-items: center; gap: 0.3em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ut-pot { display: inline-flex; align-items: center; gap: 0.5em; padding: 0.3rem 0.75rem; border-radius: 9999px; border: 1px solid rgba(250, 204, 21, 0.35); background: rgba(250, 204, 21, 0.08); color: #fde68a; font-weight: 700; font-size: 0.85rem; }
+.ut-pot__label { color: var(--theme-text-muted, #94a3b8); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.68rem; }
+.ut-payout { margin-top: 0.75rem; padding: 0.6rem 0.9rem; border-radius: 0.75rem; border: 1px solid rgba(250, 204, 21, 0.3); background: rgba(250, 204, 21, 0.06); color: #fde68a; font-size: 0.85rem; font-weight: 600; text-align: center; }
+.ut-payout--lost { border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.06); color: #fca5a5; }
+.ut-payout--refund { border-color: rgba(148, 163, 184, 0.3); background: rgba(148, 163, 184, 0.06); color: #cbd5e1; }
