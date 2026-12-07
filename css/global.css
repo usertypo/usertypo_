@@ -2795,3 +2795,69 @@ body.room-docked #back-to-top-btn { right: calc(var(--room-dock-w, 320px) + 2.75
 .ut-payout { margin-top: 0.75rem; padding: 0.6rem 0.9rem; border-radius: 0.75rem; border: 1px solid rgba(250, 204, 21, 0.3); background: rgba(250, 204, 21, 0.06); color: #fde68a; font-size: 0.85rem; font-weight: 600; text-align: center; }
 .ut-payout--lost { border-color: rgba(248, 113, 113, 0.3); background: rgba(248, 113, 113, 0.06); color: #fca5a5; }
 .ut-payout--refund { border-color: rgba(148, 163, 184, 0.3); background: rgba(148, 163, 184, 0.06); color: #cbd5e1; }
+
+/* Entry slider (js/ui/stake-picker.js): same look as the Settings sliders. */
+.ut-stake__row { display: flex; align-items: flex-start; gap: 0.85rem; }
+.ut-stake__slider-wrap { position: relative; flex: 1; min-width: 0; padding-bottom: 1.35rem; }
+input[type="range"].ut-stake__slider {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 1.279rem;
+    margin: 0;
+    background-color: transparent;
+    background-image: linear-gradient(var(--theme-primary), var(--theme-primary)), linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.1));
+    background-repeat: no-repeat;
+    background-position: left center, left center;
+    background-size: 6px 4px, 100% 4px;
+    border-radius: 0;
+    outline: none;
+    cursor: pointer;
+}
+input[type="range"].ut-stake__slider:disabled { cursor: not-allowed; opacity: 0.4; }
+input[type="range"].ut-stake__slider::-webkit-slider-runnable-track { -webkit-appearance: none; height: 4px; background: transparent; }
+input[type="range"].ut-stake__slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 0.639rem;
+    height: 0.639rem;
+    border-radius: 50%;
+    background: var(--theme-primary);
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(var(--theme-primary-rgb), var(--gi-80, 0.8)), 0 0 15px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6));
+    margin-top: calc((4px - 0.639rem) / 2);
+}
+input[type="range"].ut-stake__slider::-moz-range-track { height: 4px; background: transparent; }
+input[type="range"].ut-stake__slider::-moz-range-thumb {
+    width: 0.639rem;
+    height: 0.639rem;
+    border: none;
+    border-radius: 50%;
+    background: var(--theme-primary);
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(var(--theme-primary-rgb), var(--gi-80, 0.8)), 0 0 15px rgba(var(--theme-primary-rgb), var(--gi-60, 0.6));
+}
+/* Snap marks under the track, centred on the thumb positions. */
+.ut-stake__ticks { position: absolute; left: 0.32rem; right: 0.32rem; bottom: 0; height: 1.1rem; }
+.ut-stake__tick {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--theme-text-muted, #94a3b8);
+    background: none;
+    border: 0;
+    padding: 0 0.15rem;
+    cursor: pointer;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.ut-stake__tick:first-child { transform: none; left: -0.32rem !important; }
+.ut-stake__tick:last-child { transform: translateX(-100%); left: calc(100% + 0.32rem) !important; }
+.ut-stake__tick:hover:not(:disabled) { color: var(--theme-fg-strong, #f1f5f9); }
+.ut-stake__tick.is-active { color: var(--theme-primary); }
+.ut-stake__tick:disabled { opacity: 0.35; cursor: not-allowed; }
+.ut-stake__custom { width: 5.5rem; flex-shrink: 0; }
+.ut-stake__value { min-width: 4.5rem; flex-shrink: 0; text-align: right; font-size: 0.9rem; font-weight: 700; color: var(--theme-fg-strong, #f1f5f9); line-height: 1.279rem; }

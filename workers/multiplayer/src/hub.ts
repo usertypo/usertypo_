@@ -23,7 +23,7 @@ import {
   SUSPECT_WPM,
   duelPayout,
   holdStake,
-  normalizeRoomStake,
+  normalizeStake,
   paidStatus,
   refundAll,
   refundStake,
@@ -1555,10 +1555,10 @@ export class MultiplayerHub implements DurableObject {
     this.emitRoom(room, 'race:pot', { roomId: room.id, ...this.potInfo(room) });
   }
 
-  /** Room settings: like duels, but the entry can be anything from 0 to 1000. */
+  /** Room settings (same entry rule as duels). */
   private roomConfig(input: unknown): RaceConfig {
     const raw = input && typeof input === 'object' ? input as Record<string, unknown> : {};
-    return { ...normalizeConfig(raw), stake: normalizeRoomStake(raw.stake) };
+    return { ...normalizeConfig(raw), stake: normalizeStake(raw.stake) };
   }
 
   /** New round: new stake key, nothing held yet. */

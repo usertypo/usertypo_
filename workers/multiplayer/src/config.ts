@@ -37,7 +37,7 @@ export interface RaceConfig {
   lang: string;
   punct: boolean;
   nums: boolean;
-  /** Coins each player puts in (0 = free). See coins.ts STAKE_OPTIONS. */
+  /** Coins each player puts in (0 = free). 0 to 1000, see coins.ts normalizeStake. */
   stake: number;
 }
 
