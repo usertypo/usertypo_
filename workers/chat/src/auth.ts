@@ -120,7 +120,10 @@ export interface LevelInfo { level: number; percentToNext: number }
 
 /** Same curve as public.xp_needed_for_level / js/api/progression.js. */
 function xpNeededForLevel(level: number): number {
-  return Math.max(1, Math.floor(500 * Math.pow(Math.max(1, level), 1.45)));
+  const L = Math.max(1, Math.floor(Number(level) || 1));
+  // Level 1 = 5 passed tests; must match public.xp_needed_for_level.
+  if (L <= 1) return 5;
+  return Math.max(1, Math.floor(500 * Math.pow(L, 1.45) * 2 / 3));
 }
 
 /** Levels for the level ring, keyed by user id. Missing users are left out. Never throws. */

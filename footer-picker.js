@@ -941,6 +941,8 @@
         else if (view === VIEW_LIGHT) renderThemeList('light');
         else if (view === VIEW_CUSTOM) renderCustomThemes();
         else if (view === VIEW_TEST_LANG) renderLanguageList();
+        const viewport = document.getElementById('footer-picker-viewport');
+        if (viewport) window.usertypoUnlocks?.decorate(viewport);
     }
 
     function renderView(view, preserveSearch) {

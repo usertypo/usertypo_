@@ -994,6 +994,7 @@
     function open(hint) {
         if (busy || mode === 'edit') return;
         ensureDom();
+        if (window.usertypoUnlocks) window.usertypoUnlocks.decorate(document.getElementById('theme-bg-picker-view') || document);
         target = resolveTarget(hint || 'custom');
         if (hasBgImage(target)) showMenu();
         else showPicker();

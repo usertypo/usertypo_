@@ -1698,14 +1698,6 @@
                         </div>
 
                         <!-- Level-up celebration -->
-                        <div id="level-up-overlay" class="fixed inset-0 z-[80] hidden items-center justify-center bg-black/70 backdrop-blur-sm pointer-events-none opacity-0 transition-opacity duration-300" aria-hidden="true">
-                            <div class="text-center px-6">
-                                <p class="text-[0.533rem] font-black uppercase tracking-[0.35em] text-primary mb-3">Level up</p>
-                                <p id="level-up-number" class="font-headline text-7xl font-black text-white leading-none mb-2" style="text-shadow: 0 0 40px rgba(var(--theme-primary-rgb), var(--gi-55, 0.55));">2</p>
-                                <p id="level-up-title" class="text-lg font-bold text-slate-300">Novice</p>
-                            </div>
-                        </div>
-
                         <!-- 4. Graph & Actions Section -->
                         <div class="w-full flex flex-col gap-4">
                             <!-- Graph (removed glass-panel styles) -->
@@ -5645,27 +5637,15 @@ window.setTimeout = function(handler, timeout) {
                 });
             }
 
-            function showLevelUpOverlay(level, title) {
-                var overlay = document.getElementById('level-up-overlay');
-                var numEl = document.getElementById('level-up-number');
-                var titleEl = document.getElementById('level-up-title');
-                if (!overlay) return;
-                if (numEl) numEl.textContent = String(level);
-                if (titleEl) titleEl.textContent = title || '';
-                overlay.classList.remove('hidden');
-                overlay.classList.add('flex');
-                overlay.setAttribute('aria-hidden', 'false');
-                requestAnimationFrame(function () {
-                    overlay.style.opacity = '1';
+            // Level-up screen with unlocks + coin reward (js/ui/level-up.js).
+            function showLevelUpOverlay(award) {
+                if (!window.usertypoLevelUp || typeof window.usertypoLevelUp.show !== 'function') return;
+                window.usertypoLevelUp.show({
+                    levelBefore: award.levelBefore,
+                    newLevel: award.newLevel,
+                    title: award.title,
+                    coins: award.levelRewardCoins,
                 });
-                setTimeout(function () {
-                    overlay.style.opacity = '0';
-                    setTimeout(function () {
-                        overlay.classList.add('hidden');
-                        overlay.classList.remove('flex');
-                        overlay.setAttribute('aria-hidden', 'true');
-                    }, 350);
-                }, 2200);
             }
 
             /** Results line: estimate right away, then the server's award (with its bonuses). */
@@ -5715,7 +5695,7 @@ window.setTimeout = function(handler, timeout) {
                 if (!award || award.skipped) return;
                 // +XP toast + ring update come from usertypo:progression-updated (header.js)
                 if (award.leveledUp) {
-                    showLevelUpOverlay(award.newLevel, award.title);
+                    showLevelUpOverlay(award);
                 }
             }
 

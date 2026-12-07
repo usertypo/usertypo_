@@ -1653,7 +1653,9 @@ if ('scrollRestoration' in history) {
                 if (badge) badge.textContent = String(Math.max(1, Math.floor(Number(progression.level) || 1)));
                 if (titleEl) titleEl.textContent = progression.title || 'Novice';
                 if (xpEl) {
-                    xpEl.textContent = (progression.xpIntoLevel || 0) + ' / ' + (progression.xpToNext || 100) + ' XP';
+                    xpEl.textContent = window.usertypoProgression && window.usertypoProgression.formatLevelProgress
+                        ? window.usertypoProgression.formatLevelProgress(progression.level, progression.xpIntoLevel, progression.xpToNext)
+                        : (progression.xpIntoLevel || 0) + ' / ' + (progression.xpToNext || 100) + ' XP';
                 }
                 if (streakEl) streakEl.textContent = String(progression.currentStreak || 0);
                 if (ring) {

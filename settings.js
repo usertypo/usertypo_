@@ -22,7 +22,7 @@ const GLOW_DEFAULT_50_FLAG = 'usertypo:glowDefault50';
 const STAGING_GLOW_DEFAULT_FLAG = 'usertypo:stagingGlowDefault50'; // legacy; treat as already migrated
 
 function getDefaultGlowIntensity() {
-    return 50;
+    return 0;
 }
 
 const DEFAULTS = {
@@ -90,7 +90,7 @@ const DEFAULTS = {
         colorTheme: 'Abyss',
         fontFamily: 'JetBrains Mono',
         randomizeTheme: 'Off',
-        glowIntensity: 50,
+        glowIntensity: 0,
         customTheme: {
             mode: 'Dark',
             mainColor: '#ffffff',
@@ -1047,6 +1047,13 @@ function getEditorThemeConfig(settings) {
 
 /** Set or clear the background of the selected built-in theme. */
 function setThemeBgImage(bgImage) {
+    const unlocks = unlocksApi();
+    if (bgImage && unlocks && !unlocks.isUnlocked('bgImage', bgImageUnlockId(normalizeBgImageValue(bgImage)))) {
+        if (window.usertypoNotifications?.showToast) {
+            window.usertypoNotifications.showToast(unlocks.lockMessage('bgImage', bgImageUnlockId(normalizeBgImageValue(bgImage))), 'lock');
+        }
+        return null;
+    }
     const settings = loadSettings();
     if (!settings.lookFeel) settings.lookFeel = structuredClone(DEFAULTS.lookFeel);
     const themeName = settings.lookFeel.colorTheme || getPreferredDefaultTheme();
@@ -1436,6 +1443,10 @@ function readCustomThemeFromEditor(editor) {
 
 /** Persist custom theme config and apply it site-wide immediately. */
 function commitCustomTheme(partial, options = {}) {
+    if (!isSettingValueUnlocked('lookFeel.customTheme', partial)) {
+        lockedSettingToast('lookFeel.customTheme', partial);
+        return;
+    }
     // Ignore synthetic input/change events fired while we programmatically sync
     // cloned + source Custom Theme editors (SPA panel copies). Those events used
     // to overwrite a just-applied preset and make play appear to do nothing.
@@ -4619,6 +4630,10 @@ function toggleFooterMute() {
  * Select a color theme from the footer picker (or elsewhere) and sync UI.
  */
 function selectColorTheme(themeName) {
+    if (!isSettingValueUnlocked('lookFeel.colorTheme', themeName)) {
+        lockedSettingToast('lookFeel.colorTheme', themeName);
+        return;
+    }
     const settings = loadSettings();
     if (!settings.lookFeel) settings.lookFeel = structuredClone(DEFAULTS.lookFeel);
 
@@ -4956,8 +4971,101 @@ function isTestSessionActive() {
     return false;
 }
 
+// ── Level locks (js/unlocks.js) ─────────────────────────────────────────────
+
+function unlocksApi() {
+    return window.usertypoUnlocks || null;
+}
+
+/** Can this value be written to this settings path at the user's level? */
+function isSettingValueUnlocked(path, value) {
+    const u = unlocksApi();
+    if (!u) return true;
+    switch (path) {
+        case 'cursor.tapeMode':
+            return String(value || 'off').toLowerCase() === 'off' || u.isUnlocked('tapeMode', value);
+        case 'soundscape.clickSounds':
+            return !value || u.isUnlocked('clickSounds');
+        case 'soundscape.soundPack':
+            return u.isUnlocked('soundPack', value);
+        case 'lookFeel.fontFamily':
+            return u.isUnlocked('font', value);
+        case 'lookFeel.glowIntensity':
+            return u.isUnlocked('glow') || Number(value) === u.LOCKED_DEFAULTS.glow;
+        case 'resultsAndGraphs.minAccuracy':
+            return u.isUnlocked('minAccuracy') || String(value) === u.LOCKED_DEFAULTS.minAccuracy;
+        case 'lookFeel.colorTheme':
+            return !isCustomThemeName(value) || u.isUnlocked('customTheme');
+        default:
+            if (path && path.startsWith('lookFeel.customTheme')) return u.isUnlocked('customTheme');
+            return true;
+    }
+}
+
+function bgImageUnlockId(bg) {
+    const id = String((bg && bg.id) || '');
+    return id.startsWith('upload') || !id ? 'upload' : id;
+}
+
+/**
+ * Reset settings the user's level doesn't allow back to their defaults.
+ * Only runs once the real level is known (never on a cached guess). Returns true if changed.
+ */
+function enforceUnlockedSettings(settings) {
+    const u = unlocksApi();
+    if (!u || !u.isKnown() || !settings) return false;
+    const d = u.LOCKED_DEFAULTS;
+    let changed = false;
+    const fix = (obj, key, ok, fallback) => {
+        if (obj && !ok) { obj[key] = fallback; changed = true; }
+    };
+    const c = settings.cursor || {};
+    const sc = settings.soundscape || {};
+    const lf = settings.lookFeel || {};
+    const rg = settings.resultsAndGraphs || {};
+    fix(c, 'tapeMode', isSettingValueUnlocked('cursor.tapeMode', c.tapeMode), d.tapeMode);
+    fix(sc, 'clickSounds', isSettingValueUnlocked('soundscape.clickSounds', sc.clickSounds), d.clickSounds);
+    fix(sc, 'soundPack', isSettingValueUnlocked('soundscape.soundPack', sc.soundPack), d.soundPack);
+    fix(lf, 'fontFamily', isSettingValueUnlocked('lookFeel.fontFamily', lf.fontFamily), d.font);
+    fix(lf, 'glowIntensity', isSettingValueUnlocked('lookFeel.glowIntensity', lf.glowIntensity), d.glow);
+    fix(rg, 'minAccuracy', isSettingValueUnlocked('resultsAndGraphs.minAccuracy', rg.minAccuracy), d.minAccuracy);
+    if (lf.colorTheme && !isSettingValueUnlocked('lookFeel.colorTheme', lf.colorTheme)) {
+        lf.colorTheme = getPreferredDefaultTheme();
+        changed = true;
+    }
+    if (lf.themeBgImages && typeof lf.themeBgImages === 'object') {
+        Object.keys(lf.themeBgImages).forEach((name) => {
+            const bg = lf.themeBgImages[name];
+            if (bg && !u.isUnlocked('bgImage', bgImageUnlockId(bg))) {
+                delete lf.themeBgImages[name];
+                changed = true;
+            }
+        });
+    }
+    if (lf.customTheme && lf.customTheme.bgImage && !u.isUnlocked('bgImage', bgImageUnlockId(lf.customTheme.bgImage))) {
+        lf.customTheme.bgImage = null;
+        changed = true;
+    }
+    return changed;
+}
+
+function lockedSettingToast(path, value) {
+    const u = unlocksApi();
+    if (!u || !window.usertypoNotifications || typeof window.usertypoNotifications.showToast !== 'function') return;
+    const feature = {
+        'cursor.tapeMode': 'tapeMode', 'soundscape.clickSounds': 'clickSounds', 'soundscape.soundPack': 'soundPack',
+        'lookFeel.fontFamily': 'font', 'lookFeel.glowIntensity': 'glow',
+        'resultsAndGraphs.minAccuracy': 'minAccuracy', 'lookFeel.colorTheme': 'customTheme',
+    }[path] || (path && path.startsWith('lookFeel.customTheme') ? 'customTheme' : null);
+    if (feature) window.usertypoNotifications.showToast(u.lockMessage(feature, value), 'lock');
+}
+
 function applyAllSettings(settings) {
     if (!settings) settings = loadSettings();
+    if (enforceUnlockedSettings(settings)) {
+        saveSettings(settings);
+        notifyLookFeelCloudSync();
+    }
     // Cloud / cookie / old saves may still say "custom" with built-in colors.
     if (coerceCustomThemeToBuiltIn(settings, { persist: true, syncCloud: true })) {
         // colorTheme updated + persisted; continue applying with built-in name
@@ -5084,6 +5192,11 @@ function persistFromOpt(btn) {
 
     const settings = loadSettings();
     const value = resolveOptValue(btn);
+    if (!isSettingValueUnlocked(path, value)) {
+        lockedSettingToast(path, value);
+        restoreUI(settings);
+        return;
+    }
     setByPath(settings, path, value);
 
     // Mode changes always apply a live custom theme (Paper/Abyss seeded)
@@ -5115,6 +5228,11 @@ function persistFromToggle(track) {
     if (!path) return;
 
     const settings = loadSettings();
+    if (!isSettingValueUnlocked(path, track.classList.contains('on'))) {
+        track.classList.toggle('on');
+        lockedSettingToast(path, true);
+        return;
+    }
     setByPath(settings, path, track.classList.contains('on'));
     saveSettings(settings);
     applyAllSettings(settings);
@@ -5244,6 +5362,10 @@ function initSettingsPage() {
             const path = container.dataset.setting;
             const sets = loadSettings();
             const value = parseInt(slider.value, 10);
+            if (!isSettingValueUnlocked(path, value)) {
+                slider.value = String(getByPath(sets, path) ?? 0);
+                return;
+            }
             setByPath(sets, path, value);
 
             if (path === 'lookFeel.glowIntensity') {
@@ -5288,6 +5410,7 @@ function initSettingsPage() {
     if (typeof window._initLang === 'function') {
         try { window._initLang({ skipRestart: true }); } catch (e) { /* ignore */ }
     }
+    window.usertypoUnlocks?.decorate(root);
 }
 
 
@@ -5323,6 +5446,17 @@ function initSettingsPage() {
         setupCaretWidthGuard();
 
         initSettingsPage();
+    });
+
+    // Level / admin state loaded or changed: reset anything now locked, refresh the page's controls.
+    window.addEventListener('usertypo:unlocks-changed', () => {
+        const settings = loadSettings();
+        applyAllSettings(settings);
+        const root = document.getElementById('settings-container');
+        if (root) {
+            restoreUI(loadSettings());
+            window.usertypoUnlocks?.decorate(root);
+        }
     });
 })();
 

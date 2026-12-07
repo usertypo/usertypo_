@@ -201,7 +201,11 @@
                 : '—';
         }
         if (titleEl) titleEl.textContent = card.title || 'Novice';
-        if (xpEl) xpEl.textContent = (card.xpIntoLevel || 0) + ' / ' + (card.xpToNext || 100) + ' XP';
+        if (xpEl) {
+            xpEl.textContent = window.usertypoProgression && window.usertypoProgression.formatLevelProgress
+                ? window.usertypoProgression.formatLevelProgress(card.level, card.xpIntoLevel, card.xpToNext)
+                : (card.xpIntoLevel || 0) + ' / ' + (card.xpToNext || 100) + ' XP';
+        }
         if (streakEl) streakEl.textContent = String(card.currentStreak || 0);
 
         if (window.usertypoBadges) {

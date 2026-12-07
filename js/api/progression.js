@@ -10,9 +10,22 @@
     var PUBLIC_BATCH_LIMIT = 50;
     var publicCache = Object.create(null); // userId -> { at, data }
 
+    // Level 1 is 5 passed tests (xp_into_level counts tests there); from level 2 on it's XP.
+    // Must match public.xp_needed_for_level.
+    var LEVEL_ONE_TESTS = 5;
     function xpNeededForLevel(level) {
         var L = Math.max(1, Math.floor(Number(level) || 1));
-        return Math.max(1, Math.floor(500 * Math.pow(L, 1.45)));
+        if (L <= 1) return LEVEL_ONE_TESTS;
+        return Math.max(1, Math.floor(500 * Math.pow(L, 1.45) * 2 / 3));
+    }
+
+    /** "3 / 5 tests" on level 1, "120 / 910 XP" after. */
+    function formatLevelProgress(level, xpInto, xpToNext) {
+        var L = Math.max(1, Math.floor(Number(level) || 1));
+        var into = Math.max(0, Math.floor(Number(xpInto) || 0));
+        if (L <= 1) return into + ' / ' + LEVEL_ONE_TESTS + ' tests';
+        var need = Math.max(1, Math.floor(Number(xpToNext) || xpNeededForLevel(L)));
+        return into + ' / ' + need + ' XP';
     }
 
     function levelTitle(level) {
@@ -25,9 +38,10 @@
         return 'Novice';
     }
 
+    // Level from XP earned since reaching level 2 (mirrors public.compute_level_from_total_xp).
     function computeLevelFromTotalXp(totalXp) {
         var remaining = Math.max(0, Math.floor(Number(totalXp) || 0));
-        var level = 1;
+        var level = 2;
         var need;
         while (level < 10000) {
             need = xpNeededForLevel(level);
@@ -103,6 +117,7 @@
                 : percentToNext(xpInto, xpToNext),
             streak: Math.max(0, Math.floor(Number(payload.streak) || 0)),
             longestStreak: Math.max(0, Math.floor(Number(payload.longestStreak) || 0)),
+            levelRewardCoins: Math.max(0, Math.floor(Number(payload.levelRewardCoins) || 0)),
             title: payload.title || levelTitle(level),
             reason: payload.reason || null,
         };
@@ -559,6 +574,7 @@
         xpNeededForLevel: xpNeededForLevel,
         levelTitle: levelTitle,
         computeLevelFromTotalXp: computeLevelFromTotalXp,
+        formatLevelProgress: formatLevelProgress,
         percentToNext: percentToNext,
         normalizeProgression: normalizeProgression,
         normalizeAward: normalizeAward,

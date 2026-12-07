@@ -604,11 +604,21 @@
                 </p>
 
                 <h3 class="text-base font-semibold text-slate-200 mt-6 mb-2">8.1 Level curve</h3>
+                <p class="mb-3">
+                    Level 1 is a warm-up: you reach level 2 on your 5th passed test, however fast or
+                    accurate you are (failed tests don't count). From level 2 on, levels come from the XP
+                    you earn after reaching level 2.
+                </p>
                 <div class="hiw-math" role="group" aria-label="Level XP formulas">
                     <div class="hiw-eq">
-                        <span class="hiw-lhs">xpNeeded(L)</span>
+                        <span class="hiw-lhs">level 1 → 2</span>
                         <span class="hiw-op">=</span>
-                        <span class="hiw-fn">floor( 500 × <span class="hiw-var">L</span><sup>1.45</sup> )</span>
+                        <span>5 passed tests</span>
+                    </div>
+                    <div class="hiw-eq">
+                        <span class="hiw-lhs">xpNeeded(L ≥ 2)</span>
+                        <span class="hiw-op">=</span>
+                        <span class="hiw-fn">floor( ⅔ × 500 × <span class="hiw-var">L</span><sup>1.45</sup> )</span>
                     </div>
                     <div class="hiw-eq hiw-eq-sub">
                         <span class="hiw-lhs">percentToNext</span>
@@ -620,6 +630,13 @@
                     Titles currently map roughly as: Novice (&lt;10), Typist (≥10), Fluent (≥25),
                     Sharp (≥50), Elite (≥75), Legend (≥100). The title is cosmetic; the level
                     number and XP math are what progression uses.
+                </p>
+                <p class="mb-3">
+                    Some settings unlock as you level up: reaching level 2 unlocks click sounds with the
+                    Steelseries Apex Pro V2 sound pack, the Roboto Mono and Roboto fonts, the Ocean and
+                    Geometry background images, and gives you 500 coins. Tape mode, custom themes, glow
+                    intensity, min accuracy and the other fonts, sound packs and backgrounds unlock at later
+                    levels. Locked settings stay at their defaults (glow intensity 0%, min accuracy 75%).
                 </p>
 
                 <h3 class="text-base font-semibold text-slate-200 mt-6 mb-2">8.2 XP award formula</h3>

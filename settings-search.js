@@ -836,6 +836,8 @@
                 afterSettingChange();
             });
         });
+
+        window.usertypoUnlocks?.decorate(container);
     }
 
     let scrollbarDragging = false;
