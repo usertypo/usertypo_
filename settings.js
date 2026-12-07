@@ -5938,6 +5938,59 @@ document.addEventListener('keydown', (e) => {
 // On page load, restore custom values on buttons from saved settings
 // (handled inside initSettingsPage for SPA + standalone)
 
+/**
+ * "Use" buttons outside the settings page (level-up screen): apply one unlocked
+ * sound pack, font or background right away. Returns 'ok', 'locked' or 'unavailable'.
+ */
+function isUnlockedItemInUse(kind, value) {
+    const settings = loadSettings();
+    if (kind === 'soundPack') return !!settings.soundscape?.clickSounds && settings.soundscape?.soundPack === value;
+    if (kind === 'font') return settings.lookFeel?.fontFamily === value;
+    if (kind === 'bgImage') {
+        const bg = getThemeBgImage(settings);
+        return !!bg && bgImageUnlockId(bg) === String(value && value.id || value);
+    }
+    return false;
+}
+
+function useUnlockedItem(kind, value) {
+    const u = unlocksApi();
+    if (u && typeof u.recompute === 'function') u.recompute();
+    if (kind === 'soundPack') {
+        if (!isSettingValueUnlocked('soundscape.soundPack', value) || !isSettingValueUnlocked('soundscape.clickSounds', true)) return 'locked';
+        const settings = loadSettings();
+        if (!settings.soundscape) settings.soundscape = structuredClone(DEFAULTS.soundscape);
+        settings.soundscape.soundPack = value;
+        settings.soundscape.clickSounds = true;
+        settings.soundscape.muted = false;
+        saveSettings(settings);
+        applyAllSettings(settings);
+        if (typeof window.triggerSave === 'function') window.triggerSave();
+        if (typeof window.playKeystrokeSound === 'function') setTimeout(() => window.playKeystrokeSound('a'), 150);
+        return 'ok';
+    }
+    if (kind === 'font') {
+        if (!isSettingValueUnlocked('lookFeel.fontFamily', value)) return 'locked';
+        const settings = loadSettings();
+        if (!settings.lookFeel) settings.lookFeel = structuredClone(DEFAULTS.lookFeel);
+        settings.lookFeel.fontFamily = value;
+        saveSettings(settings);
+        applyAllSettings(settings);
+        notifyLookFeelCloudSync();
+        if (typeof window.triggerSave === 'function') window.triggerSave();
+        return 'ok';
+    }
+    if (kind === 'bgImage') {
+        const img = value || {};
+        if (u && !u.isUnlocked('bgImage', img.id)) return 'locked';
+        const editor = window.usertypoThemeBgEditor;
+        const raw = { id: img.id, url: img.url, opacity: 0.75, zoom: 1, offsetX: 0.5, offsetY: 0.5 };
+        const bg = editor && typeof editor.normalizeBgImage === 'function' ? editor.normalizeBgImage(raw) : raw;
+        return setThemeBgImage(bg) ? 'ok' : 'unavailable';
+    }
+    return 'unavailable';
+}
+
 // Public API for the global Quick Actions overlay (settings-search.js)
 window.usertypo_settingsApi = {
     loadSettings,
@@ -5988,4 +6041,6 @@ window.usertypo_settingsApi = {
     setThemeBgImage,
     getEditorThemeConfig,
     clearAccountLookFeel,
+    useUnlockedItem,
+    isUnlockedItemInUse,
 };

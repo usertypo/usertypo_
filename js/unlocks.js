@@ -69,8 +69,8 @@
                     label: 'Backgrounds',
                     name: 'Ocean & Geometry',
                     images: [
-                        { name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
-                        { name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
+                        { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
+                        { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
                     ],
                     about: 'Put an image behind the whole site. Ocean and Geometry are unlocked now; the other backgrounds and your own images unlock later.',
                     where: 'Settings → Look & Feel → Background Image.',

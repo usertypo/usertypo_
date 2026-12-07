@@ -60,35 +60,96 @@
         document.body.appendChild(root);
         root.querySelector('.lvlup__close').addEventListener('click', function () { close(); });
         root.querySelector('.lvlup__unlocks').addEventListener('click', function (e) {
-            var btn = e.target.closest && e.target.closest('.lvlup-unlock');
-            if (btn) openDetail(Number(btn.getAttribute('data-index')));
+            var use = e.target.closest && e.target.closest('[data-lvlup-use]');
+            if (use) { useItem(Number(use.getAttribute('data-lvlup-use'))); return; }
+            var btn = e.target.closest && e.target.closest('[data-lvlup-info]');
+            if (btn) openDetail(Number(btn.getAttribute('data-lvlup-info')));
         });
         root.querySelector('.lvlup__detail').addEventListener('click', function (e) {
-            if (e.target.closest('[data-lvlup-back]')) closeDetail();
+            if (e.target.closest('[data-lvlup-use]')) useItem(Number(e.target.closest('[data-lvlup-use]').getAttribute('data-lvlup-use')));
+            else if (e.target.closest('[data-lvlup-back]')) closeDetail();
             else if (e.target.closest('[data-lvlup-open]')) openInSettings(Number(e.target.closest('[data-lvlup-open]').getAttribute('data-lvlup-open')));
             else if (e.target === e.currentTarget) closeDetail();
         });
         return root;
     }
 
+    function iconHtml(item, size) {
+        if (item.coins) return '<span class="lvlup-unlock__icon lvlup-unlock__icon--coin" aria-hidden="true">' + coinIcon(size) + '</span>';
+        if (item.thumb) return '<span class="lvlup-unlock__icon lvlup-unlock__icon--thumb" aria-hidden="true"><img src="' + esc(item.thumb) + '" alt="" decoding="async" /></span>';
+        if (item.fontSample) {
+            return '<span class="lvlup-unlock__icon lvlup-unlock__icon--font" aria-hidden="true" style="font-family:\'' + esc(item.fontSample) + '\', monospace !important">Aa</span>';
+        }
+        return '<span class="lvlup-unlock__icon material-symbols-outlined" aria-hidden="true">' + esc(item.icon) + '</span>';
+    }
+
+    function useButtonHtml(item, i, extraClass) {
+        if (!item.use) return '';
+        var on = isInUse(item);
+        return '<button type="button" class="lvlup-use' + (extraClass ? ' ' + extraClass : '') + (on ? ' is-on' : '') + '" data-lvlup-use="' + i + '"'
+            + ' aria-label="' + esc((on ? 'Using ' : 'Use ') + item.name) + '">'
+            + (on ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>Using' : 'Use') + '</button>';
+    }
+
     function tileHtml(item, i) {
-        var icon = item.coins
-            ? '<span class="lvlup-unlock__icon lvlup-unlock__icon--coin" aria-hidden="true">' + coinIcon(22) + '</span>'
-            : '<span class="lvlup-unlock__icon material-symbols-outlined" aria-hidden="true">' + esc(item.icon) + '</span>';
         var name = item.coins
             ? '<span class="lvlup-coins" data-coins="' + item.coins + '">+0</span> coins'
             : esc(item.name);
-        return '<button type="button" class="lvlup-unlock" data-index="' + i + '">'
-            + icon
+        return '<div class="lvlup-unlock' + (item.use ? ' has-use' : '') + '">'
+            + '<button type="button" class="lvlup-unlock__body" data-lvlup-info="' + i + '" aria-label="' + esc(item.label + ': ' + (item.coins ? item.coins + ' coins' : item.name) + '. More info') + '">'
+            + iconHtml(item, 22)
             + '<span class="lvlup-unlock__text"><span class="lvlup-unlock__label">' + esc(item.label) + '</span>'
             + '<span class="lvlup-unlock__name">' + name + '</span></span>'
-            + '<span class="lvlup-unlock__more material-symbols-outlined" aria-hidden="true">info</span>'
-            + '</button>';
+            + (item.use ? '' : '<span class="lvlup-unlock__more material-symbols-outlined" aria-hidden="true">info</span>')
+            + '</button>'
+            + useButtonHtml(item, i)
+            + '</div>';
+    }
+
+    function isInUse(item) {
+        var api = window.usertypo_settingsApi;
+        if (!item.use || !api || typeof api.isUnlockedItemInUse !== 'function') return false;
+        try { return !!api.isUnlockedItemInUse(item.use.kind, item.use.value); } catch (e) { return false; }
+    }
+
+    function refreshUseButtons() {
+        if (!root) return;
+        root.querySelectorAll('[data-lvlup-use]').forEach(function (btn) {
+            var item = items[Number(btn.getAttribute('data-lvlup-use'))];
+            if (!item) return;
+            var on = isInUse(item);
+            btn.classList.toggle('is-on', on);
+            btn.setAttribute('aria-label', (on ? 'Using ' : 'Use ') + item.name);
+            btn.innerHTML = on ? '<span class="material-symbols-outlined" aria-hidden="true">check</span>Using' : 'Use';
+        });
+    }
+
+    function useItem(index) {
+        var item = items[index];
+        var api = window.usertypo_settingsApi;
+        if (!item || !item.use || !api || typeof api.useUnlockedItem !== 'function') return;
+        var result = 'unavailable';
+        try { result = api.useUnlockedItem(item.use.kind, item.use.value); } catch (e) { /* ignore */ }
+        if (result === 'ok') {
+            refreshUseButtons();
+            root.querySelectorAll('[data-lvlup-use="' + index + '"]').forEach(function (btn) {
+                btn.classList.remove('is-pop');
+                void btn.offsetWidth;
+                btn.classList.add('is-pop');
+            });
+            return;
+        }
+        var toast = window.usertypoNotifications && window.usertypoNotifications.showToast;
+        if (typeof toast === 'function') {
+            toast(result === 'locked'
+                ? 'Still unlocking. Try again in a moment.'
+                : 'Pick a built-in theme first, then set the background in Settings.', 'info');
+        }
     }
 
     function previewHtml(item) {
         if (item.images) {
-            return '<div class="lvlup-detail__thumbs">' + item.images.map(function (img) {
+            return '<div class="lvlup-detail__thumbs' + (item.images.length === 1 ? ' is-single' : '') + '">' + item.images.map(function (img) {
                 return '<figure><img src="' + esc(img.url) + '" alt="" decoding="async" /><figcaption>' + esc(img.name) + '</figcaption></figure>';
             }).join('') + '</div>';
         }
@@ -106,9 +167,7 @@
         var item = items[index];
         if (!item || !root) return;
         var detail = root.querySelector('.lvlup__detail');
-        var icon = item.coins
-            ? '<span class="lvlup-unlock__icon lvlup-unlock__icon--coin" aria-hidden="true">' + coinIcon(26) + '</span>'
-            : '<span class="lvlup-unlock__icon material-symbols-outlined" aria-hidden="true">' + esc(item.icon) + '</span>';
+        var icon = iconHtml(item, 26);
         detail.innerHTML =
             '<div class="lvlup-detail__card glass-panel" role="document">'
             + '<button type="button" class="lvlup-detail__back" data-lvlup-back><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Back</button>'
@@ -119,7 +178,10 @@
             + previewHtml(item)
             + '<p class="lvlup-detail__h">Where to find it</p><p class="lvlup-detail__p">' + esc(item.where) + '</p>'
             + '<p class="lvlup-detail__h">How to use it</p><p class="lvlup-detail__p">' + esc(item.how) + '</p>'
+            + '<div class="lvlup-detail__actions">'
+            + useButtonHtml(item, index, 'lvlup-use--lg')
             + (item.open ? '<button type="button" class="lvlup-detail__open" data-lvlup-open="' + index + '">Open in Settings<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>' : '')
+            + '</div>'
             + '</div>';
         detail.hidden = false;
         void detail.offsetWidth;
@@ -186,19 +248,43 @@
         requestAnimationFrame(frame);
     }
 
+    // One pill per thing you can use: each font and each background gets its own,
+    // with a Use button. The details (about / where / how) come from the group.
+    function expandUnlock(u) {
+        if (u.kind === 'font' && u.fonts && u.fonts.length) {
+            return u.fonts.map(function (f) {
+                return Object.assign({}, u, {
+                    label: 'New font', name: f, fonts: [f], fontSample: f,
+                    use: { kind: 'font', value: f },
+                });
+            });
+        }
+        if (u.kind === 'bgImage' && u.images && u.images.length) {
+            return u.images.map(function (img) {
+                return Object.assign({}, u, {
+                    label: 'Background', name: img.name, images: [img], thumb: img.url,
+                    use: { kind: 'bgImage', value: { id: img.id || String(img.name).toLowerCase(), url: img.url } },
+                });
+            });
+        }
+        if (u.kind === 'soundPack') return [Object.assign({}, u, { use: { kind: 'soundPack', value: u.name } })];
+        return [u];
+    }
+
     function buildItems(before, newLevel, coinsOverride) {
         var api = window.usertypoUnlocks;
         var groups = api && typeof api.rewardsForLevels === 'function' ? api.rewardsForLevels(before, newLevel) : [];
         var list = [];
         var configCoins = 0;
         groups.forEach(function (g) {
-            (g.rewards.unlocks || []).forEach(function (u) { list.push(u); });
+            (g.rewards.unlocks || []).forEach(function (u) { expandUnlock(u).forEach(function (x) { list.push(x); }); });
             configCoins += g.rewards.coins || 0;
         });
         var coins = coinsOverride != null ? Math.max(0, Math.floor(Number(coinsOverride) || 0)) : configCoins;
         if (coins > 0) {
             var info = (api && api.COIN_INFO) || {};
-            list.push({
+            // Next to the first unlock, so pairs (two fonts, two backgrounds) share a row.
+            list.splice(Math.min(1, list.length), 0, {
                 coins: coins,
                 label: info.label || 'Coins',
                 about: info.about || '',
