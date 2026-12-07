@@ -284,6 +284,23 @@
         return _paceHydrateDone;
     }
 
+    /**
+     * Average WPM over all saved non-failed tests (any mode), for the XP
+     * "above average" estimate. Null until history has been loaded from the server.
+     */
+    function getOverallPaceAverage() {
+        if (!_paceHydrateDone || !_standardBestsReady) return null;
+        var sum = 0;
+        var count = 0;
+        loadPaceHistory().forEach(function (item) {
+            var wpm = Number(item && item.wpm);
+            if (!item || item.failed || !isFinite(wpm) || wpm <= 0) return;
+            sum += wpm;
+            count += 1;
+        });
+        return { average: count ? sum / count : 0, count: count };
+    }
+
     async function requireAuthClient() {
         if (!window.usertypoAuth || !window.usertypoDb) {
             return { error: 'auth_or_db_missing' };
@@ -810,6 +827,7 @@
         areStandardBestsReady: areStandardBestsReady,
         getStandardBestWpm: getStandardBestWpm,
         isPaceHistoryReady: isPaceHistoryReady,
+        getOverallPaceAverage: getOverallPaceAverage,
         TIMED_AMOUNTS: TIMED_AMOUNTS,
         WORD_AMOUNTS: WORD_AMOUNTS,
     };

@@ -5311,6 +5311,20 @@ window.setTimeout = function(handler, timeout) {
                 }
             }
 
+            // XP estimate inputs, read before this test is added to the local bests and pace history.
+            var xpClientAverage = null;
+            var xpClientPb = false;
+            if (!failedReason && window.usertypoSessions) {
+                try {
+                    if (typeof window.usertypoSessions.getOverallPaceAverage === 'function') {
+                        xpClientAverage = window.usertypoSessions.getOverallPaceAverage();
+                    }
+                    if (typeof window.usertypoSessions.wouldBeatPersonalBest === 'function') {
+                        xpClientPb = window.usertypoSessions.wouldBeatPersonalBest(exactWpm, testMode, testAmount) === true;
+                    }
+                } catch (_) { /* ignore */ }
+            }
+
             recordLocalPaceResult(exactWpm, failedReason);
 
             // Always clear any leftover PB pill from a previous results screen
@@ -5658,26 +5672,31 @@ window.setTimeout = function(handler, timeout) {
             function showResultsXp(estimate, award) {
                 var line = document.getElementById('stats-xp-line');
                 if (!line) return;
-                var xp, letters, mult, chips = [];
+                var xp, letters, mult, b = null, capped = false, chips = [];
                 var reason = award && !award.skipped && award.reason && award.reason.version === 2 ? award.reason : null;
                 if (reason) {
                     xp = award.xpGained;
                     letters = reason.letters;
                     mult = Number(reason.multiplier) || 1;
-                    var b = reason.bonuses || {};
-                    if (b.pb > 0) chips.push('PB +' + b.pb);
-                    if (b.accuracy > 0) chips.push((b.accuracy >= 0.5 ? '100%' : '98%+') + ' +' + b.accuracy);
-                    if (b.aboveAverage > 0) chips.push('above avg +' + b.aboveAverage);
-                    if (b.streak > 0) chips.push('streak +' + b.streak);
-                    if (b.modifiers > 0) chips.push('punct/num +' + b.modifiers);
-                    if (reason.softCapped) chips.push('daily cap');
+                    b = reason.bonuses || {};
+                    capped = !!reason.softCapped;
                 } else if (estimate && estimate.xp > 0) {
                     xp = estimate.xp;
                     letters = estimate.letters;
                     mult = estimate.multiplier || 1;
+                    b = estimate.bonuses || {};
                 } else {
                     return;
                 }
+                // Same chips for the instant estimate and the server award, so the
+                // line appears complete at once and only changes if the server disagrees.
+                function bonusNum(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+                if (bonusNum(b.pb) > 0) chips.push('PB +' + bonusNum(b.pb));
+                if (bonusNum(b.accuracy) > 0) chips.push((bonusNum(b.accuracy) >= 0.5 ? '100%' : '98%+') + ' +' + bonusNum(b.accuracy));
+                if (bonusNum(b.aboveAverage) > 0) chips.push('above avg +' + bonusNum(b.aboveAverage));
+                if (bonusNum(b.streak) > 0) chips.push('streak +' + bonusNum(b.streak));
+                if (bonusNum(b.modifiers) > 0) chips.push('punct/num +' + bonusNum(b.modifiers));
+                if (capped) chips.push('daily cap');
                 if (!(xp > 0)) { line.classList.add('hidden'); return; }
                 var multText = Math.round(mult * 100) / 100;
                 var html = '<span class="text-primary" style="text-shadow: 0 0 10px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4));">+' + xp + ' XP</span>'
@@ -5685,7 +5704,10 @@ window.setTimeout = function(handler, timeout) {
                 chips.forEach(function (c) {
                     html += '<span class="px-1.5 py-0.5 rounded-full border border-white/10 bg-white/5 text-slate-400">' + c + '</span>';
                 });
-                line.innerHTML = html;
+                if (line.dataset.xpHtml !== html) {
+                    line.innerHTML = html;
+                    line.dataset.xpHtml = html;
+                }
                 line.classList.remove('hidden');
             }
 
@@ -5760,6 +5782,9 @@ window.setTimeout = function(handler, timeout) {
                                 duration_seconds: elapsedSeconds,
                                 total_chars: rawChars,
                                 accuracy: acc,
+                                wpm: exactWpm,
+                                pb: xpClientPb,
+                                average: xpClientAverage,
                                 punctuation: usePunctuation,
                                 numbers: useNumbers,
                                 failed: !!failedReason,
@@ -7651,6 +7676,7 @@ window.setTimeout = function(handler, timeout) {
                 button: btn,
                 hideSelectors: [
                     '#stats-action-buttons',
+                    '#stats-xp-line',
                     inputHistoryOpen ? '#input-history-toggle-row' : '#input-history-section',
                 ],
                 padding: 56,

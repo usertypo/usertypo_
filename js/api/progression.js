@@ -117,8 +117,8 @@
 
     /**
      * Client-side XP estimate for a just-finished test (mirrors award_session_xp):
-     * letters correct at the end × (1 + bonuses, max ×3). Bonuses the client can't know
-     * for sure (new PB, above-average WPM) are left out; the server award adds them.
+     * letters correct at the end × (1 + bonuses, max ×3). pb / wpm / average come from the
+     * caller's local bests and pace history; the server award corrects any mismatch.
      * Failed tests: letters only. Daily soft cap is ignored (server applies it).
      */
     function estimateTestXp(input) {
@@ -130,11 +130,18 @@
         if (letters <= 0) return { xp: 0, letters: 0, multiplier: 1 };
         if (o.failed) return { xp: letters, letters: letters, multiplier: 1 };
 
-        var bonus = 0;
+        var b = { pb: 0, accuracy: 0, aboveAverage: 0, streak: 0, modifiers: 0 };
+        if (o.pb) b.pb = 1.0;
         var acc = Number(o.accuracy) || 0;
-        if (acc >= 100) bonus += 0.5;
-        else if (acc >= 98) bonus += 0.2;
-        if (o.punctuation || o.numbers) bonus += 0.15;
+        if (acc >= 100) b.accuracy = 0.5;
+        else if (acc >= 98) b.accuracy = 0.2;
+        var wpm = Number(o.wpm) || 0;
+        var avg = o.average;
+        if (avg && avg.count >= 5 && avg.average > 0 && wpm > 0) {
+            if (wpm >= avg.average * 1.1) b.aboveAverage = 0.5;
+            else if (wpm > avg.average) b.aboveAverage = 0.25;
+        }
+        if (o.punctuation || o.numbers) b.modifiers = 0.15;
 
         var prog = getCached();
         if (prog) {
@@ -144,10 +151,11 @@
             var streak = 1;
             if (last === today) streak = Math.max(1, prog.currentStreak || 0);
             else if (last === yesterday) streak = (prog.currentStreak || 0) + 1;
-            bonus += streakBonus(streak);
+            b.streak = streakBonus(streak);
         }
-        var mult = Math.min(3, 1 + bonus);
-        return { xp: Math.max(1, Math.floor(letters * mult)), letters: letters, multiplier: mult };
+        var mult = Math.min(3, 1 + b.pb + b.accuracy + b.aboveAverage + b.streak + b.modifiers);
+        mult = Math.round(mult * 100) / 100;
+        return { xp: Math.max(1, Math.floor(letters * mult)), letters: letters, multiplier: mult, bonuses: b };
     }
 
     // Kept for older callers: same estimate from a saved-session-like object.
