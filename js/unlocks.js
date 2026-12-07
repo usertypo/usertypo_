@@ -3,8 +3,8 @@
  * Public API: window.usertypoUnlocks
  *
  * One table (RULES) says which level unlocks each setting / value; level null means
- * "unlocks at a later level" (not decided yet). LEVEL_REWARDS lists what the level-up
- * screen shows for a level. Admins have everything unlocked. Guests count as level 1.
+ * "unlocks at a later level" (not given at any level yet). LEVEL_REWARDS lists what the
+ * level-up screen shows for each level reached; coins come from coinsForLevel(). Admins have everything unlocked. Guests count as level 1.
  *
  * "known" is true only once the real state is loaded (guest confirmed, or signed in
  * with both progression and profile loaded). settings.js resets locked settings to
@@ -14,15 +14,46 @@
     var CACHE_KEY = 'usertypo:unlockState';
     var LATER = null;
 
+    // Level = the level you reach. Finishing level 1 takes you to level 2, so "level 1
+    // rewards" are LEVEL_REWARDS[2]. LATER (null) = not given at any level yet.
     var RULES = {
-        tapeMode: { label: 'Tape mode', level: LATER },
+        tapeMode: { label: 'Tape mode', level: 6 },
         clickSounds: { label: 'Click sounds', level: 2 },
-        soundPack: { label: 'Sound packs', level: LATER, values: { 'Steelseries Apex Pro V2': 2 } },
-        font: { label: 'Fonts', level: LATER, values: { 'JetBrains Mono': 1, 'Roboto Mono': 2, 'Roboto': 2 } },
-        bgImage: { label: 'Background images', level: LATER, values: { ocean: 2, geometry: 2 } },
+        soundPack: {
+            label: 'Sound packs', level: LATER, values: {
+                'Steelseries Apex Pro V2': 2,
+                'Lincoln Typewriter': 3,
+                'Typewriter 1.0 Beta': 3,
+                'Razer Green Blackwidow Elite': 5,
+                'Tealios V2 on PBT': 6,
+                'Cherry MX Speed Silver': 9,
+                'NK Cream': 10,
+                'Gateron Browns - Revolt': 11,
+            },
+        },
+        font: {
+            label: 'Fonts', level: LATER, values: {
+                'JetBrains Mono': 1,
+                'Roboto Mono': 2, 'Roboto': 2,
+                'Ubuntu': 4, 'Ubuntu Sans Mono': 4,
+                'Kode Mono': 6,
+                'SUSE': 8, 'SUSE Mono': 8,
+                'Cutive': 10, 'Cutive Mono': 10,
+                'Xanh Mono': 11,
+            },
+        },
+        // Wallpapers get cooler the higher the level. nebula, ember, circuit and your own
+        // uploads are not given at any level yet.
+        bgImage: {
+            label: 'Background images', level: LATER, values: {
+                forest: 2, snowpeaks: 2,
+                dunes: 3, ocean: 4, topo: 5, geometry: 6, sakura: 7,
+                dusk: 8, skyline: 9, aurora: 10, synthwave: 11,
+            },
+        },
         customTheme: { label: 'Custom themes', level: LATER },
-        glow: { label: 'Glow intensity', level: LATER },
-        minAccuracy: { label: 'Min accuracy', level: LATER },
+        glow: { label: 'Glow intensity', level: 11 },
+        minAccuracy: { label: 'Min accuracy', level: 11 },
     };
 
     // What a locked setting falls back to (settings.js applies these).
@@ -35,50 +66,148 @@
         minAccuracy: '75%',
     };
 
-    // Shown on the level-up screen. Coins must match public.level_rewards.
-    // Each unlock: short label for the tile, plus the details shown when it is clicked
-    // (what it is, where to find it, how to use it) and where the "Open" button goes.
+    // Coins for reaching a level. Must match public.level_reward_coins().
+    function coinsForLevel(level) {
+        if (level < 2) return 0;
+        return level <= 11 ? 500 : 1000;
+    }
+
+    // ── Level-up screen entries ─────────────────────────────────────────────
+    // Each unlock: a short label for its pill, plus the details shown when it is clicked
+    // (what it is, where to find it, how to use it) and where "Open in Settings" goes.
+
+    var WALLPAPERS = {
+        forest: { name: 'Misty Forest', file: 'forest.jpg', blurb: 'Pine ridges fading into morning fog.' },
+        snowpeaks: { name: 'Snow Peaks', file: 'snowpeaks.jpg', blurb: 'Snow-covered mountains at first light.' },
+        dunes: { name: 'Dunes', file: 'dunes.jpg', blurb: 'Warm desert dunes under a low sun.' },
+        ocean: { name: 'Ocean', file: 'ocean.png', blurb: 'Light rays falling through deep blue water.' },
+        topo: { name: 'Topographic', file: 'topo.jpg', blurb: 'Glowing contour lines of an imaginary map.' },
+        geometry: { name: 'Geometry', file: 'geometry.png', blurb: 'Dark angular shapes with a neon edge.' },
+        sakura: { name: 'Sakura', file: 'sakura.jpg', blurb: 'Cherry blossom petals drifting on pink.' },
+        dusk: { name: 'Dusk', file: 'dusk.png', blurb: 'Mountains under a fading evening sky.' },
+        skyline: { name: 'Night City', file: 'skyline.jpg', blurb: 'A city skyline lit up at night.' },
+        aurora: { name: 'Aurora', file: 'aurora.png', blurb: 'Northern lights rippling over the horizon.' },
+        synthwave: { name: 'Synthwave', file: 'synthwave.jpg', blurb: 'A retro neon sun over an endless grid.' },
+    };
+
+    function wallpaper(id) {
+        var w = WALLPAPERS[id];
+        return {
+            kind: 'bgImage',
+            icon: 'wallpaper',
+            label: 'Background',
+            name: w.name,
+            images: [{ id: id, name: w.name, url: '/assets/theme-bgs/' + w.file }],
+            about: w.blurb + ' Backgrounds sit behind the whole site and follow your theme.',
+            where: 'Settings → Look & Feel → Background Image.',
+            how: 'Click Set to open the editor, then drag to position the image and adjust the opacity and zoom before saving.',
+            open: { category: 'look-feel', subSetting: '' },
+        };
+    }
+
+    function soundPack(name, about) {
+        return {
+            kind: 'soundPack',
+            icon: 'graphic_eq',
+            label: 'Sound pack',
+            name: name,
+            about: about + ' Click sounds play a keyboard sound for every letter you type.',
+            where: 'Settings → Soundscape → Sound Pack.',
+            how: 'Click Use to turn on click sounds with this pack. In Settings you can switch packs and set the volume.',
+            open: { category: 'soundscape', subSetting: '' },
+        };
+    }
+
+    function fonts(names, about) {
+        return {
+            kind: 'font',
+            icon: 'text_fields',
+            label: names.length > 1 ? 'New fonts' : 'New font',
+            name: names.join(' & '),
+            fonts: names,
+            about: about,
+            where: 'Settings → Look & Feel → Font.',
+            how: 'Click Use to switch the typing test to this font. Unuse goes back to JetBrains Mono.',
+            open: { category: 'look-feel', subSetting: 'Font' },
+        };
+    }
+
     var LEVEL_REWARDS = {
-        2: {
-            coins: 500,
-            unlocks: [
-                {
-                    kind: 'soundPack',
-                    icon: 'graphic_eq',
-                    label: 'Sound pack',
-                    name: 'Steelseries Apex Pro V2',
-                    about: 'Click sounds play a keyboard sound for every letter you type. Your first sound pack is the Steelseries Apex Pro V2. More packs unlock at later levels.',
-                    where: 'Settings → Soundscape.',
-                    how: 'Turn on Click Sounds, then open Sound Pack and pick Steelseries Apex Pro V2. Use the volume slider to set how loud it is.',
-                    open: { category: 'soundscape', subSetting: '' },
-                },
-                {
-                    kind: 'font',
-                    icon: 'text_fields',
-                    label: 'New fonts',
-                    name: 'Roboto Mono & Roboto',
-                    fonts: ['Roboto Mono', 'Roboto'],
-                    about: 'Two new typefaces for the typing test: Roboto Mono, a clean monospace font, and Roboto, a rounded sans-serif.',
-                    where: 'Settings → Look & Feel → Font.',
-                    how: 'Open Font and click Roboto Mono or Roboto. The test text switches straight away.',
-                    open: { category: 'look-feel', subSetting: 'Font' },
-                },
-                {
-                    kind: 'bgImage',
-                    icon: 'wallpaper',
-                    label: 'Backgrounds',
-                    name: 'Ocean & Geometry',
-                    images: [
-                        { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
-                        { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
-                    ],
-                    about: 'Put an image behind the whole site. Ocean and Geometry are unlocked now; the other backgrounds and your own images unlock later.',
-                    where: 'Settings → Look & Feel → Background Image.',
-                    how: 'Click Set background image, choose Ocean or Geometry, then drag to position it and adjust the opacity and zoom before saving.',
-                    open: { category: 'look-feel', subSetting: '' },
-                },
-            ],
-        },
+        2: { unlocks: [
+            soundPack('Steelseries Apex Pro V2', 'Your first sound pack: crisp, light switches.'),
+            fonts(['Roboto Mono', 'Roboto'], 'Roboto Mono is a clean monospace font; Roboto is a rounded sans-serif.'),
+            wallpaper('forest'),
+            wallpaper('snowpeaks'),
+        ] },
+        3: { unlocks: [
+            soundPack('Lincoln Typewriter', 'An old mechanical typewriter, every key a solid clack.'),
+            soundPack('Typewriter 1.0 Beta', 'A lighter, snappier typewriter sound.'),
+            wallpaper('dunes'),
+        ] },
+        4: { unlocks: [
+            fonts(['Ubuntu', 'Ubuntu Sans Mono'], 'Ubuntu is a friendly, modern sans-serif; Ubuntu Sans Mono is its monospace sibling.'),
+            wallpaper('ocean'),
+        ] },
+        5: { unlocks: [
+            soundPack('Razer Green Blackwidow Elite', 'Loud, clicky green switches.'),
+            wallpaper('topo'),
+        ] },
+        6: { unlocks: [
+            {
+                kind: 'tapeMode',
+                icon: 'swap_vert',
+                label: 'Feature',
+                name: 'Tape mode',
+                use: { kind: 'tapeMode', value: 'letter' },
+                about: 'Tape mode changes how the text flows: instead of several lines, the test scrolls past while the current letter (or word) stays centred.',
+                where: 'Settings → Cursor & Motion → Tape Mode.',
+                how: 'Click Use to turn it on in Letter mode. In Settings you can pick Word mode to keep the current word centred instead.',
+                open: { category: 'cursor-motion', subSetting: '' },
+            },
+            soundPack('Tealios V2 on PBT', 'Smooth linear switches with a deep, creamy thock.'),
+            fonts(['Kode Mono'], 'Kode Mono is a techy monospace font with squared-off letters.'),
+            wallpaper('geometry'),
+        ] },
+        7: { unlocks: [wallpaper('sakura')] },
+        8: { unlocks: [
+            fonts(['SUSE', 'SUSE Mono'], 'SUSE is a crisp geometric sans-serif; SUSE Mono is its monospace version.'),
+            wallpaper('dusk'),
+        ] },
+        9: { unlocks: [
+            soundPack('Cherry MX Speed Silver', 'Fast, light linear switches built for speed.'),
+            wallpaper('skyline'),
+        ] },
+        10: { unlocks: [
+            fonts(['Cutive', 'Cutive Mono'], 'Cutive and Cutive Mono have the look of classic typewriter type.'),
+            soundPack('NK Cream', 'Self-lubricating switches with a smooth, poppy sound.'),
+            wallpaper('aurora'),
+        ] },
+        11: { unlocks: [
+            {
+                kind: 'glow',
+                icon: 'light_mode',
+                label: 'Feature',
+                name: 'Glow intensity',
+                use: { kind: 'glow', value: 50 },
+                about: 'Adds a soft glow in your theme colour around the text, caret and highlights.',
+                where: 'Settings → Look & Feel → Glow Intensity.',
+                how: 'Click Use to set the glow to 50%. Use the slider in Settings for any level from 0 to 100%.',
+                open: { category: 'look-feel', subSetting: 'Glow Intensity' },
+            },
+            {
+                kind: 'minAccuracy',
+                icon: 'my_location',
+                label: 'Feature',
+                name: 'Min accuracy',
+                about: 'Set a minimum accuracy. Tests that finish below it are flagged or discarded, so only clean runs count.',
+                where: 'Settings → Results & Graphs → Min Accuracy.',
+                how: 'Pick Off, 50%, 75%, 100% or enter a custom value.',
+                open: { category: 'results-graphs', subSetting: '' },
+            },
+            fonts(['Xanh Mono'], 'Xanh Mono is an elegant monospace font with a hand-drawn feel.'),
+            soundPack('Gateron Browns - Revolt', 'Tactile brown switches with a satisfying bump.'),
+            wallpaper('synthwave'),
+        ] },
     };
 
     // Details for the coin tile on the level-up screen.
@@ -373,10 +502,12 @@
         lockMessage: lockMessage,
         decorate: decorate,
         recompute: recompute,
+        coinsForLevel: coinsForLevel,
         rewardsForLevels: function (from, to) {
             var out = [];
             for (var L = Math.max(2, (from || 1) + 1); L <= (to || 1); L++) {
-                if (LEVEL_REWARDS[L]) out.push({ level: L, rewards: LEVEL_REWARDS[L] });
+                var r = LEVEL_REWARDS[L] || {};
+                out.push({ level: L, rewards: { coins: coinsForLevel(L), unlocks: r.unlocks || [] } });
             }
             return out;
         },

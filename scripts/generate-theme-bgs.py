@@ -232,30 +232,206 @@ def ember(rng):
     return img
 
 
-# ── 9. Snow peaks: moonlit mountains ────────────────────────────────────────
-def snowpeaks(rng):
-    img = vgradient([(0, (10, 18, 40)), (0.55, (40, 70, 110)), (1, (120, 150, 180))])
-    stars(img, rng, 260, max_y=int(H * 0.5), bright=210)
-    img = glow(img, (int(W * 0.78), int(H * 0.2)), 46, (230, 240, 255), 1.0)
-    d = ImageDraw.Draw(img)
-    for i, (yf, col, snow) in enumerate([(0.5, (70, 90, 120), (190, 205, 225)), (0.62, (44, 60, 86), (215, 225, 240)), (0.78, (24, 34, 52), (235, 240, 250))]):
-        base = int(H * yf)
-        pts = [(0, base)]
-        x = 0
-        while x < W:
-            peak_w = rng.randint(160, 320)
-            peak_h = rng.randint(80, 200) - i * 10
-            pts.append((x + peak_w / 2, base - peak_h))
-            pts.append((x + peak_w, base - rng.randint(0, 40)))
-            x += peak_w
-        d.polygon(pts + [(W, H), (0, H)], fill=col)
-        for j in range(1, len(pts) - 1, 2):  # snow caps
-            px_, py_ = pts[j]
-            cap = 0.32
-            l = (px_ + (pts[j - 1][0] - px_) * cap, py_ + (pts[j - 1][1] - py_) * cap)
-            r = (px_ + (pts[j + 1][0] - px_) * cap, py_ + (pts[j + 1][1] - py_) * cap)
-            d.polygon([l, (px_, py_), r, ((l[0] + r[0]) / 2, (l[1] + r[1]) / 2 + 12)], fill=snow)
+# ── 9. Snow peaks: alpine range at golden hour ──────────────────────────
+# Ridged-multifractal heightmap with cast shadows, rendered in perspective
+# (voxel-space style) at 2x and downsampled. Takes ~10 s.
+_SP_M = 1024  # heightmap size
+
+
+def _sp_clamp(v, a=0.0, b=1.0):
+    return a if v < a else b if v > b else v
+
+
+def _sp_smooth(e0, e1, x):
+    t = _sp_clamp((x - e0) / (e1 - e0))
+    return t * t * (3 - 2 * t)
+
+
+def _sp_mix(a, b, t):
+    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
+
+
+def _sp_octave(rng, cells, size):
+    small = Image.new('L', (cells, cells))
+    small.putdata([rng.randint(0, 255) for _ in range(cells * cells)])
+    return small.resize((size, size), Image.BICUBIC)
+
+
+def _sp_heightmap(rng):
+    """Ridged multifractal: sharp crests and gullies like real alpine terrain."""
+    weights = []
+    layers = []
+    cells, w = 4, 1.0
+    for o in range(7):
+        n = _sp_octave(rng, cells, _SP_M)
+        ridged = n.point(lambda v: 255 - abs(2 * v - 255))          # crease at mid values
+        ridged = ridged.point(lambda v: v * v // 255)                 # sharpen the crests
+        layers.append(ridged)
+        weights.append(w)
+        cells *= 2
+        w *= 0.5
+    total = sum(weights)
+    acc = None
+    for img, wt in zip(layers, weights):
+        part = img.point(lambda v, k=wt / total: int(v * k))
+        acc = part if acc is None else ImageChops.add(acc, part)
+    # big massif shape: low-frequency mask so there are distinct peaks and valleys
+    mass = _sp_octave(rng, 3, _SP_M).filter(ImageFilter.GaussianBlur(40))
+    acc = ImageChops.multiply(acc, mass.point(lambda v: min(255, 60 + v)))
+    lo, hi = acc.getextrema()
+    acc = acc.point(lambda v: int((v - lo) * 255 / max(1, hi - lo)))
+    acc = acc.filter(ImageFilter.GaussianBlur(1.1))
+    data = [v / 255.0 for v in acc.getdata()]
+    # valley in front of the camera (bottom rows), the range rising behind it
+    for y in range(_SP_M):
+        f = 0.12 + 0.88 * _sp_smooth(_SP_M * 0.92, _SP_M * 0.45, y)
+        row = y * _SP_M
+        for x in range(_SP_M):
+            data[row + x] *= f
+    return data
+
+
+_SP_HS = 210.0  # height scale in map units
+
+
+def _sp_colour_map(hm, rng):
+    snow_noise = _sp_octave(rng, 64, _SP_M).filter(ImageFilter.GaussianBlur(2))
+    sn = [v / 255.0 for v in snow_noise.getdata()]
+    fine = _sp_octave(rng, 256, _SP_M)
+    fn = [v / 255.0 for v in fine.getdata()]
+    # cast shadows: sun low on the left, sweep each row keeping the shadow line
+    sun_slope = math.tan(math.radians(14))
+    shadow = [0.0] * (_SP_M * _SP_M)
+    for y in range(_SP_M):
+        row = y * _SP_M
+        line = -1e9
+        for x in range(_SP_M):
+            hh = hm[row + x] * _SP_HS
+            line -= sun_slope
+            if hh < line:
+                shadow[row + x] = _sp_clamp((line - hh) / 6.0)
+            else:
+                line = hh
+    sh = Image.new('L', (_SP_M, _SP_M))
+    sh.putdata([int(v * 255) for v in shadow])
+    sh = sh.filter(ImageFilter.GaussianBlur(1.2))
+    shadow = [v / 255.0 for v in sh.getdata()]
+    el = math.radians(26)
+    light = (math.cos(el) * 0.92, -math.cos(el) * 0.39, math.sin(el))
+    snow_lit, snow_shadow = (255, 243, 232), (104, 126, 178)
+    rock_lit, rock_shadow = (150, 128, 112), (34, 38, 54)
+    tree_lit, tree_shadow = (46, 62, 54), (14, 22, 30)
+    out = [None] * (_SP_M * _SP_M)
+    for y in range(_SP_M):
+        row = y * _SP_M
+        ym, yp = (max(0, y - 1)) * _SP_M, (min(_SP_M - 1, y + 1)) * _SP_M
+        for x in range(_SP_M):
+            i = row + x
+            h = hm[i]
+            dx = (hm[row + max(0, x - 1)] - hm[row + min(_SP_M - 1, x + 1)]) * _SP_HS * 0.5
+            dy = (hm[ym + x] - hm[yp + x]) * _SP_HS * 0.5
+            nl = math.sqrt(dx * dx + dy * dy + 1.0)
+            nx, ny, nz = dx / nl, dy / nl, 1.0 / nl
+            lam = _sp_clamp(nx * light[0] + ny * light[1] + nz * light[2])
+            lit = lam * (1.0 - shadow[i] * 0.85)
+            steep = 1.0 - nz
+            f = fn[i] - 0.5
+            snowy = _sp_smooth(0.28, 0.38, h + (sn[i] - 0.5) * 0.18 + f * 0.05) * (1.0 - _sp_smooth(0.50, 0.70, steep + f * 0.25))
+            treey = (1.0 - _sp_smooth(0.12, 0.20, h + (sn[i] - 0.5) * 0.08)) * (1.0 - _sp_smooth(0.5, 0.7, steep))
+            shade = _sp_clamp(0.10 + lit * 1.1 + f * 0.12)
+            rock = _sp_mix(rock_shadow, rock_lit, shade)
+            base = _sp_mix(rock, _sp_mix(tree_shadow, tree_lit, shade), treey)
+            snow = _sp_mix(snow_shadow, snow_lit, _sp_clamp(0.05 + lit * 1.25 + f * 0.04))
+            out[i] = _sp_mix(base, snow, snowy)
+    im = Image.new('RGB', (_SP_M, _SP_M))
+    im.putdata([(int(c[0]), int(c[1]), int(c[2])) for c in out])
+    im = im.filter(ImageFilter.GaussianBlur(0.6))
+    return [tuple(float(v) for v in c) for c in im.getdata()]
+
+
+def _sp_sky(rng):
+    img = Image.new('RGB', (W, H))
+    px = img.load()
+    top, mid, low = (22, 36, 74), (98, 120, 170), (240, 200, 182)
+    for y in range(H):
+        t = y / (H - 1)
+        c = _sp_mix(top, mid, _sp_clamp(t / 0.42) ** 1.1) if t < 0.42 else _sp_mix(mid, low, _sp_clamp((t - 0.42) / 0.16))
+        for x in range(W):
+            px[x, y] = (int(c[0]), int(c[1]), int(c[2]))
+    glow = Image.new('RGB', (W, H))
+    ImageDraw.Draw(glow).ellipse((-120, 230, 420, 520), fill=(150, 90, 50))
+    img = ImageChops.add(img, glow.filter(ImageFilter.GaussianBlur(110)))
+    # long thin clouds
+    small = Image.new('L', (6, 40))
+    small.putdata([rng.randint(0, 255) for _ in range(6 * 40)])
+    cl = small.resize((W, H), Image.BICUBIC)
+    small2 = Image.new('L', (14, 90))
+    small2.putdata([rng.randint(0, 255) for _ in range(14 * 90)])
+    cl = ImageChops.add(cl.point(lambda v: v * 6 // 10), small2.resize((W, H), Image.BICUBIC).point(lambda v: v * 4 // 10))
+    cl = cl.point(lambda v: max(0, v - 160) * 3).filter(ImageFilter.GaussianBlur(2))
+    band = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(band).rectangle((0, int(H * 0.08), W, int(H * 0.4)), fill=200)
+    cl = ImageChops.multiply(cl, band.filter(ImageFilter.GaussianBlur(50)))
+    img.paste(Image.new('RGB', (W, H), (246, 214, 214)), (0, 0), cl)
     return img
+
+
+def _sp_render(rng):
+    hm = _sp_heightmap(rng)
+    cm = _sp_colour_map(hm, rng)
+    sk = _sp_sky(rng)
+    S = 2
+    RW, RH = W * S, H * S
+    img = sk.resize((RW, RH), Image.BICUBIC)
+    px = img.load()
+    haze = (196, 196, 214)
+    cam_x, cam_y = _SP_M * 0.5, _SP_M * 0.995
+    cam_h = 120.0
+    horizon = RH * 0.40
+    fov = math.tan(math.radians(34))
+    focal = (RW / 2) / fov
+    ybuf = [RH] * RW
+    z, dz = 3.0, 0.15
+    while z < _SP_M * 0.97:
+        fog = 1.0 - math.exp(-z / 700.0)
+        for sx in range(RW):
+            if ybuf[sx] <= 0:
+                continue
+            u = (sx - RW / 2) / (RW / 2) * fov
+            mx = cam_x + u * z
+            my = cam_y - z
+            if mx < 0 or mx >= _SP_M - 1 or my < 0:
+                continue
+            ix, iy = int(mx), int(my)
+            if iy >= _SP_M - 1:
+                continue
+            fx, fy = mx - ix, my - iy
+            i = iy * _SP_M + ix
+            j = i + _SP_M
+            h = (hm[i] * (1 - fx) + hm[i + 1] * fx) * (1 - fy) + (hm[j] * (1 - fx) + hm[j + 1] * fx) * fy
+            sy = int(horizon + (cam_h - h * _SP_HS) / z * focal)
+            if sy < ybuf[sx]:
+                c = _sp_mix(_sp_mix(cm[i], cm[i + 1], fx), _sp_mix(cm[j], cm[j + 1], fx), fy)
+                c = _sp_mix(c, haze, fog * 0.72)
+                col = (int(c[0]), int(c[1]), int(c[2]))
+                for yy in range(max(0, sy), ybuf[sx]):
+                    px[sx, yy] = col
+                ybuf[sx] = sy
+        z += dz
+        dz *= 1.004
+    img = img.resize((W, H), Image.LANCZOS)
+    mist = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(mist).rectangle((0, int(H * 0.80), W, H), fill=50)
+    img.paste(Image.new('RGB', (W, H), (200, 204, 222)), (0, 0), mist.filter(ImageFilter.GaussianBlur(50)))
+    vig = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(vig).ellipse((-W * 0.25, -H * 0.3, W * 1.25, H * 1.3), fill=255)
+    vig = vig.filter(ImageFilter.GaussianBlur(120))
+    img = Image.composite(img, Image.new('RGB', (W, H), (10, 14, 24)), vig.point(lambda v: 140 + v * 115 // 255))
+    return img
+
+
+def snowpeaks(rng):
+    return _sp_render(rng)
 
 
 # ── 10. Circuit: PCB traces ─────────────────────────────────────────────────

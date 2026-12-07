@@ -5953,6 +5953,11 @@ function isUnlockedItemInUse(kind, value) {
     const settings = loadSettings();
     if (kind === 'soundPack') return !!settings.soundscape?.clickSounds && settings.soundscape?.soundPack === value;
     if (kind === 'font') return settings.lookFeel?.fontFamily === value;
+    if (kind === 'tapeMode') {
+        const t = String(settings.cursor?.tapeMode || 'off').toLowerCase();
+        return t === 'letter' || t === 'word';
+    }
+    if (kind === 'glow') return normalizeGlowIntensity(settings.lookFeel?.glowIntensity) > 0;
     if (kind === 'bgImage') {
         const bg = getThemeBgImage(settings);
         const want = value && typeof value === 'object' ? bgImageUnlockId(value) : String(value || '');
@@ -5965,6 +5970,14 @@ function isUnlockedItemInUse(kind, value) {
 function unuseUnlockedItem(kind, value) {
     if (!isUnlockedItemInUse(kind, value)) return 'ok';
     const settings = loadSettings();
+    if (kind === 'tapeMode' || kind === 'glow') {
+        if (kind === 'tapeMode') settings.cursor.tapeMode = 'off';
+        else settings.lookFeel.glowIntensity = 0;
+        saveSettings(settings);
+        applyAllSettings(settings);
+        if (kind === 'glow') notifyLookFeelCloudSync();
+        return 'ok';
+    }
     if (kind === 'soundPack') {
         settings.soundscape.clickSounds = false;
         saveSettings(settings);
@@ -5988,6 +6001,25 @@ function unuseUnlockedItem(kind, value) {
 function useUnlockedItem(kind, value) {
     const u = unlocksApi();
     if (u && typeof u.recompute === 'function') u.recompute();
+    if (kind === 'tapeMode') {
+        if (!isSettingValueUnlocked('cursor.tapeMode', value)) return 'locked';
+        const settings = loadSettings();
+        if (!settings.cursor) settings.cursor = structuredClone(DEFAULTS.cursor);
+        settings.cursor.tapeMode = String(value || 'letter').toLowerCase();
+        saveSettings(settings);
+        applyAllSettings(settings);
+        return 'ok';
+    }
+    if (kind === 'glow') {
+        if (!isSettingValueUnlocked('lookFeel.glowIntensity', value)) return 'locked';
+        const settings = loadSettings();
+        if (!settings.lookFeel) settings.lookFeel = structuredClone(DEFAULTS.lookFeel);
+        settings.lookFeel.glowIntensity = normalizeGlowIntensity(value);
+        saveSettings(settings);
+        applyAllSettings(settings);
+        notifyLookFeelCloudSync();
+        return 'ok';
+    }
     if (kind === 'soundPack') {
         if (!isSettingValueUnlocked('soundscape.soundPack', value) || !isSettingValueUnlocked('soundscape.clickSounds', true)) return 'locked';
         const settings = loadSettings();

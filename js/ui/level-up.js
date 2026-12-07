@@ -362,10 +362,10 @@
         // A one-of-a-kind unlock (sound pack, coins) gets its own centred row; two fonts or
         // two backgrounds share one.
         var kindCount = {};
-        items.forEach(function (it) { var k = it.coins ? 'coins' : (it.kind || ''); kindCount[k] = (kindCount[k] || 0) + 1; });
+        items.forEach(function (it) { var k = it.coins ? 'coins' : (it.label || it.kind || ''); kindCount[k] = (kindCount[k] || 0) + 1; });
         el.querySelectorAll('.lvlup-unlock').forEach(function (tile, i) {
             var it = items[i];
-            tile.classList.toggle('is-solo', kindCount[it.coins ? 'coins' : (it.kind || '')] % 2 === 1);
+            tile.classList.toggle('is-solo', kindCount[it.coins ? 'coins' : (it.label || it.kind || '')] % 2 === 1);
         });
         el.classList.toggle('has-unlocks', items.length > 0);
         var detail = el.querySelector('.lvlup__detail');

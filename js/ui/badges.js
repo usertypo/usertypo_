@@ -36,11 +36,11 @@
         },
         first_100: {
             name: 'First 100',
-            description: 'One of the first 100 people to join usertypo_.',
+            description: 'One of the first 100 players to finish level 1 on usertypo_.',
         },
         first_1k: {
             name: 'First 1K',
-            description: 'One of the first 1,000 people to join usertypo_.',
+            description: 'One of the first 1,000 players to finish level 1 on usertypo_.',
         },
     };
 
@@ -822,6 +822,15 @@
         window.addEventListener('scroll', hideTip, true);
         window.addEventListener('blur', hideTip);
         window.addEventListener('usertypo:profile-synced', onProfileSynced);
+        // Reaching level 2 can earn the First 100 badge: check again once the level-up
+        // screen is closed, so its "new badge" popup follows straight after.
+        window.addEventListener('usertypo:level-up-closed', function () {
+            var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+            var id = state && state.isSignedIn && state.user ? state.user.id : null;
+            if (!id) return;
+            delete claimedFor[id];
+            claimNewBadges(id);
+        });
         window.addEventListener('resize', function () {
             if (isAllOpen()) fitBetweenChrome($('badges-overlay'));
             if (isAwardOpen()) fitBetweenChrome($('badge-award-overlay'));
