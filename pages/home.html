@@ -1607,6 +1607,8 @@
                         <div class="w-full flex justify-center mb-2">
                             <span id="stats-test-config" class="text-sm font-bold text-slate-500 uppercase tracking-widest text-center"></span>
                         </div>
+                        <!-- XP earned this test: "+962 XP · 350 letters × 2.75" plus bonus chips (signed-in only) -->
+                        <div id="stats-xp-line" class="hidden -mt-5 mb-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[0.64rem] font-mono font-bold tracking-wider text-slate-500" aria-live="polite"></div>
 
                         <!-- 2. Main Stats Grid -->
                         <div class="w-full grid grid-cols-[1fr_auto_1fr] items-center justify-between gap-8 sm:gap-16 md:gap-32 mb-6">
@@ -1911,6 +1913,7 @@ window.setTimeout = function(handler, timeout) {
         let wordsPrunedCount = 0;
         let prunedValidChars = 0;
         let prunedRawChars = 0;
+        let prunedCorrectLetters = 0; // XP: letters correct at the end, in words already pruned from the DOM
         let promptWordsArchive = [];
 
         let usePunctuation = false;
@@ -1930,6 +1933,7 @@ window.setTimeout = function(handler, timeout) {
             wordsPrunedCount = 0;
             prunedValidChars = 0;
             prunedRawChars = 0;
+            prunedCorrectLetters = 0;
         }
 
         function clearPromptArchive() {
@@ -3533,6 +3537,7 @@ window.setTimeout = function(handler, timeout) {
                     prunedValidChars += wordEl.querySelectorAll('.char:not(.extra)').length + 1;
                 }
                 prunedRawChars += wordEl.querySelectorAll('.char:not(.text-slate-500)').length + 1;
+                prunedCorrectLetters += wordEl.querySelectorAll('.char.text-primary:not(.extra)').length;
             }
 
             for (let i = 0; i < removeCount; i++) {
@@ -5213,11 +5218,18 @@ window.setTimeout = function(handler, timeout) {
             setInputHistoryOpen(false, true);
             recordCustomBookProgress();
 
+            document.getElementById('stats-xp-line')?.classList.add('hidden');
+
             // Calculate final exact stats
             let validChars = prunedValidChars;
             let rawChars = prunedRawChars;
+            // XP: every letter that is correct at the end (first try or fixed). Spaces don't count.
+            let finalCorrectLetters = prunedCorrectLetters;
             const allWords = textContainer.querySelectorAll('.word');
             allWords.forEach((wordEl, idx) => {
+                if (idx <= currentWordIndex) {
+                    finalCorrectLetters += wordEl.querySelectorAll('.char.text-primary:not(.extra)').length;
+                }
                 if (idx < currentWordIndex) {
                     const hasError = wordEl.querySelectorAll('.text-error, .error-underline, .extra').length > 0;
                     if (!hasError) {
@@ -5642,6 +5654,41 @@ window.setTimeout = function(handler, timeout) {
                 }, 2200);
             }
 
+            /** Results line: estimate right away, then the server's award (with its bonuses). */
+            function showResultsXp(estimate, award) {
+                var line = document.getElementById('stats-xp-line');
+                if (!line) return;
+                var xp, letters, mult, chips = [];
+                var reason = award && !award.skipped && award.reason && award.reason.version === 2 ? award.reason : null;
+                if (reason) {
+                    xp = award.xpGained;
+                    letters = reason.letters;
+                    mult = Number(reason.multiplier) || 1;
+                    var b = reason.bonuses || {};
+                    if (b.pb > 0) chips.push('PB +' + b.pb);
+                    if (b.accuracy > 0) chips.push((b.accuracy >= 0.5 ? '100%' : '98%+') + ' +' + b.accuracy);
+                    if (b.aboveAverage > 0) chips.push('above avg +' + b.aboveAverage);
+                    if (b.streak > 0) chips.push('streak +' + b.streak);
+                    if (b.modifiers > 0) chips.push('punct/num +' + b.modifiers);
+                    if (reason.softCapped) chips.push('daily cap');
+                } else if (estimate && estimate.xp > 0) {
+                    xp = estimate.xp;
+                    letters = estimate.letters;
+                    mult = estimate.multiplier || 1;
+                } else {
+                    return;
+                }
+                if (!(xp > 0)) { line.classList.add('hidden'); return; }
+                var multText = Math.round(mult * 100) / 100;
+                var html = '<span class="text-primary" style="text-shadow: 0 0 10px rgba(var(--theme-primary-rgb), var(--gi-40, 0.4));">+' + xp + ' XP</span>'
+                    + '<span>· ' + letters + ' letters' + (mult !== 1 ? ' × ' + multText : '') + '</span>';
+                chips.forEach(function (c) {
+                    html += '<span class="px-1.5 py-0.5 rounded-full border border-white/10 bg-white/5 text-slate-400">' + c + '</span>';
+                });
+                line.innerHTML = html;
+                line.classList.remove('hidden');
+            }
+
             function notifyTestXp(award) {
                 if (!award || award.skipped) return;
                 // +XP toast + ring update come from usertypo:progression-updated (header.js)
@@ -5705,6 +5752,21 @@ window.setTimeout = function(handler, timeout) {
                         var expectedCoins = Math.min(coinFirstTryChars, Math.ceil(Math.max(0, elapsedSeconds) * 42));
                         if (!failedReason) expectedCoins = Math.min(expectedCoins, Math.max(0, rawChars));
                         window.usertypoWallet.expectAward(expectedCoins);
+
+                        // XP: same idea — start the +XP count-up now; the server award corrects it.
+                        if (window.usertypoProgression && typeof window.usertypoProgression.estimateTestXp === 'function') {
+                            var xpEstimate = window.usertypoProgression.estimateTestXp({
+                                letters: finalCorrectLetters,
+                                duration_seconds: elapsedSeconds,
+                                total_chars: rawChars,
+                                accuracy: acc,
+                                punctuation: usePunctuation,
+                                numbers: useNumbers,
+                                failed: !!failedReason,
+                            });
+                            window.usertypoProgression.expectAward(xpEstimate);
+                            showResultsXp(xpEstimate, null);
+                        }
                     }
                 }
 
@@ -5726,6 +5788,7 @@ window.setTimeout = function(handler, timeout) {
                     failed: !!failedReason,
                     fail_reason: failedReason || null,
                     first_try_correct_chars: coinFirstTryChars,
+                    final_correct_letters: finalCorrectLetters,
                     diagnostics: diagnosticsSummary,
                 }).then(function (saveResult) {
                     loadStatsGlobalRank();
@@ -5733,8 +5796,9 @@ window.setTimeout = function(handler, timeout) {
                     if (useAdaptRefine && window.usertypoAdaptRefine) {
                         window.usertypoAdaptRefine.refresh({ words: wordList }).catch(function () {});
                     }
-                    if (!failedReason && saveResult && saveResult.xpAward) {
+                    if (saveResult && saveResult.xpAward) {
                         notifyTestXp(saveResult.xpAward);
+                        showResultsXp(null, saveResult.xpAward);
                     }
 
                     // Keep the local bests cache in sync after save. Do not use

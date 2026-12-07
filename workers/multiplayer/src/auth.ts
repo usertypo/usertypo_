@@ -54,7 +54,7 @@ export async function authenticateHandshake(
 
 function xpNeededForLevel(level: number): number {
   const L = Math.max(1, Math.floor(level));
-  return Math.max(1, Math.floor(100 * (L ** 1.45)));
+  return Math.max(1, Math.floor(500 * (L ** 1.45)));
 }
 
 function percentToNext(xpInto: number, xpToNext: number): number {

@@ -298,14 +298,128 @@
         });
     }
 
+    /**
+     * The results screen can stall painting for a second or more right after a test.
+     * Count-ups are time-based, so push their clock forward by any long gap between
+     * frames: they pause and then resume, instead of finishing unseen and jumping.
+     */
+    function pauseOnStall(start, now, lastFrame) {
+        if (lastFrame != null && now - lastFrame > 100) return start + (now - lastFrame) - 16;
+        return start;
+    }
+
+    // ── +XP toast: counts up from 0 at test end, then follows the server award ──
+    var xpShown = 0;
+    var xpTarget = 0;
+    var xpMult = 1;
+    var xpRaf = 0;
+    var xpPending = false;
+
+    function paintXpToast() {
+        var toast = document.getElementById('header-xp-toast');
+        if (!toast) return;
+        var m = Math.round(xpMult * 100) / 100;
+        toast.innerHTML = '+' + xpShown + ' XP' +
+            (m > 1 ? ' <span class="header-xp-mult">×' + m + '</span>' : '');
+    }
+
+    function revealXpToast() {
+        var toast = document.getElementById('header-xp-toast');
+        if (!toast) return null;
+        toast.classList.remove('hidden', 'opacity-0', 'translate-y-1');
+        toast.classList.add('opacity-100');
+        return toast;
+    }
+
+    function scheduleXpToastHide() {
+        var toast = document.getElementById('header-xp-toast');
+        if (!toast) return;
+        if (xpToastTimer) clearTimeout(xpToastTimer);
+        xpToastTimer = setTimeout(function () {
+            toast.classList.remove('opacity-100');
+            toast.classList.add('opacity-0', 'translate-y-1');
+            setTimeout(function () {
+                if (!toast.classList.contains('opacity-0')) return;
+                toast.classList.add('hidden');
+                xpShown = 0;
+                xpMult = 1;
+            }, 300);
+            xpToastTimer = null;
+        }, 5000);
+    }
+
+    /** Count the toast to xpTarget (≈1s max). A target change mid-count is followed. */
+    function runXpCount() {
+        if (xpRaf) return;
+        var reduce = false;
+        try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
+        if (reduce || xpTarget <= xpShown) {
+            xpShown = xpTarget;
+            paintXpToast();
+            scheduleXpToastHide();
+            return;
+        }
+        var from = xpShown;
+        var start = null;
+        var lastXpFrame = null;
+        var tick = function (now) {
+            if (start == null) start = now + 150;
+            start = pauseOnStall(start, now, lastXpFrame); lastXpFrame = now;
+            var steps = Math.max(0, xpTarget - from);
+            var duration = Math.min(1000, Math.max(300, steps * 4));
+            var t = Math.max(0, Math.min(1, (now - start) / duration));
+            var eased = 1 - Math.pow(1 - t, 3);
+            xpShown = from + Math.round(steps * eased);
+            paintXpToast();
+            if (t < 1 || xpShown !== xpTarget) {
+                xpRaf = requestAnimationFrame(tick);
+            } else {
+                xpRaf = 0;
+                scheduleXpToastHide();
+            }
+        };
+        xpRaf = requestAnimationFrame(tick);
+    }
+
+    /** Test just ended: start the count with the client's estimate. */
+    function onXpPending(detail) {
+        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        if (!(state && state.isSignedIn && state.user)) return;
+        var xp = Math.max(0, Math.floor(Number(detail && detail.xp) || 0));
+        if (xp <= 0) return;
+        if (xpToastTimer) { clearTimeout(xpToastTimer); xpToastTimer = null; }
+        if (xpRaf) { cancelAnimationFrame(xpRaf); xpRaf = 0; }
+        xpShown = 0;
+        xpTarget = xp;
+        xpMult = Number(detail && detail.multiplier) || 1;
+        xpPending = true;
+        revealXpToast();
+        paintXpToast();
+        runXpCount();
+    }
+
     function showXpGain(amount, award) {
         var toast = document.getElementById('header-xp-toast');
         var xp = Math.max(0, Math.floor(Number(amount) || 0));
         if (!toast || xp <= 0) return;
 
-        toast.textContent = '+' + xp;
-        toast.classList.remove('hidden', 'opacity-0', 'translate-y-1');
-        toast.classList.add('opacity-100');
+        // Server award: correct the running count (or start one if the test didn't).
+        if (!xpPending) xpShown = 0;
+        xpPending = false;
+        xpTarget = xp;
+        var reasonMult = award && award.reason && award.reason.multiplier;
+        if (reasonMult != null) xpMult = Number(reasonMult) || 1;
+        if (xpToastTimer) { clearTimeout(xpToastTimer); xpToastTimer = null; }
+        revealXpToast();
+        if (xpRaf) {
+            // running count follows the new target
+        } else if (xp < xpShown) {
+            xpShown = xp;
+            paintXpToast();
+            scheduleXpToastHide();
+        } else {
+            runXpCount();
+        }
 
         var patch = {};
         if (award && award.percentToNext != null) patch.percentToNext = award.percentToNext;
@@ -314,16 +428,6 @@
             patch.showLevel = true;
         }
         if (Object.keys(patch).length) mountAccountAvatar(patch);
-
-        if (xpToastTimer) clearTimeout(xpToastTimer);
-        xpToastTimer = setTimeout(function () {
-            toast.classList.remove('opacity-100');
-            toast.classList.add('opacity-0', 'translate-y-1');
-            setTimeout(function () {
-                toast.classList.add('hidden');
-            }, 300);
-            xpToastTimer = null;
-        }, 5000);
     }
 
     // ── Coins (header pill) ──────────────────────────────────────────
@@ -427,8 +531,10 @@
             }
             var from = coinShown;
             var start = null;
+            var lastCoinFrame = null;
             var tick = function (now) {
                 if (start == null) start = now + COIN_GROW_MS * 0.5; // count as the grow lands
+                start = pauseOnStall(start, now, lastCoinFrame); lastCoinFrame = now;
                 var steps = Math.max(0, coinTarget - from);
                 // ~16ms per coin (about one per frame), kept between 0.3s and 1s.
                 var duration = Math.min(1000, Math.max(300, steps * 16));
@@ -642,6 +748,9 @@
         });
         window.addEventListener('usertypo:wallet-pending', function (ev) {
             try { onWalletPending(ev && ev.detail); } catch (e) { /* ignore */ }
+        });
+        window.addEventListener('usertypo:xp-pending', function (ev) {
+            try { onXpPending(ev && ev.detail); } catch (e) { /* ignore */ }
         });
 
         window.addEventListener('usertypo:progression-updated', function (ev) {

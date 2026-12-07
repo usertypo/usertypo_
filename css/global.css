@@ -39,6 +39,20 @@
     pointer-events: none;
 }
 
+/* +XP toast: multiplier tag after the number */
+#header-xp-toast {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+#header-xp-toast .header-xp-mult {
+    margin-left: 0.25em;
+    padding: 0.05em 0.4em;
+    border-radius: 9999px;
+    font-size: 0.75em;
+    border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.3);
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+}
+
 /* Header account pill: avatar + coin balance. Signed out it is just the avatar. */
 #header-account-pill {
     display: inline-flex;

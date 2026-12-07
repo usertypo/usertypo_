@@ -65,6 +65,7 @@
             failed: !!input.failed,
             fail_reason: input.fail_reason || null,
             first_try_correct_chars: Math.max(0, Math.round(Number(input.first_try_correct_chars) || 0)),
+            final_correct_letters: Math.max(0, Math.round(Number(input.final_correct_letters) || 0)),
         };
 
         var inserted = await client
@@ -91,12 +92,13 @@
             }
         }
 
-        // Older DBs may lack first_try_correct_chars until the coins migration is applied.
+        // Older DBs may lack the coins / XP letter columns until their migrations are applied.
         if (
             inserted.error &&
-            /first_try_correct_chars/i.test(String(inserted.error.message || inserted.error.code || ''))
+            /first_try_correct_chars|final_correct_letters/i.test(String(inserted.error.message || inserted.error.code || ''))
         ) {
             delete payload.first_try_correct_chars;
+            delete payload.final_correct_letters;
             inserted = await client
                 .from('typing_sessions')
                 .insert(payload)
@@ -124,6 +126,25 @@
                 return award;
             }).catch(function (err) {
                 console.warn('[usertypo wallet] award fetch failed', err);
+                return null;
+            });
+        }
+
+        // XP: failed tests earn too (letters only, no multiplier). Asked in parallel with coins.
+        var xpAwardPromise = Promise.resolve(null);
+        if (window.usertypoProgression && typeof window.usertypoProgression.getAwardForSession === 'function') {
+            xpAwardPromise = window.usertypoProgression.getAwardForSession(inserted.data.id).then(function (award) {
+                if (award && !award.skipped) {
+                    console.info(
+                        '[usertypo progression] +' + award.xpGained + ' XP',
+                        'lvl ' + award.newLevel,
+                        award.leveledUp ? '(level up!)' : '',
+                        'streak ' + award.streak
+                    );
+                }
+                return award;
+            }).catch(function (err) {
+                console.warn('[usertypo progression] award fetch failed', err);
                 return null;
             });
         }
@@ -185,27 +206,7 @@
             });
         }
 
-        var xpAward = null;
-        if (
-            !payload.failed &&
-            window.usertypoProgression &&
-            typeof window.usertypoProgression.getAwardForSession === 'function'
-        ) {
-            try {
-                xpAward = await window.usertypoProgression.getAwardForSession(inserted.data.id);
-                if (xpAward && !xpAward.skipped) {
-                    console.info(
-                        '[usertypo progression] +' + xpAward.xpGained + ' XP',
-                        'lvl ' + xpAward.newLevel,
-                        xpAward.leveledUp ? '(level up!)' : '',
-                        'streak ' + xpAward.streak
-                    );
-                }
-            } catch (err) {
-                console.warn('[usertypo progression] award fetch failed', err);
-            }
-        }
-
+        var xpAward = await xpAwardPromise;
         var coinAward = await coinAwardPromise;
 
         return { skipped: false, session: inserted.data, xpAward: xpAward, coinAward: coinAward };

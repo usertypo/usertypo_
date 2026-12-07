@@ -12,7 +12,7 @@
 
     function xpNeededForLevel(level) {
         var L = Math.max(1, Math.floor(Number(level) || 1));
-        return Math.max(1, Math.floor(100 * Math.pow(L, 1.45)));
+        return Math.max(1, Math.floor(500 * Math.pow(L, 1.45)));
     }
 
     function levelTitle(level) {
@@ -108,19 +108,70 @@
         };
     }
 
+    function streakBonus(streak) {
+        if (streak >= 14) return 0.5;
+        if (streak >= 7) return 0.25;
+        if (streak >= 3) return 0.1;
+        return 0;
+    }
+
+    /**
+     * Client-side XP estimate for a just-finished test (mirrors award_session_xp):
+     * letters correct at the end × (1 + bonuses, max ×3). Bonuses the client can't know
+     * for sure (new PB, above-average WPM) are left out; the server award adds them.
+     * Failed tests: letters only. Daily soft cap is ignored (server applies it).
+     */
+    function estimateTestXp(input) {
+        var o = input || {};
+        var durationSeconds = Math.max(0, Math.round(Number(o.duration_seconds) || 0));
+        var letters = Math.max(0, Math.floor(Number(o.letters) || 0));
+        letters = Math.min(letters, Math.ceil(durationSeconds * 42));
+        if (!o.failed && o.total_chars != null) letters = Math.min(letters, Math.max(0, Math.floor(Number(o.total_chars) || 0)));
+        if (letters <= 0) return { xp: 0, letters: 0, multiplier: 1 };
+        if (o.failed) return { xp: letters, letters: letters, multiplier: 1 };
+
+        var bonus = 0;
+        var acc = Number(o.accuracy) || 0;
+        if (acc >= 100) bonus += 0.5;
+        else if (acc >= 98) bonus += 0.2;
+        if (o.punctuation || o.numbers) bonus += 0.15;
+
+        var prog = getCached();
+        if (prog) {
+            var today = new Date().toISOString().slice(0, 10);
+            var yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+            var last = prog.lastPlayDate ? String(prog.lastPlayDate).slice(0, 10) : null;
+            var streak = 1;
+            if (last === today) streak = Math.max(1, prog.currentStreak || 0);
+            else if (last === yesterday) streak = (prog.currentStreak || 0) + 1;
+            bonus += streakBonus(streak);
+        }
+        var mult = Math.min(3, 1 + bonus);
+        return { xp: Math.max(1, Math.floor(letters * mult)), letters: letters, multiplier: mult };
+    }
+
+    // Kept for older callers: same estimate from a saved-session-like object.
     function estimateGuestXp(input) {
-        var durationSeconds = Math.max(1, Math.round(Number(input && input.duration_seconds) || 1));
-        var accuracy = Number(input && input.accuracy) || 0;
-        var wpm = Number(input && input.wpm) || 0;
-        // Faster finish → more XP (same formula as server award_session_xp)
-        var base = Math.min(80, Math.max(1, Math.floor(1200 / durationSeconds)));
-        // Accuracy only cuts below 100%; consistency never affects XP
-        var accMult = Math.max(0, Math.min(1, accuracy / 100));
-        var wpmMult = 1;
-        if (wpm >= 80) wpmMult = 1.25;
-        else if (wpm >= 50) wpmMult = 1.1;
-        var modMult = (input && (input.punctuation || input.numbers)) ? 1.15 : 1;
-        return Math.max(1, Math.floor(base * accMult * wpmMult * modMult));
+        var o = input || {};
+        return estimateTestXp({
+            letters: o.final_correct_letters != null ? o.final_correct_letters : Math.round((Number(o.correct_chars) || 0) * 5 / 6),
+            duration_seconds: o.duration_seconds,
+            total_chars: o.total_chars,
+            accuracy: o.accuracy,
+            punctuation: o.punctuation,
+            numbers: o.numbers,
+            failed: o.failed,
+        }).xp;
+    }
+
+    /** Test just ended: let the header start the +XP count-up right away. */
+    function expectAward(estimate) {
+        var e = estimate || {};
+        var xp = Math.max(0, Math.floor(Number(e.xp) || 0));
+        if (xp <= 0) return;
+        try {
+            window.dispatchEvent(new CustomEvent('usertypo:xp-pending', { detail: { xp: xp, multiplier: e.multiplier || 1 } }));
+        } catch (err) { /* ignore */ }
     }
 
     function notifyProgression(progression, award) {
@@ -504,6 +555,8 @@
         normalizeProgression: normalizeProgression,
         normalizeAward: normalizeAward,
         estimateGuestXp: estimateGuestXp,
+        estimateTestXp: estimateTestXp,
+        expectAward: expectAward,
         getMine: getMine,
         getAwardForSession: getAwardForSession,
         getCached: getCached,
