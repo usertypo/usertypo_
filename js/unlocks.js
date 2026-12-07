@@ -42,16 +42,17 @@
                 'Xanh Mono': 11,
             },
         },
-        // Wallpapers get cooler the higher the level. nebula, ember, circuit and your own
-        // uploads are not given at any level yet.
+        // Wallpapers get cooler the higher the level. "upload" = your own image.
         bgImage: {
             label: 'Background images', level: LATER, values: {
                 forest: 2, snowpeaks: 2,
                 dunes: 3, ocean: 4, topo: 5, geometry: 6, sakura: 7,
                 dusk: 8, skyline: 9, aurora: 10, synthwave: 11,
+                nebula: 12, ember: 13, circuit: 14,
+                upload: 10,
             },
         },
-        customTheme: { label: 'Custom themes', level: LATER },
+        customTheme: { label: 'Custom themes', level: 5 },
         glow: { label: 'Glow intensity', level: 11 },
         minAccuracy: { label: 'Min accuracy', level: 11 },
     };
@@ -88,6 +89,9 @@
         skyline: { name: 'Night City', file: 'skyline.jpg', blurb: 'A city skyline lit up at night.' },
         aurora: { name: 'Aurora', file: 'aurora.png', blurb: 'Northern lights rippling over the horizon.' },
         synthwave: { name: 'Synthwave', file: 'synthwave.jpg', blurb: 'A retro neon sun over an endless grid.' },
+        nebula: { name: 'Nebula', file: 'nebula.jpg', blurb: 'Glowing clouds of gas drifting through deep space.' },
+        ember: { name: 'Ember', file: 'ember.jpg', blurb: 'Hot sparks and embers rising out of the dark.' },
+        circuit: { name: 'Circuit', file: 'circuit.jpg', blurb: 'Glowing traces of a circuit board.' },
     };
 
     function wallpaper(id) {
@@ -150,6 +154,16 @@
         ] },
         5: { unlocks: [
             soundPack('Razer Green Blackwidow Elite', 'Loud, clicky green switches.'),
+            {
+                kind: 'customTheme',
+                icon: 'palette',
+                label: 'Feature',
+                name: 'Custom themes',
+                about: 'Build your own colour theme: pick the background, text, caret and accent colours yourself.',
+                where: 'Settings → Look & Feel → Theme → Custom Theme. Saved custom themes also show up in the theme picker in the footer.',
+                how: 'Open the Custom Theme editor, change the colours and save. Your theme can be picked like any other.',
+                open: { category: 'look-feel', subSetting: 'Theme', nestedSub: 'Custom Theme' },
+            },
             wallpaper('topo'),
         ] },
         6: { unlocks: [
@@ -181,6 +195,16 @@
             fonts(['Cutive', 'Cutive Mono'], 'Cutive and Cutive Mono have the look of classic typewriter type.'),
             soundPack('NK Cream', 'Self-lubricating switches with a smooth, poppy sound.'),
             wallpaper('aurora'),
+            {
+                kind: 'bgUpload',
+                icon: 'add_photo_alternate',
+                label: 'Feature',
+                name: 'Your own background',
+                about: 'Upload any image from your device and use it as the background behind the whole site.',
+                where: 'Settings → Look & Feel → Background Image → Import.',
+                how: 'Open the background picker, click Import and choose an image. Then set its position, opacity and zoom before saving.',
+                open: { category: 'look-feel', subSetting: '' },
+            },
         ] },
         11: { unlocks: [
             {
@@ -208,6 +232,9 @@
             soundPack('Gateron Browns - Revolt', 'Tactile brown switches with a satisfying bump.'),
             wallpaper('synthwave'),
         ] },
+        12: { unlocks: [wallpaper('nebula')] },
+        13: { unlocks: [wallpaper('ember')] },
+        14: { unlocks: [wallpaper('circuit')] },
     };
 
     // Details for the coin tile on the level-up screen.
