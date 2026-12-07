@@ -692,6 +692,31 @@
         }
     }
 
+    /**
+     * Claim new badges for the signed-in player without the award popup, so the
+     * level-up screen can show them itself. Resolves to the new badge ids ([] if none).
+     */
+    async function claimForLevelUp() {
+        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        var id = state && state.isSignedIn && state.user ? String(state.user.id || '') : '';
+        if (!id || id.indexOf('guest_') === 0 || !window.usertypoDb) return [];
+        claimedFor[id] = true;
+        try {
+            var client = await window.usertypoDb.getClient();
+            var result = await client.rpc('claim_my_new_badges');
+            if (result.error) {
+                delete claimedFor[id];
+                return [];
+            }
+            var list = normalize(result.data);
+            if (list.length) invalidate(id);
+            return list;
+        } catch (e) {
+            delete claimedFor[id];
+            return [];
+        }
+    }
+
     function onProfileSynced(event) {
         var profile = (event && event.detail && event.detail.profile) || window.__USERTYPO_PROFILE__;
         if (!profile || !profile.user_id) return;
@@ -853,6 +878,7 @@
         closeAll: closeAll,
         openAward: openAward,
         closeAward: closeAward,
+        claimForLevelUp: claimForLevelUp,
     };
 
     if (document.readyState === 'loading') {

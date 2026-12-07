@@ -15,6 +15,9 @@
     var MIN_MS = 3000;
     var FIRST_UNLOCK_MS = 700;
     var STEP_MS = 380;
+    var BADGE_WAIT_MS = 2000; // longest the pills wait for the new-badge check
+    var showToken = 0;
+    var pendingAward = null;
     var root = null;
     var openedAt = 0;
     var closable = false;
@@ -76,6 +79,7 @@
 
     function iconHtml(item, size) {
         if (item.coins) return '<span class="lvlup-unlock__icon lvlup-unlock__icon--coin" aria-hidden="true">' + coinIcon(size) + '</span>';
+        if (item.badge) return '<span class="lvlup-unlock__icon lvlup-unlock__icon--badge" aria-hidden="true">' + badgeArt(item.badge, 'sm') + '</span>';
         if (item.thumb) return '<span class="lvlup-unlock__icon lvlup-unlock__icon--thumb" aria-hidden="true"><img src="' + esc(item.thumb) + '" alt="" decoding="async" /></span>';
         if (item.fontSample) {
             return '<span class="lvlup-unlock__icon lvlup-unlock__icon--font" aria-hidden="true" style="font-family:\'' + esc(item.fontSample) + '\', monospace !important">Aa</span>';
@@ -196,7 +200,28 @@
         else window.location.assign('/settings');
     }
 
+    function badgeArt(id, size) {
+        var b = window.usertypoBadges;
+        return b && typeof b.renderOne === 'function' ? b.renderOne(id, { size: size, tip: false }) : '';
+    }
+
+    // A badge earned with this level-up (e.g. First 100 on reaching level 2).
+    function badgeItem(id) {
+        var defs = (window.usertypoBadges && window.usertypoBadges.DEFS) || {};
+        var def = defs[id] || { name: 'Badge', description: '' };
+        return {
+            kind: 'badge',
+            badge: id,
+            label: 'New badge',
+            name: def.name,
+            about: def.description,
+            where: 'Next to your name on your profile.',
+            how: 'Nothing to do: badges show up on your profile automatically.',
+        };
+    }
+
     function previewHtml(item) {
+        if (item.badge) return '<div class="lvlup-detail__badge">' + badgeArt(item.badge, 'lg') + '</div>';
         if (item.images) {
             return '<div class="lvlup-detail__thumbs' + (item.images.length === 1 ? ' is-single' : '') + '">' + item.images.map(function (img) {
                 return '<figure><img src="' + esc(img.url) + '" alt="" decoding="async" /><figcaption>' + esc(img.name) + '</figcaption></figure>';
@@ -348,16 +373,8 @@
         return list;
     }
 
-    function show(opts) {
-        var o = opts || {};
-        var newLevel = Math.max(1, Math.floor(Number(o.newLevel) || 1));
-        var before = Math.max(1, Math.floor(Number(o.levelBefore) || newLevel - 1));
-        var el = ensureRoot();
-        clearTimers();
-        items = buildItems(before, newLevel, o.coins);
-
-        el.querySelector('#level-up-number').textContent = String(newLevel);
-        el.querySelector('#level-up-title').textContent = o.title || '';
+    // Draw the unlock pills and reveal them one by one, starting after `delay` ms.
+    function renderTiles(el, delay) {
         el.querySelector('.lvlup__unlocks').innerHTML = items.map(tileHtml).join('');
         // A one-of-a-kind unlock (sound pack, coins) gets its own centred row; two fonts or
         // two backgrounds share one.
@@ -366,7 +383,28 @@
         el.querySelectorAll('.lvlup-unlock').forEach(function (tile, i) {
             var it = items[i];
             tile.classList.toggle('is-solo', kindCount[it.coins ? 'coins' : (it.label || it.kind || '')] % 2 === 1);
+            later(function () {
+                tile.classList.add('is-in');
+                var coinEl = tile.querySelector('.lvlup-coins');
+                if (coinEl) countUp(coinEl, Number(coinEl.getAttribute('data-coins')) || 0);
+            }, delay + i * STEP_MS);
         });
+        el.classList.toggle('has-unlocks', items.length > 0);
+    }
+
+    function show(opts) {
+        var o = opts || {};
+        var newLevel = Math.max(1, Math.floor(Number(o.newLevel) || 1));
+        var before = Math.max(1, Math.floor(Number(o.levelBefore) || newLevel - 1));
+        var el = ensureRoot();
+        clearTimers();
+        items = buildItems(before, newLevel, o.coins);
+        var token = ++showToken;
+        pendingAward = null;
+
+        el.querySelector('#level-up-number').textContent = String(newLevel);
+        el.querySelector('#level-up-title').textContent = o.title || '';
+        el.querySelector('.lvlup__unlocks').innerHTML = '';
         el.classList.toggle('has-unlocks', items.length > 0);
         var detail = el.querySelector('.lvlup__detail');
         detail.hidden = true;
@@ -380,13 +418,30 @@
         void el.offsetWidth;
         el.classList.add('is-open');
 
-        el.querySelectorAll('.lvlup-unlock').forEach(function (tile, i) {
-            later(function () {
-                tile.classList.add('is-in');
-                var coinEl = tile.querySelector('.lvlup-coins');
-                if (coinEl) countUp(coinEl, Number(coinEl.getAttribute('data-coins')) || 0);
-            }, FIRST_UNLOCK_MS + i * STEP_MS);
-        });
+        // Reaching level 2 can earn the First 100 / First 1K badge: claim it here and show
+        // it as a pill (before the coins), instead of a separate popup after this screen.
+        var badges = window.usertypoBadges;
+        if (before < 2 && newLevel >= 2 && badges && typeof badges.claimForLevelUp === 'function') {
+            var shown = false;
+            var showTiles = function (ids) {
+                if (shown || token !== showToken || !root || root.hidden) return;
+                shown = true;
+                var at = items.length && items[items.length - 1].coins ? items.length - 1 : items.length;
+                (ids || []).forEach(function (id, k) { items.splice(at + k, 0, badgeItem(id)); });
+                renderTiles(el, Math.max(0, FIRST_UNLOCK_MS - (Date.now() - openedAt)));
+            };
+            badges.claimForLevelUp().then(function (ids) {
+                var open = token === showToken && root && !root.hidden;
+                if (!shown && open) return showTiles(ids);
+                if (!ids || !ids.length) return;
+                // Too late for this screen: the usual popup, now or once the screen closes.
+                if (open) pendingAward = ids;
+                else badges.openAward(ids);
+            }, function () { showTiles([]); });
+            later(function () { showTiles([]); }, BADGE_WAIT_MS);
+        } else {
+            renderTiles(el, FIRST_UNLOCK_MS);
+        }
 
         later(function () {
             closable = true;
@@ -405,6 +460,11 @@
             root.hidden = true;
             root.classList.remove('is-closable');
             try { window.dispatchEvent(new CustomEvent('usertypo:level-up-closed')); } catch (e) { /* ignore */ }
+            var late = pendingAward;
+            pendingAward = null;
+            if (late && window.usertypoBadges && typeof window.usertypoBadges.openAward === 'function') {
+                window.usertypoBadges.openAward(late);
+            }
         }, 300);
     }
 
