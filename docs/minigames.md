@@ -46,7 +46,8 @@ right (70%), results in place of the game.
 - Tiles for the word being typed are lit; the rest are dimmed.
 - Tab rewinds the run: the tape and tiles slide back to the start, same words.
 - Invincible (toggle in the HUD, saved in localStorage) gives unlimited hearts;
-  a mistake still stops the tiles until the right letter is typed.
+  a mistake still stops the tiles until the right letter is typed. A run that
+  had it on at any point earns no coins or XP (nothing is claimed).
 - Each tile is one unit (the song's most common note length). A longer note
   or a rest (`R:2` in `songs.js`) adds one silent tile per extra unit, so pauses
   in the melody last as long as they do in the song.

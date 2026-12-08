@@ -360,6 +360,7 @@
     var rewindFrom = 0;
     var rewindStart = 0;
     var invincible = false;
+    var unrewarded = false; // this run had Invincible on at some point: no coins or XP
     try { invincible = localStorage.getItem(INVINCIBLE_KEY) === '1'; } catch (e) { /* ignore */ }
 
     // ── Tape ──
@@ -725,6 +726,10 @@
     }
     // Claim what this run earned, once (also when the player quits or leaves).
     function settleRun() {
+        if (unrewarded && !claimed) {
+            claimed = true;
+            return Promise.resolve({ invincible: true });
+        }
         if (claimed || !song || coins <= 0) {
             claimed = true;
             return Promise.resolve(null);
@@ -742,8 +747,9 @@
         renderEarnings();
     }
     function renderEarnings() {
+        el.coins.hidden = unrewarded;
         el.coins.innerHTML = coinHtml(14) + '<span>' + coins + '</span>';
-        el.xp.hidden = !crownsPhase;
+        el.xp.hidden = !crownsPhase || unrewarded;
         el.xp.innerHTML = '<span class="tt-xp-tag">XP</span><span>' + xp + '</span>';
     }
     function renderLives() {
@@ -763,7 +769,9 @@
         invincible = !invincible;
         try { localStorage.setItem(INVINCIBLE_KEY, invincible ? '1' : '0'); } catch (e) { /* ignore */ }
         if (!invincible && lives < 1) lives = 1;
+        if (invincible && !claimed) unrewarded = true; // turning it on mid-run forfeits the run's rewards
         renderLives();
+        renderEarnings();
         blurActive(); // keep Space from pressing the toggle again
     }
     function renderAwards() {
@@ -827,7 +835,7 @@
         el.rules.innerHTML =
             rule('', 'Type the letter on each tile before it reaches the tape.') +
             rule('', 'Type faster and the song speeds up with you.') +
-            rule(iconHtml('heart', 1, false, errorRgb), 'Three hearts. A wrong key or a missed tile costs one (or turn on Invincible).') +
+            rule(iconHtml('heart', 1, false, errorRgb), 'Three hearts. A wrong key or a missed tile costs one. Invincible gives unlimited hearts but no coins or XP.') +
             rule(iconHtml('star', 1), 'Finish the song for a star. Three stars open a bonus round,') +
             rule(iconHtml('crown', 1), 'then go for crowns.') +
             rule(coinHtml(14), '1 coin for every tile. Crown laps also give 1 XP a tile.') +
@@ -852,6 +860,7 @@
             streak = 0; bestStreak = 0; playMs = 0;
             runId = uuid();
             claimed = false;
+            unrewarded = invincible;
             genLap(1);
             genLap(2);
             genLap(3);
@@ -878,6 +887,7 @@
         settleRun(); // what was earned so far is kept
         runId = uuid();
         claimed = false;
+        unrewarded = invincible;
         if (view !== 'game') show('game');
 
         // Keep the first three laps (same letters, same lanes); the bonus and
@@ -970,7 +980,7 @@
             '<div class="tt-stats-score">' + score + '</div>' +
             '<div class="tt-stats-best' + (best.isNew ? ' is-new' : '') + '">' + esc(bestText) + '</div>' +
             '<div class="tt-awards" aria-label="' + (crownsPhase ? (awards - 3) + ' of 3 crowns' : awards + ' of 3 stars') + '">' + awardIcons + '</div>' +
-            '<div class="tt-stats-rewards" id="tt-rewards">' + rewardsHtml(earned, earnedXp, 'Saving…') + '</div>' +
+            '<div class="tt-stats-rewards" id="tt-rewards">' + (unrewarded ? '' : rewardsHtml(earned, earnedXp, 'Saving…')) + '</div>' +
             '<div class="tt-stats-row">' +
                 stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
                 stat(correct, 'Tiles') + stat(bestStreak, 'Best streak') + stat(wrongKeys + missed, 'Mistakes') +
@@ -986,6 +996,7 @@
             var box = el && el.stats.querySelector('#tt-rewards');
             if (!box) return;
             if (!res) box.innerHTML = rewardsHtml(0, 0, '');
+            else if (res.invincible) box.innerHTML = '<small>No coins or XP in Invincible mode</small>';
             else if (res.guest) box.innerHTML = rewardsHtml(earned, earnedXp, 'Sign in to keep coins and XP');
             else if (res.error || res.skipped) box.innerHTML = rewardsHtml(earned, earnedXp, 'Could not save rewards');
             else box.innerHTML = rewardsHtml(res.coinsAwarded || 0, res.xpGained || 0, '');
