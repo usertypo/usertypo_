@@ -1,0 +1,558 @@
+<style type="text/css">
+        body {
+            color: var(--theme-text, #cbd5e1);
+        }
+
+        /* Same toolbar and tile look as the Community page (pages/community.html).
+           Game code is NOT loaded here: each card links to its own page under
+           /minigames/<slug>, which loads that game's code only when opened. */
+
+        /* ── Search ── */
+        #minigames-search-wrap {
+            position: relative;
+            width: 28rem;
+            max-width: min(28rem, 100%);
+        }
+        @media (max-width: 640px) {
+            #minigames-search-wrap { width: 100%; max-width: 100%; }
+        }
+
+        /* ── Filter, beside the search ── */
+        #minigames-toolbar { position: relative; z-index: 30; }
+        .minigames-menu-wrap { position: relative; }
+        .minigames-tool-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            height: 2.125rem;
+            padding: 0 0.85rem 0 0.7rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+            color: var(--theme-text, #cbd5e1);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            cursor: pointer;
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+        }
+        .minigames-tool-btn .material-symbols-outlined { font-size: 1.05rem; line-height: 1; }
+        .minigames-tool-btn:hover,
+        .minigames-tool-btn:focus-visible,
+        .minigames-tool-btn[aria-expanded="true"] {
+            outline: none;
+            color: var(--theme-primary, #fff);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .minigames-tool-btn.is-active {
+            color: var(--theme-primary, #fff);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
+        }
+        .minigames-menu {
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            left: 0;
+            z-index: 40;
+            display: grid;
+            gap: 0.3rem;
+            min-width: 13.5rem;
+            padding: 0.45rem;
+            border-radius: var(--theme-box-radius, 1.375rem);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+            transform-origin: top left;
+            animation: minigamesMenuIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .minigames-menu[hidden] { display: none !important; }
+        @keyframes minigamesMenuIn {
+            from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+            to { opacity: 1; transform: none; }
+        }
+        .minigames-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            width: 100%;
+            padding: 0.55rem 0.95rem;
+            border-radius: 9999px;
+            font-size: 0.78rem;
+            line-height: 1.2;
+            text-align: left;
+            color: #94a3b8;
+            background: transparent;
+            border: 0;
+            cursor: pointer;
+            transition: background 140ms ease, color 140ms ease;
+        }
+        .minigames-menu-item .material-symbols-outlined { font-size: 1.05rem; opacity: 0.8; }
+        .minigames-menu-item:hover,
+        .minigames-menu-item:focus-visible {
+            outline: none;
+            color: var(--theme-fg-strong, #f1f5f9);
+            background: color-mix(in srgb, rgb(var(--theme-primary-rgb, 0, 208, 255)) 12%, transparent);
+        }
+        .minigames-menu-item[aria-checked="true"] {
+            color: rgb(var(--theme-primary-rgb, 0, 208, 255));
+            background: color-mix(in srgb, rgb(var(--theme-primary-rgb, 0, 208, 255)) 18%, transparent);
+        }
+        .minigames-menu-item[aria-checked="true"] .material-symbols-outlined { opacity: 1; }
+        @media (max-width: 640px) {
+            .minigames-menu-wrap { position: static; }
+        }
+
+        /* ── Grid: same columns as Community ── */
+        #minigames-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 19.5rem);
+            justify-content: center;
+            gap: 2.75rem 3.5rem;
+        }
+        @media (min-width: 700px) {
+            #minigames-grid { grid-template-columns: repeat(2, minmax(0, 19.5rem)); }
+        }
+        @media (min-width: 1100px) {
+            #minigames-grid { grid-template-columns: repeat(3, minmax(0, 19.5rem)); gap: 3.25rem 4.75rem; }
+        }
+
+        /* ── One game ── No card until the mouse rests on it for HOVER_DELAY_MS,
+           then it lifts with the same spring as the Community tiles. */
+        .minigame-card {
+            --mg-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+            --mg-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            padding: 1.4rem 1.4rem 1.6rem;
+            border-radius: var(--theme-box-radius, 1.375rem);
+            border: 1px solid transparent;
+            background-color: transparent;
+            box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+            outline: none;
+            color: inherit;
+            text-decoration: none;
+            cursor: pointer;
+            transform: scale(1);
+            transition:
+                transform 0.38s var(--mg-ease-out),
+                background-color 0.38s var(--mg-ease-out),
+                border-color 0.38s var(--mg-ease-out),
+                box-shadow 0.38s var(--mg-ease-out);
+            will-change: transform;
+        }
+        .minigame-card.is-lifted {
+            z-index: 2;
+            transform: scale(1.045);
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow:
+                0 22px 45px -12px rgba(0, 0, 0, 0.55),
+                0 0 0 1px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04),
+                0 0 28px -6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            transition:
+                transform 0.55s var(--mg-spring),
+                background-color 0.45s var(--mg-ease-out),
+                border-color 0.45s var(--mg-ease-out),
+                box-shadow 0.55s var(--mg-ease-out);
+        }
+        .minigame-card:focus-visible {
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45);
+        }
+        .minigame-thumb,
+        .minigame-stats,
+        .minigame-play {
+            transition: transform 0.45s var(--mg-ease-out);
+        }
+        .minigame-card.is-lifted .minigame-thumb { transform: scale(1.04); transition: transform 0.6s var(--mg-spring) 0.04s; }
+        .minigame-card.is-lifted .minigame-stats { transform: scale(1.03); transition: transform 0.6s var(--mg-spring) 0.08s; }
+        .minigame-card.is-lifted .minigame-play { transform: scale(1.06); transition: transform 0.5s var(--mg-spring) 0.12s; }
+
+        /* Placeholder thumbnail until real art exists. Swap for an <img> (small
+           PNG/WebP, image-rendering: pixelated) per game later. */
+        .minigame-thumb {
+            position: relative;
+            display: grid;
+            place-items: center;
+            width: 100%;
+            aspect-ratio: 16 / 10;
+            margin-bottom: 1.1rem;
+            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.8);
+            overflow: hidden;
+            background:
+                linear-gradient(rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06) 1px, transparent 1px) 0 0 / 12px 12px,
+                linear-gradient(90deg, rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06) 1px, transparent 1px) 0 0 / 12px 12px,
+                rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+        }
+        .minigame-thumb .material-symbols-outlined {
+            font-size: 3rem;
+            color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.55);
+        }
+        .minigame-thumb-tag {
+            position: absolute;
+            left: 0.6rem;
+            bottom: 0.5rem;
+            font-size: 0.6rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+
+        .minigame-name {
+            max-width: 100%;
+            font-size: 1.2rem;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--theme-fg-strong, #fff);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .minigame-desc {
+            margin-top: 0.3rem;
+            min-height: 2.2rem;
+            font-size: 0.8rem;
+            font-weight: 600;
+            line-height: 1.4;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+
+        .minigame-stats {
+            display: grid;
+            grid-template-columns: 1fr 1px 1fr;
+            align-items: center;
+            width: 100%;
+            margin-top: 1.1rem;
+            padding: 0.75rem 0.6rem;
+            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .minigame-stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.1rem;
+            min-width: 0;
+        }
+        .minigame-stat-value {
+            font-size: 1.05rem;
+            font-weight: 800;
+            line-height: 1.6;
+            color: var(--theme-primary, #fff);
+            white-space: nowrap;
+        }
+        .minigame-stat-label {
+            font-size: 0.66rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .minigame-stat-divider {
+            width: 1px;
+            height: 2.2rem;
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
+        }
+
+        .minigame-play {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            margin-top: 1.1rem;
+            padding: 0.5rem 1.2rem;
+            border-radius: 9999px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--theme-bg, #000);
+            background: var(--theme-primary, #fff);
+        }
+        .minigame-play .material-symbols-outlined { font-size: 1.05rem; }
+
+        @keyframes minigameTileIn {
+            from { opacity: 0; transform: translate3d(0, 0.75rem, 0); }
+            to { opacity: 1; transform: translate3d(0, 0, 0); }
+        }
+        .minigame-card.is-entering { animation: minigameTileIn 0.5s var(--mg-ease-out) both; }
+
+        #minigames-status { color: var(--theme-text-muted, #94a3b8); }
+
+        @media (prefers-reduced-motion: reduce) {
+            .minigame-card,
+            .minigame-card.is-lifted,
+            .minigame-thumb,
+            .minigame-stats,
+            .minigame-play {
+                transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s !important;
+            }
+            .minigame-card.is-lifted,
+            .minigame-card.is-lifted .minigame-thumb,
+            .minigame-card.is-lifted .minigame-stats,
+            .minigame-card.is-lifted .minigame-play { transform: none; }
+            .minigame-card.is-entering { animation: none; }
+        }
+</style>
+
+<!-- Main Content -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-6 pt-0 pb-28 flex flex-col relative z-10 gap-6">
+        <div class="relative opacity-0 animate-fade-in-up [animation-delay:200ms] px-1 py-2">
+            <h1 class="text-3xl font-bold text-slate-100 mb-1">Minigames</h1>
+            <p class="text-slate-400 text-sm">Typing games to play solo or with a friend.</p>
+        </div>
+
+        <div id="minigames-toolbar" class="flex flex-wrap items-center gap-3 opacity-0 animate-fade-in-up [animation-delay:250ms]">
+            <div id="minigames-search-wrap">
+                <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">search</span>
+                <input
+                    class="w-full border border-white/10 rounded-full py-2 pl-9 pr-3 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all bg-white/[0.04]"
+                    id="minigames-search-input" placeholder="Search Minigames" type="text" autocomplete="off"
+                    aria-label="Search minigames" maxlength="40" />
+            </div>
+            <div class="minigames-menu-wrap">
+                <button type="button" id="minigames-filter-btn" class="minigames-tool-btn"
+                    aria-haspopup="true" aria-expanded="false" aria-controls="minigames-filter-menu">
+                    <span class="material-symbols-outlined" aria-hidden="true">filter_list</span>
+                    <span id="minigames-filter-label">Filter</span>
+                </button>
+                <div id="minigames-filter-menu" class="minigames-menu" role="menu" aria-label="Filter minigames" hidden>
+                    <button type="button" class="minigames-menu-item" role="menuitemradio" data-mode="all" aria-checked="true">
+                        <span class="material-symbols-outlined" aria-hidden="true">sports_esports</span>All games</button>
+                    <button type="button" class="minigames-menu-item" role="menuitemradio" data-mode="solo" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">person</span>Solo</button>
+                    <button type="button" class="minigames-menu-item" role="menuitemradio" data-mode="multi" aria-checked="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">group</span>Multiplayer</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="opacity-0 animate-fade-in-up [animation-delay:300ms] pt-2">
+            <div id="minigames-grid"></div>
+            <p id="minigames-status" class="p-8 text-center text-sm hidden" aria-live="polite"></p>
+        </div>
+    </main>
+
+<script>
+window.__spaPageInit = function () {
+    var HOVER_DELAY_MS = 300;
+    var SCROLL_SETTLE_MS = 150;
+
+    // The catalog is static data only. Each game lives on its own page
+    // (minigames/<slug>.html, served at /minigames/<slug>), outside the SPA,
+    // so no game code or art is downloaded until a game is opened.
+    var GAMES = [
+        { slug: 'tile-type', name: 'Tile Type', icon: 'keyboard',
+          desc: 'Type the falling tiles before they reach the bottom.',
+          solo: true, multi: false, players: '1', modes: 'Solo' },
+        { slug: 'tug-of-type', name: 'Tug of Type', icon: 'group',
+          desc: 'Out-type your rival to pull the rope to your side.',
+          solo: true, multi: true, players: '1–2', modes: 'Bot · 2P' },
+        { slug: 'type-shooter', name: 'Type Shooter', icon: 'track_changes',
+          desc: 'Type words to fire and blast what comes at you.',
+          solo: true, multi: true, players: '1–2', modes: 'Solo · 2P' },
+        { slug: 'type-fighter', name: 'Type Fighter', icon: 'swords',
+          desc: 'Land hits by typing faster than your opponent.',
+          solo: true, multi: true, players: '1–2', modes: 'Solo · 2P' },
+    ];
+
+    var FILTER_LABELS = { all: 'Filter', solo: 'Solo', multi: 'Multiplayer' };
+
+    var grid = document.getElementById('minigames-grid');
+    var statusEl = document.getElementById('minigames-status');
+    var searchInput = document.getElementById('minigames-search-input');
+    var filterBtn = document.getElementById('minigames-filter-btn');
+    var filterMenu = document.getElementById('minigames-filter-menu');
+    var filterLabel = document.getElementById('minigames-filter-label');
+    if (!grid || !statusEl) return;
+
+    var abort = new AbortController();
+    var signal = abort.signal;
+    var query = '';
+    var mode = 'all';
+    var firstRender = true;
+
+    function esc(value) {
+        if (window.usertypoEscape && typeof window.usertypoEscape.html === 'function') {
+            return window.usertypoEscape.html(value);
+        }
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function matches(game) {
+        if (mode === 'solo' && !game.solo) return false;
+        if (mode === 'multi' && !game.multi) return false;
+        if (!query) return true;
+        return (game.name + ' ' + game.desc + ' ' + game.modes).toLowerCase().indexOf(query) !== -1;
+    }
+
+    function cardHtml(game, index) {
+        var delay = firstRender ? ' style="animation-delay:' + (index * 60) + 'ms"' : '';
+        // Plain link (no data-spa-link): the router leaves it alone, so the
+        // browser does a full page load and the SPA is unloaded while playing.
+        return '<a class="minigame-card' + (firstRender ? ' is-entering' : '') + '"' + delay +
+            ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">' +
+            '<div class="minigame-thumb" aria-hidden="true">' +
+                '<span class="material-symbols-outlined">' + esc(game.icon) + '</span>' +
+                '<span class="minigame-thumb-tag">Preview soon</span>' +
+            '</div>' +
+            '<div class="minigame-name">' + esc(game.name) + '</div>' +
+            '<div class="minigame-desc">' + esc(game.desc) + '</div>' +
+            '<div class="minigame-stats">' +
+                '<div class="minigame-stat"><span class="minigame-stat-value">' + esc(game.players) + '</span>' +
+                    '<span class="minigame-stat-label">Players</span></div>' +
+                '<span class="minigame-stat-divider"></span>' +
+                '<div class="minigame-stat"><span class="minigame-stat-value">' + esc(game.modes) + '</span>' +
+                    '<span class="minigame-stat-label">Modes</span></div>' +
+            '</div>' +
+            '<span class="minigame-play"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>Play</span>' +
+        '</a>';
+    }
+
+    function render() {
+        var list = GAMES.filter(matches);
+        grid.innerHTML = list.map(cardHtml).join('');
+        firstRender = false;
+        hovered = null;
+        clearTimeout(hoverTimer);
+        statusEl.textContent = list.length ? '' : 'No minigames match.';
+        statusEl.classList.toggle('hidden', !!list.length);
+    }
+
+    // ── Search (client-side, four items: no debounce needed) ──
+    if (searchInput) {
+        searchInput.addEventListener('input', function () {
+            var next = searchInput.value.trim().toLowerCase();
+            if (next === query) return;
+            query = next;
+            render();
+        }, { signal: signal });
+    }
+
+    // ── Solo / Multiplayer filter ──
+    function setMenu(open) {
+        if (!filterBtn || !filterMenu) return;
+        filterMenu.hidden = !open;
+        filterBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function syncFilter() {
+        if (filterLabel) filterLabel.textContent = FILTER_LABELS[mode] || 'Filter';
+        if (filterBtn) filterBtn.classList.toggle('is-active', mode !== 'all');
+        if (filterMenu) {
+            filterMenu.querySelectorAll('[data-mode]').forEach(function (item) {
+                item.setAttribute('aria-checked', item.dataset.mode === mode ? 'true' : 'false');
+            });
+        }
+    }
+
+    if (filterBtn && filterMenu) {
+        filterBtn.addEventListener('click', function () { setMenu(filterMenu.hidden); }, { signal: signal });
+        filterMenu.addEventListener('click', function (event) {
+            var item = event.target.closest('[data-mode]');
+            if (!item) return;
+            setMenu(false);
+            if (item.dataset.mode === mode) return;
+            mode = item.dataset.mode;
+            syncFilter();
+            render();
+        }, { signal: signal });
+    }
+
+    document.addEventListener('pointerdown', function (event) {
+        var t = event.target;
+        if (t && t.closest && t.closest('.minigames-menu-wrap')) return;
+        setMenu(false);
+    }, { signal: signal });
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !filterMenu || filterMenu.hidden) return;
+        setMenu(false);
+        if (filterBtn) filterBtn.focus();
+    }, { signal: signal });
+
+    // ── Hover intent (same behaviour as Community) ──
+    var hoverTimer = null;
+    var scrollTimer = null;
+    var hovered = null;
+    var scrolling = false;
+    var pointerX = -1;
+    var pointerY = -1;
+
+    function lower(el) { if (el) el.classList.remove('is-lifted'); }
+
+    function cardAt(target) {
+        var card = target && target.closest ? target.closest('.minigame-card') : null;
+        return card && grid.contains(card) ? card : null;
+    }
+
+    function arm(card) {
+        clearTimeout(hoverTimer);
+        if (!card || scrolling) return;
+        hoverTimer = setTimeout(function () {
+            if (hovered === card && !scrolling) card.classList.add('is-lifted');
+        }, HOVER_DELAY_MS);
+    }
+
+    function setHovered(card) {
+        if (card !== hovered) {
+            lower(hovered);
+            hovered = card;
+            arm(card);
+        } else if (card && !card.classList.contains('is-lifted')) {
+            arm(card);
+        }
+    }
+
+    document.addEventListener('pointermove', function (event) {
+        if (event.pointerType && event.pointerType !== 'mouse') return;
+        if (event.clientX === pointerX && event.clientY === pointerY) return;
+        pointerX = event.clientX;
+        pointerY = event.clientY;
+        if (scrolling) return;
+        setHovered(cardAt(event.target));
+    }, { signal: signal, passive: true });
+
+    document.addEventListener('scroll', function () {
+        scrolling = true;
+        clearTimeout(hoverTimer);
+        lower(hovered);
+        hovered = null;
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(function () {
+            scrolling = false;
+            if (pointerX < 0) return;
+            setHovered(cardAt(document.elementFromPoint(pointerX, pointerY)));
+        }, SCROLL_SETTLE_MS);
+    }, { signal: signal, passive: true, capture: true });
+
+    grid.addEventListener('mouseleave', function () {
+        clearTimeout(hoverTimer);
+        lower(hovered);
+        hovered = null;
+    }, { signal: signal });
+
+    syncFilter();
+    render();
+
+    if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
+
+    var prevCleanup = window.__spaPageCleanup;
+    window.__spaPageCleanup = function () {
+        abort.abort();
+        clearTimeout(hoverTimer);
+        clearTimeout(scrollTimer);
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
+        if (typeof prevCleanup === 'function') {
+            try { prevCleanup(); } catch (e) { /* ignore */ }
+        }
+    };
+};
+</script>

@@ -189,6 +189,23 @@ app.use(express.static(ROOT, {
     },
 }));
 
+// Minigames run as standalone pages outside the SPA (minigames/<slug>.html).
+// Cloudflare Pages serves /minigames/<slug> from that file on its own; mirror it here.
+app.get('/minigames/:slug', (req, res, next) => {
+    const slug = String(req.params.slug || '');
+    if (!/^[a-z0-9-]{1,40}$/.test(slug)) {
+        next();
+        return;
+    }
+    const file = path.join(ROOT, 'minigames', slug + '.html');
+    if (!fs.existsSync(file)) {
+        next();
+        return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(file);
+});
+
 app.get('/join/:code', (req, res, next) => {
     const code = String(req.params.code || '');
     if (!/^\d{4}$/.test(code)) {
@@ -200,7 +217,7 @@ app.get('/join/:code', (req, res, next) => {
 
 const SPA_ROUTES = new Set([
     '/', '/index.html', '/settings', '/signin', '/sso-callback', '/friends',
-    '/multiplayer', '/room', '/dual', '/leaderboards', '/community', '/userstats', '/admin', '/go', '/privacy', '/terms', '/about', '/how-it-works', '/security',
+    '/multiplayer', '/room', '/dual', '/leaderboards', '/community', '/minigames', '/userstats', '/admin', '/go', '/privacy', '/terms', '/about', '/how-it-works', '/security',
 ]);
 
 app.use((req, res, next) => {

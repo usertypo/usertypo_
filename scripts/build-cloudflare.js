@@ -94,6 +94,7 @@ function main() {
         'security',
         'leaderboards',
         'community',
+        'minigames',
         'friends',
         'multiplayer',
         'userstats',

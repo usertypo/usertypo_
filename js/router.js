@@ -181,6 +181,14 @@ window.usertypoFirstBarVisit = (function () {
             navId: 'nav-community',
             compact: false,
         },
+        '/minigames': {
+            page: 'pages/minigames.html',
+            title: 'Minigames | usertypo_',
+            description: 'Typing minigames on usertypo_ — play solo, against a bot, or with a friend.',
+            robots: 'index, follow',
+            navId: 'nav-minigames',
+            compact: false,
+        },
         '/leaderboards': {
             page: 'pages/leaderboards.html',
             title: 'Leaderboards | usertypo_',
@@ -265,6 +273,7 @@ window.usertypoFirstBarVisit = (function () {
         'tournament.html': '/tournament',
         'leaderboards.html': '/leaderboards',
         'community.html': '/community',
+        'minigames.html': '/minigames',
         'admin.html': '/admin',
         'userstats.html': '/userstats',
         'privacy.html': '/privacy',
