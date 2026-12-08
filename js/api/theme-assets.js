@@ -33,7 +33,12 @@
         if (!raw) return raw;
         if (/^https?:\/\//i.test(raw) || isEphemeralUrl(raw)) return raw;
         var match = raw.match(/(?:^|\/)(assets\/theme-bgs\/[^/?#]+)/i);
-        if (match) return '/' + match[1].replace(/^\/+/, '');
+        if (match) {
+            var path = '/' + match[1];
+            // These paths briefly served different images. Bypass that cached version.
+            if (/^\/assets\/theme-bgs\/(aurora|dusk|ocean|geometry)\.png$/.test(path)) return path + '?v=classic';
+            return path;
+        }
         if (raw.charAt(0) === '/') return raw;
         try {
             return new URL(raw, (location && location.origin ? location.origin : '') + '/').href;

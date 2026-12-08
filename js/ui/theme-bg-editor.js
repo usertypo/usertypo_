@@ -27,10 +27,14 @@
     };
 
     var DEFAULT_IMAGES = [
-        { id: 'aurora', name: 'Aurora', url: '/assets/theme-bgs/aurora.png' },
-        { id: 'dusk', name: 'Dusk', url: '/assets/theme-bgs/dusk.png' },
-        { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
-        { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
+        { id: 'aurora', name: 'Aurora', url: '/assets/theme-bgs/aurora.png', preview: 'aurora-classic-preview.jpg' },
+        { id: 'dusk', name: 'Dusk', url: '/assets/theme-bgs/dusk.png', preview: 'dusk-classic-preview.jpg' },
+        { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png', preview: 'ocean-classic-preview.jpg' },
+        { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png', preview: 'geometry-classic-preview.jpg' },
+        { id: 'arctic-lights', name: 'Arctic Lights', url: '/assets/theme-bgs/arctic-lights.png' },
+        { id: 'canyon-dusk', name: 'Canyon Dusk', url: '/assets/theme-bgs/canyon-dusk.png' },
+        { id: 'tidal-break', name: 'Tidal Break', url: '/assets/theme-bgs/tidal-break.png' },
+        { id: 'violet-folds', name: 'Violet Folds', url: '/assets/theme-bgs/violet-folds.png' },
         { id: 'moss', name: 'Mosswood', url: '/assets/theme-bgs/moss.jpg' },
         { id: 'lunar', name: 'Lunar', url: '/assets/theme-bgs/lunar.jpg' },
         { id: 'synthwave', name: 'Synthwave', url: '/assets/theme-bgs/synthwave.jpg' },
@@ -238,8 +242,9 @@
             btn.type = 'button';
             btn.className = 'theme-bg-default-card';
             btn.setAttribute('data-theme-bg-default', item.id);
+            var preview = item.preview || item.id + '-preview.jpg';
             btn.innerHTML =
-                '<img src="/assets/theme-bgs/' + item.id + '-preview.jpg" alt="" loading="lazy" decoding="async" />' +
+                '<img src="/assets/theme-bgs/' + preview + '" alt="" loading="lazy" decoding="async" />' +
                 '<span class="theme-bg-default-name">' + item.name + '</span>' +
                 '<span class="material-symbols-outlined theme-bg-default-check" aria-hidden="true">check</span>';
             btn.addEventListener('click', function () {
