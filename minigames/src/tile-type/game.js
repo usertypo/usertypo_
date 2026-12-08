@@ -5,12 +5,14 @@
  *
  * Four lanes of tiles scroll down. Each tile carries one letter of the word
  * tape below the field; typing it presses the tile and plays the next note.
+ * A held note or a rest is followed by silent tiles (one per extra beat), so
+ * pauses in the melody take the same time as in the song.
  * The tiles never go slower than the song's minimum speed for the current
- * lap, and speed up when the player types ahead of them, so the song plays
- * as fast as the player can type.
+ * lap. When the player types ahead, the field catches up at once, so the song
+ * plays as fast as the player can type.
  *
- * Three hearts. A wrong key, or a tile reaching the tape, costs one and stops
- * the tiles until the right letter is typed.
+ * Three hearts. A wrong key, or a tile reaching the tape, costs one: the tiles
+ * run down until that tile sits on the line, then wait for the right letter.
  *
  * Laps 1-3 give stars, then a 5 second bonus round, then laps 4-6 give crowns.
  * Every tile typed pays 1 coin; tiles in the crown laps also pay 1 XP. The
@@ -31,9 +33,10 @@
     var LIVES = 3;
     var BONUS_MS = 5000;
     var LAP_SPEED = [1, 1.2, 1.4, 1.6, 1.8, 2.0]; // floor per lap: stars 1-3, crowns 1-3
-    var LEAD_COMFORT = 1.5;   // rows of lead before typing ahead starts to speed the song up
-    var BOOST_PER_ROW = 0.6;  // extra speed per row of lead beyond that
-    var MAX_BOOST = 3.5;      // never more than this times the floor
+    var CATCH_UP_LEAD = 1.25; // rows: when the next tile is higher than this, the field catches up
+    var CATCH_UP_RATE = 14;   // how quickly it catches up (per second; ~70 ms to close the gap)
+    var FALL_SPEED = 5;       // rows per second while the tiles run down after a lost heart
+    var SMOOTHNESS_MS = { off: 0, slow: 300, medium: 200, fast: 80 }; // same as settings.js
     var PROGRESS_SEGMENTS = 24;
     var STORE_KEY = 'usertypo_mg_tile_type';
     var FALLBACK_WORDS = ['the', 'and', 'you', 'that', 'what', 'this', 'for', 'have', 'your', 'state',
@@ -242,15 +245,34 @@
 
     // ── Songs ──
     var NOTE_BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    // Notes plus rests ("R:2"). Returns [{ midi|null, len }] and sets song.unit,
+    // the song's most common note length: one tile.
     function parseSong(song) {
         if (song.parsed) return song.parsed;
         song.parsed = song.notes.trim().split(/\s+/).map(function (tok) {
+            var r = /^R(?::(\d+(?:\.\d+)?))?$/.exec(tok);
+            if (r) return { midi: null, len: r[1] ? Number(r[1]) : 1 };
             var m = /^([A-G])(#|b)?(\d)(?::(\d+(?:\.\d+)?))?$/.exec(tok);
             if (!m) throw new Error('[tile-type] bad note ' + tok + ' in ' + song.id);
             var midi = (Number(m[3]) + 1) * 12 + NOTE_BASE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
             return { midi: midi, len: m[4] ? Number(m[4]) : 1 };
         });
+        var counts = {};
+        var unit = 1;
+        var best = 0;
+        song.parsed.forEach(function (n) {
+            if (n.midi === null) return;
+            counts[n.len] = (counts[n.len] || 0) + 1;
+            if (counts[n.len] > best || (counts[n.len] === best && n.len < unit)) { best = counts[n.len]; unit = n.len; }
+        });
+        song.unit = unit;
         return song.parsed;
+    }
+    // Tiles for one note or rest: a note is one sounding tile, then one silent
+    // tile for each extra unit it lasts; a rest is silent tiles only.
+    function tilesFor(n, unit) {
+        var units = Math.max(1, Math.round(n.len / unit));
+        return n.midi === null ? { sound: 0, silent: units } : { sound: 1, silent: units - 1 };
     }
 
     // ── Bests ──
@@ -293,14 +315,14 @@
     // ── Game state ──
     var song = null;
     var view = 'intro';     // intro | game | stats
-    var state = 'idle';     // ready | run | hold | bonus | paused | over | done
+    var state = 'idle';     // ready | run | fall | hold | bonus | paused | over | done
     var pausedFrom = null;
     var chars = [];         // tape: { ch, el, st: todo|done }
     var cur = 0;            // next char to type
     var nextCi = 0;         // next char to give a new tile
     var pruned = 0;
     var lastWord = '';
-    var tiles = [];         // { ci, lane, row, len, lap, midi, dur, st: live|hit|held, t, shake, last }
+    var tiles = [];         // { ci, lane, row, len, lap, midi (null = silent), dur, st: live|hit|held, t, shake, last }
     var next = 0;           // index of the next tile to type
     var genRow = 0;
     var scroll = 0;
@@ -323,6 +345,8 @@
     var runId = null;
     var claimed = true;
     var secPerRow = 0.5;
+    var failTile = null;    // the tile that cost the last heart
+    var idleTimer = 0;
 
     // ── Tape ──
     function addChar(ch) {
@@ -369,12 +393,27 @@
         var c = chars[cur];
         if (!c || !c.el) return;
         var x = c.el.offsetLeft + c.el.offsetWidth / 2;
+        el.caret.style.width = c.el.offsetWidth + 'px';
         if (instant) el.track.style.transition = 'none';
         el.track.style.transform = 'translate3d(' + Math.round(el.tape.clientWidth / 2 - x) + 'px,-50%,0)';
         if (instant) {
             void el.track.offsetWidth;
             el.track.style.transition = '';
         }
+    }
+    // Caret look and speed follow the user's caret settings; it breathes when idle.
+    function applyCaretSettings() {
+        var cursor = (window.usertypo_settings && window.usertypo_settings.cursor) || {};
+        var style = String(cursor.caretStyle || 'underscore');
+        if (!/^(line|block|underscore|outline)$/.test(style)) style = 'underscore';
+        el.caret.dataset.style = style;
+        var ms = SMOOTHNESS_MS[cursor.caretSmoothness];
+        el.root.style.setProperty('--tt-caret-dur', (ms == null ? 200 : ms) + 'ms');
+    }
+    function caretActive() {
+        el.caret.classList.remove('is-idle');
+        clearTimeout(idleTimer);
+        idleTimer = later(function () { if (el) el.caret.classList.add('is-idle'); }, 1000);
     }
     function flashWrong(i) {
         var c = chars[i];
@@ -384,26 +423,29 @@
     }
 
     // ── Tiles ──
-    function rowsFor(len) {
-        return Math.min(2, 1 + (len - 1) * 0.5); // long notes are taller, capped at 2 rows
-    }
     function genLap(lap) {
         var notes = parseSong(song);
         var lastLane = tiles.length ? tiles[tiles.length - 1].lane : -1;
-        lapTileCount[lap] = notes.length;
-        lapResolved[lap] = 0;
-        for (var i = 0; i < notes.length; i++) {
+        var first = tiles.length;
+        var addTile = function (midi, dur) {
             var lane;
             do { lane = (Math.random() * LANES) | 0; } while (lane === lastLane);
             lastLane = lane;
-            var len = rowsFor(notes[i].len);
             tiles.push({
-                ci: takeChar(), lane: lane, row: genRow, len: len, lap: lap,
-                midi: notes[i].midi, dur: notes[i].len, st: 'live', t: 0, shake: 0,
-                last: i === notes.length - 1,
+                ci: takeChar(), lane: lane, row: genRow, len: 1, lap: lap,
+                midi: midi, dur: dur, st: 'live', t: 0, shake: 0, last: false,
             });
-            genRow += len;
+            genRow += 1;
+        };
+        for (var i = 0; i < notes.length; i++) {
+            var n = notes[i];
+            var parts = tilesFor(n, song.unit);
+            if (parts.sound) addTile(n.midi, n.len / song.unit);
+            for (var k = 0; k < parts.silent; k++) addTile(null, 0);
         }
+        tiles[tiles.length - 1].last = true;
+        lapTileCount[lap] = tiles.length - first;
+        lapResolved[lap] = 0;
     }
     function currentLap() {
         var t = tiles[Math.min(next, tiles.length - 1)];
@@ -412,13 +454,19 @@
     function floorRate() {
         return song.minSpeed * LAP_SPEED[Math.min(LAP_SPEED.length, currentLap()) - 1];
     }
+    // The floor speed rises smoothly when a new lap starts.
     function updateSpeed(dt) {
         var base = floorRate();
+        rate += (base - rate) * Math.min(1, dt * 2);
+        if (rate < song.minSpeed) rate = song.minSpeed;
+    }
+    // Typing ahead: bring the next tile down to CATCH_UP_LEAD rows above the line
+    // almost at once, instead of letting the field go empty.
+    function catchUp(dt) {
         var t = tiles[next];
-        var lead = t ? t.row - scroll : VISIBLE_ROWS;
-        var target = base * Math.min(MAX_BOOST, 1 + BOOST_PER_ROW * Math.max(0, lead - LEAD_COMFORT));
-        rate += (target - rate) * Math.min(1, dt * (target > rate ? 3 : 1.5));
-        if (rate < base) rate = base;
+        if (!t) return;
+        var lead = t.row - scroll;
+        if (lead > CATCH_UP_LEAD) scroll += (lead - CATCH_UP_LEAD) * Math.min(1, dt * CATCH_UP_RATE);
     }
 
     function resolve(t, now) {
@@ -438,11 +486,13 @@
         if (crownsPhase) xp++;
         streak++;
         if (streak > bestStreak) bestStreak = streak;
-        playNote(t.midi, t.dur * secPerRow / LAP_SPEED[t.lap - 1]);
+        if (t.midi !== null) playNote(t.midi, t.dur * secPerRow / LAP_SPEED[t.lap - 1]);
         renderScore();
         resolve(t, now);
     }
-    // Lose a heart and stop the tiles until the right letter is typed.
+    function keyName(ch) { return ch === ' ' ? 'space' : ch; }
+    // Lose a heart: the tiles run down until this tile sits on the line, then
+    // wait there until the right letter is typed.
     function loseLife(t, now) {
         lives--;
         streak = 0;
@@ -450,13 +500,20 @@
         renderLives();
         t.st = 'held';
         t.t = now;
+        failTile = t;
         if (lives <= 0) {
             gameOver();
             return;
         }
-        state = 'hold';
-        rate = 0;
-        setHint('Type "' + (chars[t.ci].ch === ' ' ? 'space' : chars[t.ci].ch) + '" to keep going', true);
+        state = t.row - scroll <= 0 ? 'hold' : 'fall';
+        setHint('Type "' + keyName(chars[t.ci].ch) + '" to keep going', true);
+    }
+    function updateFall(dt) {
+        scroll += Math.max(rate, FALL_SPEED) * dt;
+        if (failTile.row - scroll <= 0) {
+            scroll = failTile.row;
+            state = 'hold';
+        }
     }
     function checkMiss(now) {
         var t = tiles[next];
@@ -511,9 +568,13 @@
         score++;
         correct++;
         coins++;
+        streak++;
+        if (streak > bestStreak) bestStreak = streak;
         renderScore();
         var notes = parseSong(song);
-        playNote(notes[bonus.note++ % notes.length].midi, 0.15);
+        var n = notes[bonus.note++ % notes.length];
+        while (n.midi === null) n = notes[bonus.note++ % notes.length]; // skip rests
+        playNote(n.midi, 0.15);
         chars[t.ci].st = 'done';
         moveCaret(t.ci + 1);
         if (t.lane === LANES - 1) {
@@ -552,20 +613,29 @@
     }
 
     // ── Pause / end ──
+    // Esc or leaving the tab: the tiles freeze; the next letter (or Esc) goes on.
     function pause() {
-        if (state !== 'run' && state !== 'bonus' && state !== 'ready' && state !== 'hold') return;
+        if (state !== 'run' && state !== 'bonus' && state !== 'fall') return;
         pausedFrom = state;
         if (bonus) bonus.left = bonus.end - performance.now();
         state = 'paused';
-        el.pause.hidden = false;
+        setHint('Paused · type "' + keyName(expectedChar()) + '" or press Esc to go on', false);
     }
     function resume() {
         if (state !== 'paused') return;
         state = pausedFrom;
         if (bonus) bonus.end = performance.now() + bonus.left;
-        el.pause.hidden = true;
-        blurActive();
+        if (state === 'fall') setHint('Type "' + keyName(chars[failTile.ci].ch) + '" to keep going', true);
+        else setHint(state === 'bonus' ? 'Bonus round: no hearts lost' : '');
         lastFrame = performance.now();
+    }
+    function expectedChar() {
+        if (bonus) {
+            var row = bonus.rows[0];
+            for (var i = 0; i < row.length; i++) if (row[i].st === 'live') return chars[row[i].ci].ch;
+        }
+        var t = tiles[next];
+        return t ? chars[t.ci].ch : '';
     }
     function gameOver() {
         state = 'over';
@@ -732,7 +802,7 @@
             genLap(2);
             genLap(3);
             state = 'ready';
-            el.pause.hidden = true;
+            failTile = null;
             el.banner.className = 'tt-banner';
             setHint('Type the first letter to start · Esc to pause');
             renderScore();
@@ -746,14 +816,6 @@
             moveCaret(0);
             centerTape(true);
         });
-    }
-    function quitToIntro() {
-        settleRun();
-        state = 'idle';
-        bonus = null;
-        song = null;
-        renderSongList();
-        show('intro');
     }
 
     // ── Results (in place of the game) ──
@@ -823,16 +885,22 @@
         }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
         e.preventDefault();
-        if (state !== 'ready' && state !== 'run' && state !== 'hold' && state !== 'bonus') return;
         var k = e.key.toLowerCase();
+        if (state === 'paused') {
+            if (k !== expectedChar()) return;
+            resume();
+        }
+        if (state !== 'ready' && state !== 'run' && state !== 'hold' && state !== 'fall' && state !== 'bonus') return;
         var now = performance.now();
+        caretActive();
         if (state === 'bonus') { bonusKey(k, now); return; }
         var t = tiles[next];
         if (!t) return;
         if (k === chars[t.ci].ch) {
-            if (state === 'ready' || state === 'hold') {
+            if (state !== 'run') {
+                if (state === 'ready') rate = floorRate();
                 state = 'run';
-                rate = floorRate();
+                failTile = null;
                 setHint('');
             }
             hitTile(t, now);
@@ -842,7 +910,7 @@
             flashWrong(t.ci);
             loseLife(t, now);
         } else {
-            t.shake = now; // waiting to start or held: no heart lost
+            t.shake = now; // waiting to start, running down or held: no heart lost
             flashWrong(t.ci);
         }
     }
@@ -954,8 +1022,12 @@
         if (state === 'run') {
             updateSpeed(dt);
             scroll += rate * dt;
+            catchUp(dt);
             playMs += dt * 1000;
             checkMiss(now);
+        } else if (state === 'fall') {
+            updateFall(dt);
+            playMs += dt * 1000;
         } else if (state === 'hold') {
             playMs += dt * 1000;
         } else if (state === 'bonus') {
@@ -989,7 +1061,7 @@
             canvas: q('tt-canvas'),
             banner: q('tt-banner'),
             hint: q('tt-hint'),
-            pause: q('tt-pause'),
+            caret: q('tt-caret'),
             track: q('tt-tape-track'),
             lives: q('tt-lives'),
             score: q('tt-score'),
@@ -1002,6 +1074,7 @@
         ctx = el.canvas.getContext('2d', { alpha: true });
         fontStack = getComputedStyle(el.score).fontFamily || 'monospace';
         readTheme();
+        applyCaretSettings();
         abort = new AbortController();
         var signal = abort.signal;
 
@@ -1017,8 +1090,6 @@
             if (btn.dataset.act === 'retry') startSong(song);
             else startSong(SONGS[(SONGS.indexOf(song) + 1) % SONGS.length]);
         }, { signal: signal });
-        q('tt-resume').addEventListener('click', resume, { signal: signal });
-        q('tt-quit').addEventListener('click', quitToIntro, { signal: signal });
         // Window + capture: runs before the site's own Enter handling.
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });
         document.addEventListener('visibilitychange', function () {

@@ -24,7 +24,7 @@
         .tt-side {
             display: flex;
             flex-direction: column;
-            padding: 1.2rem 0.9rem 0.9rem;
+            padding: 0.4rem 0 0.4rem;
         }
         .tt-side-head { padding: 0 0.45rem 0.9rem; }
         .tt-back {
@@ -55,34 +55,37 @@
             min-height: 0;
             display: grid;
             align-content: start;
-            gap: 0.35rem;
+            gap: 0.5rem;
             overflow-y: auto;
             padding: 0.1rem 0.2rem 0.2rem;
             scrollbar-width: thin;
             scrollbar-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.3) transparent;
         }
+        /* Each song is a pill. */
         .tt-song {
             display: grid;
             grid-template-columns: minmax(0, 1fr) auto;
             align-items: center;
-            gap: 0.25rem 0.75rem;
+            gap: 0.15rem 0.75rem;
             width: 100%;
-            padding: 0.7rem 0.85rem;
+            padding: 0.6rem 1.25rem;
             text-align: left;
             cursor: pointer;
-            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
-            border: 1px solid transparent;
-            background: transparent;
+            border-radius: 9999px;
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+            background: var(--theme-menu-bg, rgba(255, 255, 255, 0.04));
+            -webkit-backdrop-filter: blur(4px);
+            backdrop-filter: blur(4px);
             color: var(--theme-text, #cbd5e1);
             transition: background 0.2s ease, border-color 0.2s ease;
         }
         .tt-song:hover, .tt-song:focus-visible {
             outline: none;
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.3);
         }
         .tt-song.is-active {
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
-            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.3);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.55);
         }
         .tt-song-name {
             min-width: 0;
@@ -257,19 +260,53 @@
             font-size: 1.65rem;
             line-height: 1;
             transform: translate3d(0, -50%, 0);
-            transition: transform 0.12s ease-out;
+            /* Same motion as the home page's letter tape (duration follows caret smoothness). */
+            transition: transform var(--tt-caret-dur, 200ms) cubic-bezier(0.2, 0, 0.2, 1);
             will-change: transform;
         }
-        .tt-tape-track span { color: var(--theme-text, #cbd5e1); transition: color 0.15s ease, opacity 0.15s ease; }
-        .tt-tape-track span.is-done { color: var(--theme-text-muted, #94a3b8); opacity: 0.5; }
-        .tt-tape-track span.is-missed { color: var(--theme-error, #ff4444); }
-        .tt-tape-track span.is-current {
-            color: var(--theme-primary, #fff);
-            text-decoration: underline;
-            text-decoration-thickness: 3px;
-            text-underline-offset: 6px;
+        .tt-tape-track span { color: var(--theme-text-muted, #94a3b8); transition: color 120ms ease, text-shadow 120ms ease; }
+        .tt-tape-track span.is-done {
+            color: var(--theme-text, #cbd5e1);
+            text-shadow: 0 0 5px rgba(var(--theme-primary-rgb, 255, 255, 255), calc(0.4 * var(--glow-intensity, 1)));
         }
         .tt-tape-track span.is-wrong { color: var(--theme-error, #ff4444); }
+        /* The caret stays at the centre; the tape slides under it. */
+        .tt-caret {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            height: 1.2em;
+            font-size: 1.65rem;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            transition: width var(--tt-caret-dur, 200ms) cubic-bezier(0.2, 0, 0.2, 1), opacity 0.5s ease-in-out;
+            z-index: 1;
+        }
+        .tt-caret.is-idle { animation: tt-breath 2s ease-in-out infinite; }
+        @keyframes tt-breath { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+        .tt-caret[data-style="line"] {
+            width: 2.5px !important;
+            background: var(--theme-primary, #fff);
+            border-radius: 2px;
+            box-shadow: 0 0 8px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.6);
+        }
+        .tt-caret[data-style="block"] { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25); border-radius: 2px; }
+        .tt-caret[data-style="outline"] {
+            border: 2px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.6);
+            border-radius: 3px;
+            box-shadow: 0 0 6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25);
+        }
+        .tt-caret[data-style="underscore"]::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: -2.5px;
+            height: 2.5px;
+            background: var(--theme-primary, #fff);
+            border-radius: 9999px;
+            box-shadow: 0 0 6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.5);
+        }
         .tt-hint {
             min-height: 1rem;
             margin: 0.35rem 0 0;
@@ -278,24 +315,6 @@
             text-align: center;
         }
         .tt-hint.is-alert { color: var(--theme-error, #ff4444); font-weight: 700; }
-
-        .tt-pause {
-            position: absolute;
-            inset: 0;
-            z-index: 3;
-            display: grid;
-            place-items: center;
-        }
-        .tt-pause[hidden] { display: none; }
-        .tt-pause-card {
-            display: grid;
-            gap: 0.75rem;
-            justify-items: center;
-            padding: 1.3rem 1.7rem;
-            border-radius: var(--theme-box-radius, 1.375rem);
-        }
-        .tt-pause-card h2 { margin: 0; font-size: 1.25rem; color: var(--theme-fg-strong, #fff); }
-        .tt-pause-card div { display: flex; gap: 0.5rem; }
 
         .tt-btn {
             display: inline-flex;
@@ -401,12 +420,13 @@
         @media (prefers-reduced-motion: reduce) {
             .tt-banner.is-on { animation-duration: 0.01s; opacity: 1; }
             .tt-stats { animation: none; }
-            .tt-tape-track { transition: none; }
+            .tt-tape-track, .tt-caret { transition: none; }
+            .tt-caret.is-idle { animation: none; }
         }
 </style>
 
 <main class="tt-page">
-    <aside class="tt-side tt-panel glass-panel" aria-labelledby="tt-title">
+    <aside class="tt-side tt-panel" aria-labelledby="tt-title">
         <div class="tt-side-head">
             <a href="/minigames" data-spa-link class="tt-back">
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Minigames</a>
@@ -416,7 +436,7 @@
         <div id="tt-song-list" class="tt-song-list" role="list"></div>
     </aside>
 
-    <section class="tt-main tt-panel glass-panel" aria-label="Game">
+    <section class="tt-main tt-panel" aria-label="Game">
         <div id="tt-intro" class="tt-view tt-intro">
             <h2>Pick a song to start</h2>
             <ul id="tt-rules"></ul>
@@ -438,18 +458,10 @@
             <div id="tt-field" class="tt-field">
                 <canvas id="tt-canvas" aria-label="Tiles"></canvas>
                 <div id="tt-banner" class="tt-banner" aria-live="polite"></div>
-                <div id="tt-pause" class="tt-pause" hidden>
-                    <div class="tt-pause-card glass-panel">
-                        <h2>Paused</h2>
-                        <div>
-                            <button type="button" class="tt-btn is-primary" id="tt-resume">Resume</button>
-                            <button type="button" class="tt-btn" id="tt-quit">Quit</button>
-                        </div>
-                    </div>
-                </div>
             </div>
             <div class="tt-tape" aria-hidden="true">
                 <div id="tt-tape-track" class="tt-tape-track"></div>
+                <span id="tt-caret" class="tt-caret is-idle" data-style="underscore"></span>
             </div>
             <p id="tt-hint" class="tt-hint" aria-live="polite"></p>
         </div>

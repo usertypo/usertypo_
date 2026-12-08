@@ -38,11 +38,17 @@ right (70%), results in place of the game.
   `minSpeed` is the song's slowest speed in rows per second.
 - Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns. The
   HUD shows stars until the bonus ends, then crowns.
-- Speed: each lap raises the floor (`LAP_SPEED`). Typing ahead of the tiles
-  speeds the song up (up to `MAX_BOOST` times the floor); it eases back down
-  but never below the floor.
-- 3 hearts. A wrong key or a tile reaching the tape costs one and stops the
-  tiles until the right letter is typed.
+- Each tile is one unit (the song's most common note length). A longer note
+  or a rest (`R:2` in `songs.js`) adds one silent tile per extra unit, so pauses
+  in the melody last as long as they do in the song.
+- Speed: each lap raises the floor (`LAP_SPEED`). When the player types ahead,
+  the field catches up at once (`CATCH_UP_LEAD`), so the song plays as fast as
+  they type; it never goes below the floor.
+- 3 hearts. A wrong key or a tile reaching the tape costs one. The tiles run
+  down until that tile sits on the line, then wait for the right letter.
+- Esc (or leaving the tab) freezes the tiles; the next letter or Esc goes on.
+- The tape and caret move like the home page's letter tape and follow the
+  user's caret style and smoothness settings.
 - 1 coin per tile, bonus included. Crown laps also give 1 XP per tile. Rewards
   are claimed at the end of a run, or when the player quits or leaves mid-run.
 - Words come from `/lang/english.json` (the home page's default list).

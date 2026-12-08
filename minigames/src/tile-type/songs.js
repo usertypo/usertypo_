@@ -4,6 +4,8 @@
  *
  * notes: space-separated "Name[Octave][:length]". Length is in the song's
  *        base unit (1 = the shortest note in the song); default 1.
+ *        "R[:length]" is a rest. The song's most common note length is one
+ *        tile; longer notes and rests add one silent tile per extra unit.
  * minSpeed: slowest the tiles ever move on the first lap, in rows per second
  *           (one row = one base unit). Typing faster speeds the song up;
  *           each star and crown raises this floor (LAP_SPEED in game.js).

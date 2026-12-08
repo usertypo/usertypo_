@@ -90,8 +90,8 @@ window.usertypoFirstBarVisit = (function () {
         }
         // Minigame code loads only when that game is opened (never with the site).
         if (path === '/minigames/tile-type') {
-            jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=2'));
-            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=2'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=3'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=3'));
         }
         return Promise.all(jobs);
     }
