@@ -105,8 +105,8 @@
                 role="status"
                 aria-live="polite"></p>
 
-            <!-- Duel & Room Cards -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-8 opacity-0 animate-fade-in-up [animation-delay:250ms] mt-4">
+            <!-- Duel, Room & Tournament Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-8 opacity-0 animate-fade-in-up [animation-delay:250ms] mt-4">
                 <!-- Duel Card -->
                 <div class="flex flex-col items-center text-center">
                     <button type="button" id="mp-open-dual-btn" class="flex flex-row items-center gap-4 focus:outline-none group">
@@ -127,6 +127,17 @@
                         <h2 class="text-2xl font-bold text-white">Room</h2>
                     </button>
                     <p class="text-sm text-slate-400 mt-3">Private lobby for up to 8 players.</p>
+                </div>
+
+                <!-- Tournament Card -->
+                <div class="flex flex-col items-center text-center">
+                    <button type="button" id="mp-open-tournament-btn" class="flex flex-row items-center gap-4 focus:outline-none group">
+                        <div class="w-16 h-16 rounded-full panel-surface flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-110 group-hover:shadow-[0_0_20px_rgba(var(--theme-primary-rgb,0,208,255),0.4)] group-hover:border-primary/50">
+                            <span class="material-symbols-outlined text-primary text-3xl">emoji_events</span>
+                        </div>
+                        <h2 class="text-2xl font-bold text-white">Tournament</h2>
+                    </button>
+                    <p class="text-sm text-slate-400 mt-3">Knockout bracket for 4, 8 or 16 players.</p>
                 </div>
             </div>
 
@@ -355,6 +366,140 @@
         </div>
     </div>
 
+    <!-- Tournaments choice modal (Multiplayer → Tournament) -->
+    <div id="tournaments-choice-modal" class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="tournaments-choice-backdrop" class="absolute inset-0 cursor-pointer"></div>
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10" id="tournaments-choice-content">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white tracking-tight">Tournaments</h2>
+                <button id="close-tournaments-choice-btn" type="button" class="text-slate-400 hover:text-error transition-colors p-1 rounded-lg hover:bg-white/5">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <p class="text-sm text-slate-400 mb-5">Join a tournament with a code, pick a public one, or create your own.</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button id="tournaments-choice-join-btn" type="button" class="p-5 rounded-xl border border-white/10 bg-white/[0.04] hover:border-primary/25 hover:bg-primary/10 focus-visible:border-primary/25 focus-visible:bg-primary/10 focus-visible:outline-none text-left transition-colors">
+                    <span class="material-symbols-outlined text-primary text-2xl">login</span>
+                    <span class="block text-white font-bold mt-2">Join a Tournament</span>
+                    <span class="block text-xs text-slate-400 mt-1">Enter a code or browse public tournaments</span>
+                </button>
+                <button id="tournaments-choice-create-btn" type="button" class="p-5 rounded-xl border border-white/10 bg-white/[0.04] hover:border-primary/25 hover:bg-primary/10 focus-visible:border-primary/25 focus-visible:bg-primary/10 focus-visible:outline-none text-left transition-colors">
+                    <span class="material-symbols-outlined text-primary text-2xl">add_circle</span>
+                    <span class="block text-white font-bold mt-2">Create a Tournament</span>
+                    <span class="block text-xs text-slate-400 mt-1">Choose players, best-of and entry</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Join Tournament Modal -->
+    <div id="join-tournament-modal" class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="join-tournament-backdrop" class="absolute inset-0 cursor-pointer"></div>
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10" id="join-tournament-content">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white tracking-tight">Join Tournament</h2>
+                <button id="close-join-tournament-btn" type="button" class="text-slate-400 hover:text-error transition-colors p-1 rounded-lg hover:bg-white/5">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <p class="text-slate-400 text-sm mb-6">Enter the 4-digit tournament code from your friend, or join one of the public tournaments below.</p>
+            <div class="flex flex-col gap-4">
+                <div class="relative">
+                    <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-primary/70 text-xl">emoji_events</span>
+                    <input type="text" id="join-tournament-pin-input" inputmode="numeric" maxlength="4"
+                        placeholder="e.g. 1234" autocomplete="off"
+                        class="w-full bg-black/40 border border-white/10 rounded-xl py-3 pl-12 pr-4 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all font-mono tracking-[0.3em] text-center">
+                </div>
+                <button id="submit-join-tournament-btn" type="button"
+                    class="w-full bg-primary text-background-dark font-bold py-3 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(0,208,255,0.4)] transition-all flex items-center justify-center">
+                    <span>Join Tournament</span>
+                    <span class="text-xs ml-3 opacity-70 border border-current rounded px-1 hidden sm:inline">Enter</span>
+                </button>
+            </div>
+            <div class="mt-6">
+                <div class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Public Tournaments</div>
+                <div id="public-tournament-list" class="flex flex-col gap-2 max-h-80 overflow-y-auto"></div>
+                <div id="public-tournament-list-empty" class="text-center py-6 text-sm text-slate-500">
+                    No public tournaments right now.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Tournament Modal -->
+    <div id="create-tournament-modal" class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="create-tournament-backdrop" class="absolute inset-0 cursor-pointer"></div>
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 max-h-[92vh] overflow-y-auto" id="create-tournament-content">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white tracking-tight">Configure Tournament</h2>
+                <button id="close-create-tournament-btn" type="button" class="text-slate-400 hover:text-error transition-colors p-1 rounded-lg hover:bg-white/5">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <div class="flex flex-col gap-5">
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide" for="create-tournament-name-input">Tournament Name</label>
+                    <input type="text" id="create-tournament-name-input" placeholder="My Tournament" maxlength="48"
+                        class="w-full bg-black/40 border border-white/10 rounded-xl py-2.5 px-4 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-primary/60 focus:ring-1 focus:ring-primary/40 transition-all">
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Players</label>
+                    <div class="flex flex-wrap gap-2" id="tournament-size-container">
+                            <button type="button" data-value="4" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">4</button>
+                            <button type="button" data-value="8" class="flex-1 bg-primary text-background-dark py-2 rounded-lg text-sm font-bold transition-all shadow-[0_0_10px_rgba(0,208,255,0.3)]">8</button>
+                            <button type="button" data-value="16" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">16</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Best of</label>
+                    <div class="flex flex-wrap gap-2" id="tournament-bestof-container">
+                            <button type="button" data-value="1" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">1</button>
+                            <button type="button" data-value="3" class="flex-1 bg-primary text-background-dark py-2 rounded-lg text-sm font-bold transition-all shadow-[0_0_10px_rgba(0,208,255,0.3)]">3</button>
+                            <button type="button" data-value="5" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">5</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Test Timer (Seconds)</label>
+                    <div class="flex flex-wrap gap-2" id="tournament-amount-container">
+                            <button type="button" data-value="15" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">15</button>
+                            <button type="button" data-value="30" class="flex-1 bg-primary text-background-dark py-2 rounded-lg text-sm font-bold transition-all shadow-[0_0_10px_rgba(0,208,255,0.3)]">30</button>
+                            <button type="button" data-value="60" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">60</button>
+                            <button type="button" data-value="120" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">120</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Settings</label>
+                    <div class="flex items-center w-full gap-2">
+                        <button type="button" id="t-btn-punct" aria-pressed="false" class="ut-t-toggle flex items-center justify-center gap-2 text-slate-400 border border-white/5 bg-black/20 h-10 px-4 rounded-xl cursor-pointer flex-1 transition-all hover:border-white/50 hover:bg-white/5 hover:text-white">
+                            <span class="material-symbols-outlined text-[0.959rem]">alternate_email</span>
+                            <span class="text-sm font-semibold">punctuation</span>
+                        </button>
+                        <button type="button" id="t-btn-num" aria-pressed="false" class="ut-t-toggle flex items-center justify-center gap-2 text-slate-400 border border-white/5 bg-black/20 h-10 px-4 rounded-xl cursor-pointer flex-1 transition-all hover:border-white/50 hover:bg-white/5 hover:text-white">
+                            <span class="material-symbols-outlined text-[0.959rem]">tag</span>
+                            <span class="text-sm font-semibold">numbers</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <div class="flex flex-col min-w-0">
+                        <p class="text-sm font-semibold text-slate-200">Private tournament</p>
+                        <p id="create-tournament-visibility-hint" class="text-xs text-slate-500">Anyone can find and join it from the Join a Tournament list.</p>
+                    </div>
+                    <div id="t-btn-private" class="mp-toggle-track" role="switch" aria-checked="false" aria-label="Private tournament" tabindex="0">
+                        <div class="mp-toggle-thumb"></div>
+                    </div>
+                </div>
+                <div id="create-tournament-stake"></div>
+                <button id="submit-create-tournament-btn" type="button"
+                    class="mp-create-btn w-full bg-primary text-background-dark font-bold py-3 mt-2 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(0,208,255,0.4)] transition-all flex items-center justify-center gap-2">
+                    <span class="mp-create-btn-label">Create Tournament</span>
+                    <span class="mp-create-btn-hint text-xs opacity-70 border border-current rounded px-1 hidden sm:inline">Enter</span>
+                    <span class="mp-create-btn-spinner material-symbols-outlined text-[1.25rem]" aria-hidden="true">progress_activity</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Find Match Modal (Multiplayer → Duel matchmaking) -->
     <div id="find-match-modal"
         class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
@@ -508,7 +653,10 @@ window.__spaPageInit = function() {
                 'rooms-choice-modal',
                 'join-room-modal',
                 'create-room-modal',
-                'find-match-modal'
+                'find-match-modal',
+                'tournaments-choice-modal',
+                'join-tournament-modal',
+                'create-tournament-modal'
             ];
 
             function getMpModals() {
@@ -594,12 +742,13 @@ window.__spaPageInit = function() {
                     mpOpenDualBtn.classList.toggle('pointer-events-none', mobileBlocked);
                     mpOpenDualBtn.setAttribute('aria-disabled', mobileBlocked ? 'true' : 'false');
                 }
-                if (mpOpenRoomBtn) {
-                    mpOpenRoomBtn.disabled = roomsUnavailable;
-                    mpOpenRoomBtn.classList.toggle('opacity-50', roomsUnavailable);
-                    mpOpenRoomBtn.classList.toggle('pointer-events-none', roomsUnavailable);
-                    mpOpenRoomBtn.setAttribute('aria-disabled', roomsUnavailable ? 'true' : 'false');
-                }
+                [mpOpenRoomBtn, document.getElementById('mp-open-tournament-btn')].forEach((btn) => {
+                    if (!btn) return;
+                    btn.disabled = roomsUnavailable;
+                    btn.classList.toggle('opacity-50', roomsUnavailable);
+                    btn.classList.toggle('pointer-events-none', roomsUnavailable);
+                    btn.setAttribute('aria-disabled', roomsUnavailable ? 'true' : 'false');
+                });
             }
 
             window.addEventListener('usertypo:multiplayer:availability', (event) => {
@@ -1277,6 +1426,304 @@ window.__spaPageInit = function() {
                     openRoomsChoiceModal();
                 });
             }
+
+            // --- TOURNAMENTS (choice, join, create) ---
+            const tChoiceModal = document.getElementById('tournaments-choice-modal');
+            const tChoiceContent = document.getElementById('tournaments-choice-content');
+            const tJoinModal = document.getElementById('join-tournament-modal');
+            const tJoinContent = document.getElementById('join-tournament-content');
+            const tJoinInput = document.getElementById('join-tournament-pin-input');
+            const tJoinSubmit = document.getElementById('submit-join-tournament-btn');
+            const tList = document.getElementById('public-tournament-list');
+            const tListEmpty = document.getElementById('public-tournament-list-empty');
+            const tCreateModal = document.getElementById('create-tournament-modal');
+            const tCreateContent = document.getElementById('create-tournament-content');
+            const tCreateSubmit = document.getElementById('submit-create-tournament-btn');
+            const tStakeEl = document.getElementById('create-tournament-stake');
+            const tPrivateBtn = document.getElementById('t-btn-private');
+            const tVisibilityHint = document.getElementById('create-tournament-visibility-hint');
+            const T_OPT_ON = ['bg-primary', 'text-background-dark', 'font-bold', 'shadow-[0_0_10px_rgba(0,208,255,0.3)]'];
+            const T_OPT_OFF = ['bg-white/10', 'text-slate-200', 'border-transparent'];
+            let tListTimer = null;
+
+            function openTModal(modal, content) {
+                if (!modal || !content) return;
+                modal.classList.remove('opacity-0', 'pointer-events-none');
+                modal.removeAttribute('inert');
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+                setPageBackgroundInert(true);
+            }
+
+            function closeTModal(modal, content) {
+                if (!modal || !content) return;
+                markModalClosed(modal);
+                content.classList.remove('scale-100');
+                content.classList.add('scale-95');
+                if (modal === tJoinModal && tListTimer) {
+                    clearInterval(tListTimer);
+                    tListTimer = null;
+                }
+            }
+
+            function wireOptionGroup(containerId) {
+                const container = document.getElementById(containerId);
+                if (!container) return { get: () => 0, reset: () => {} };
+                const buttons = Array.from(container.querySelectorAll('button'));
+                const initial = buttons.find((b) => b.classList.contains('bg-primary'))?.dataset.value;
+                function select(btn) {
+                    buttons.forEach((b) => { b.classList.remove(...T_OPT_ON); b.classList.add(...T_OPT_OFF); });
+                    btn.classList.remove(...T_OPT_OFF);
+                    btn.classList.add(...T_OPT_ON);
+                }
+                buttons.forEach((btn) => btn.addEventListener('click', () => select(btn)));
+                return {
+                    get: () => Number(buttons.find((b) => b.classList.contains('bg-primary'))?.dataset.value) || Number(initial),
+                    reset: () => { const b = buttons.find((x) => x.dataset.value === initial); if (b) select(b); },
+                };
+            }
+            const tSize = wireOptionGroup('tournament-size-container');
+            const tBestOf = wireOptionGroup('tournament-bestof-container');
+            const tAmount = wireOptionGroup('tournament-amount-container');
+
+            function wireToggle(id) {
+                const btn = document.getElementById(id);
+                if (!btn) return { get: () => false, reset: () => {} };
+                function paint(on) {
+                    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    btn.classList.toggle('text-primary', on);
+                    btn.classList.toggle('border-primary/20', on);
+                    btn.classList.toggle('bg-primary/10', on);
+                    btn.classList.toggle('text-slate-400', !on);
+                    btn.classList.toggle('border-white/5', !on);
+                    btn.classList.toggle('bg-black/20', !on);
+                }
+                btn.addEventListener('click', () => paint(btn.getAttribute('aria-pressed') !== 'true'));
+                return { get: () => btn.getAttribute('aria-pressed') === 'true', reset: () => paint(false) };
+            }
+            const tPunct = wireToggle('t-btn-punct');
+            const tNums = wireToggle('t-btn-num');
+
+            function syncTPrivate() {
+                const on = !!tPrivateBtn?.classList.contains('on');
+                tPrivateBtn?.setAttribute('aria-checked', on ? 'true' : 'false');
+                if (tVisibilityHint) {
+                    tVisibilityHint.textContent = on
+                        ? 'Only people with the code can join.'
+                        : 'Anyone can find and join it from the Join a Tournament list.';
+                }
+            }
+            tPrivateBtn?.addEventListener('click', () => { tPrivateBtn.classList.toggle('on'); syncTPrivate(); });
+            tPrivateBtn?.addEventListener('keydown', (e) => {
+                if (e.key !== ' ') return;
+                e.preventDefault();
+                tPrivateBtn.click();
+            });
+
+            function formatCloses(ms) {
+                const left = Math.max(0, Math.round((Number(ms) - Date.now()) / 1000));
+                if (!ms || !left) return '';
+                return 'closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+            }
+
+            function renderTournamentListings(rows) {
+                if (!tList || !tListEmpty) return;
+                tList.innerHTML = '';
+                (Array.isArray(rows) ? rows : []).forEach((t) => {
+                    if (!t || !t.roomCode) return;
+                    const config = decodeRoomListingConfig(t.config);
+                    const players = Number(t.players) || 0;
+                    const size = Number(t.size) || Number(t.maxPlayers) || 8;
+                    const isFull = players >= size;
+                    const item = document.createElement('div');
+                    item.className = 'flex items-center gap-3 p-3 rounded-xl border border-white/10 bg-white/[0.035]';
+                    const info = document.createElement('div');
+                    info.className = 'min-w-0 flex-1';
+                    const name = document.createElement('div');
+                    name.className = 'text-sm text-white font-bold truncate';
+                    name.textContent = t.roomName || 'Public Tournament';
+                    const details = document.createElement('div');
+                    details.className = 'text-xs text-slate-400 mt-1 flex flex-wrap items-center gap-x-1';
+                    const parts = [
+                        players + '/' + size + ' players',
+                        'best of ' + (Number(t.bestOf) || 1),
+                        config.amount + 's',
+                    ];
+                    details.textContent = parts.join(' · ') + ' · ';
+                    const entry = document.createElement('span');
+                    entry.innerHTML = config.stake && window.usertypoStake
+                        ? window.usertypoStake.coin(config.stake) + ' entry'
+                        : 'free';
+                    details.appendChild(entry);
+                    const timer = document.createElement('span');
+                    timer.className = 'ut-t-closes';
+                    timer.dataset.closesAt = String(t.closesAt || '');
+                    timer.textContent = t.closesAt ? ' · ' + formatCloses(t.closesAt) : '';
+                    details.appendChild(timer);
+                    const joinButton = document.createElement('button');
+                    joinButton.type = 'button';
+                    joinButton.className = 'px-3 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+                    joinButton.textContent = isFull ? 'Full' : 'Join';
+                    joinButton.disabled = isFull;
+                    joinButton.addEventListener('click', async () => {
+                        joinButton.disabled = true;
+                        try {
+                            await joinTournamentByCode(t.roomCode);
+                        } finally {
+                            joinButton.disabled = false;
+                        }
+                    });
+                    info.append(name, details);
+                    item.append(info, joinButton);
+                    tList.appendChild(item);
+                });
+                tListEmpty.classList.toggle('hidden', tList.childElementCount > 0);
+            }
+
+            function tickTournamentTimers() {
+                tList?.querySelectorAll('.ut-t-closes').forEach((el) => {
+                    const at = Number(el.dataset.closesAt);
+                    el.textContent = at ? ' · ' + formatCloses(at) : '';
+                });
+            }
+
+            async function refreshTournamentListings() {
+                const api = window.usertypoMultiplayer;
+                if (!api || typeof api.getTournamentListings !== 'function') {
+                    renderTournamentListings([]);
+                    return;
+                }
+                renderTournamentListings(api.getTournamentListings());
+                if (isMultiplayerUnavailable()) return;
+                try {
+                    renderTournamentListings(await api.loadTournamentListings());
+                } catch (_) { /* code entry still works */ }
+            }
+
+            window.addEventListener('usertypo:multiplayer:tournamentListings', (event) => {
+                if (isModalVisible(tJoinModal)) renderTournamentListings(event.detail);
+            });
+
+            async function joinTournamentByCode(pin) {
+                const code = String(pin || '').replace(/\D/g, '').slice(0, 4);
+                if (code.length !== 4 || !window.usertypoMultiplayer) return;
+                if (tJoinSubmit) tJoinSubmit.disabled = true;
+                try {
+                    const result = await window.usertypoMultiplayer.joinTournamentCode(code);
+                    navigateTo('/tournament?' + new URLSearchParams({ t: result.roomId, code: code }).toString());
+                } catch (error) {
+                    const msg = String(error && error.message || '');
+                    window.usertypoNotifications?.showToast(msg || 'Tournament not found', /full/i.test(msg) ? 'groups' : 'error');
+                } finally {
+                    if (tJoinSubmit) tJoinSubmit.disabled = false;
+                }
+            }
+
+            function openJoinTournamentModal() {
+                if (tJoinInput) {
+                    tJoinInput.value = '';
+                    setTimeout(() => tJoinInput.focus(), 100);
+                }
+                openTModal(tJoinModal, tJoinContent);
+                refreshTournamentListings();
+                if (tListTimer) clearInterval(tListTimer);
+                tListTimer = setInterval(tickTournamentTimers, 1000);
+            }
+
+            function openCreateTournamentModal() {
+                const nameInput = document.getElementById('create-tournament-name-input');
+                if (nameInput) nameInput.value = '';
+                tSize.reset();
+                tBestOf.reset();
+                tAmount.reset();
+                tPunct.reset();
+                tNums.reset();
+                tPrivateBtn?.classList.remove('on');
+                syncTPrivate();
+                setCreateButtonLoading(tCreateSubmit, false);
+                if (tStakeEl && window.usertypoStake) {
+                    window.usertypoStake.mount(tStakeEl, { kind: 'tournament', value: 0 });
+                }
+                openTModal(tCreateModal, tCreateContent);
+            }
+
+            tJoinInput?.addEventListener('input', () => {
+                const digits = tJoinInput.value.replace(/\D/g, '').slice(0, 4);
+                if (tJoinInput.value !== digits) tJoinInput.value = digits;
+            });
+            tJoinSubmit?.addEventListener('click', () => joinTournamentByCode(tJoinInput?.value || ''));
+
+            tCreateSubmit?.addEventListener('click', async () => {
+                if (!window.usertypoMultiplayer) return;
+                const isPrivate = !!tPrivateBtn?.classList.contains('on');
+                const nameInput = document.getElementById('create-tournament-name-input');
+                const name = nameInput && nameInput.value.trim()
+                    ? nameInput.value.trim()
+                    : (isPrivate ? 'Private Tournament' : 'Public Tournament');
+                setCreateButtonLoading(tCreateSubmit, true);
+                try {
+                    const result = await window.usertypoMultiplayer.createTournament({
+                        name: name,
+                        isPrivate: isPrivate,
+                        size: tSize.get(),
+                        bestOf: tBestOf.get(),
+                        config: {
+                            mode: 'time',
+                            amount: tAmount.get(),
+                            lang: 'english',
+                            punct: tPunct.get() ? '1' : '0',
+                            nums: tNums.get() ? '1' : '0',
+                            stake: tStakeEl && tStakeEl.__utStake ? tStakeEl.__utStake.get() : 0,
+                        },
+                    });
+                    navigateTo('/tournament?' + new URLSearchParams({ t: result.roomId, code: result.roomCode }).toString());
+                } catch (error) {
+                    window.usertypoNotifications?.showToast(error.message || 'Could not create tournament', 'error');
+                    setCreateButtonLoading(tCreateSubmit, false);
+                }
+            });
+
+            document.getElementById('mp-open-tournament-btn')?.addEventListener('click', () => {
+                if (window.usertypoMobile && window.usertypoMobile.blockMultiplayerIfMobile()) return;
+                if (isMultiplayerUnavailable()) return;
+                openTModal(tChoiceModal, tChoiceContent);
+            });
+            document.getElementById('tournaments-choice-join-btn')?.addEventListener('click', () => {
+                closeTModal(tChoiceModal, tChoiceContent);
+                openJoinTournamentModal();
+            });
+            document.getElementById('tournaments-choice-create-btn')?.addEventListener('click', () => {
+                closeTModal(tChoiceModal, tChoiceContent);
+                openCreateTournamentModal();
+            });
+            [
+                ['close-tournaments-choice-btn', tChoiceModal, tChoiceContent],
+                ['tournaments-choice-backdrop', tChoiceModal, tChoiceContent],
+                ['close-join-tournament-btn', tJoinModal, tJoinContent],
+                ['join-tournament-backdrop', tJoinModal, tJoinContent],
+                ['close-create-tournament-btn', tCreateModal, tCreateContent],
+                ['create-tournament-backdrop', tCreateModal, tCreateContent],
+            ].forEach(([id, modal, content]) => {
+                document.getElementById(id)?.addEventListener('click', () => closeTModal(modal, content));
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') {
+                    [[tChoiceModal, tChoiceContent], [tJoinModal, tJoinContent], [tCreateModal, tCreateContent]]
+                        .forEach(([modal, content]) => { if (isModalVisible(modal)) closeTModal(modal, content); });
+                    return;
+                }
+                if (e.key !== 'Enter') return;
+                if (isModalVisible(tJoinModal)) {
+                    if (e.target.closest && e.target.closest('#close-join-tournament-btn, #public-tournament-list')) return;
+                    e.preventDefault();
+                    joinTournamentByCode(tJoinInput?.value || '');
+                } else if (isModalVisible(tCreateModal)) {
+                    if (e.target.closest && e.target.closest('button, .ut-stake')) return;
+                    e.preventDefault();
+                    tCreateSubmit?.click();
+                }
+            });
+
 
             joinPublicDualBtn?.addEventListener('click', showPublicDualList);
             createPublicDualBtn?.addEventListener('click', () => {

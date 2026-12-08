@@ -1,0 +1,320 @@
+<style type="text/css">
+        .panel-surface {
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4)) !important;
+            background-image: none !important;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Background glows: gradients, not filter: blur() — big blurs crashed iPhone WebKit.
+           Kept in classes: a global theme rule rewrites inline radial-gradient styles. */
+        .room-bg-glow { border-radius: 9999px; }
+        .room-bg-glow--primary {
+            top: calc(25% - 120px);
+            left: calc(-5rem - 120px);
+            width: calc(24rem + 240px);
+            height: calc(24rem + 240px);
+            background: radial-gradient(closest-side, rgba(var(--theme-primary-rgb, 0, 208, 255), 0.05), rgba(var(--theme-primary-rgb, 0, 208, 255), 0.025) 45%, transparent);
+        }
+        .room-bg-glow--error {
+            bottom: calc(25% - 150px);
+            right: calc(-5rem - 150px);
+            width: 800px;
+            height: 800px;
+            background: radial-gradient(closest-side, rgba(var(--theme-error-rgb, 255, 51, 51), 0.05), rgba(var(--theme-error-rgb, 255, 51, 51), 0.025) 45%, transparent);
+        }
+        /* ---- Room chat (js/ui/room-chat.js) ---- */
+        #room-chat-container {
+            position: fixed; right: 2rem; bottom: 4rem; z-index: 50;
+            display: flex; flex-direction: column; align-items: flex-end; gap: 0.5rem;
+            pointer-events: none;
+        }
+        /* Hidden while racing (lobby + stats only). */
+        body:has(#test-view:not(.hidden) #room-text-container) #room-chat-container { display: none; }
+        #room-chat-panel {
+            width: min(92vw, 24rem); height: min(30rem, calc(100vh - 12rem));
+            display: flex; flex-direction: column; overflow: hidden;
+            border-radius: 1.5rem !important;
+            opacity: 0; transform: translateY(1rem); pointer-events: none;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        #room-chat-container.is-open #room-chat-panel { opacity: 1; transform: translateY(0); pointer-events: auto; }
+        .rc-head { display: flex; align-items: center; gap: 0.75rem; padding: 0.85rem 0.85rem 0.85rem 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0; }
+        .rc-head-icon {
+            width: 2.4rem; height: 2.4rem; border-radius: 9999px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-primary, #fff); background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+        }
+        .rc-head-icon svg { width: 1.2rem; height: 1.2rem; }
+        .rc-head-text { flex: 1; min-width: 0; }
+        .rc-head-text h3 { font-weight: 700; font-size: 0.9rem; color: var(--theme-fg-strong, #f1f5f9); }
+        .rc-head-text p { font-size: 0.72rem; color: var(--theme-text-muted, #94a3b8); }
+        #room-chat-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 0.75rem 0.85rem; display: flex; flex-direction: column; gap: 0.1rem; }
+        #room-chat-messages .chat-line-stack { max-width: 80%; }
+        .rc-empty { margin: auto; font-size: 0.8rem; color: var(--theme-text-muted, #94a3b8); text-align: center; padding: 1rem; }
+        #room-chat-form { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.65rem 0.75rem 0.35rem; border-top: 1px solid rgba(255, 255, 255, 0.08); flex-shrink: 0; }
+        #room-chat-input {
+            flex: 1; min-width: 0; resize: none; min-height: 2.5rem; max-height: 6.5rem; overflow-y: hidden;
+            padding: 0.6rem 1rem; line-height: 1.35; border-radius: 1.25rem;
+            border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.04);
+            color: var(--theme-fg-strong, #fff); font: inherit; font-size: 0.85rem;
+            outline: none !important; box-shadow: none !important;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        #room-chat-input:focus {
+            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.5) !important;
+            box-shadow: 0 0 0 3px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12) !important;
+        }
+        #room-chat-send {
+            width: 2.5rem; height: 2.5rem; border-radius: 9999px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: var(--theme-primary, #fff);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22);
+        }
+        #room-chat-send:hover:not(:disabled) { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22); }
+        #room-chat-send:disabled { opacity: 0.35; cursor: not-allowed; }
+        #room-chat-send .material-symbols-outlined { font-size: 1.1rem; }
+        /* Emoji button + picker + typing pill: shared styles in index.html ("Emoji button" block). */
+        #room-chat-form .chat-emoji-btn { bottom: 0.25rem; right: 0.3rem; }
+        #room-chat-form .chat-typing { left: 0.85rem; }
+        .rc-note { font-size: 0.65rem; color: var(--theme-text-muted, #64748b); text-align: center; padding: 0 0.75rem 0.55rem; flex-shrink: 0; }
+        /* Button shape + hover come from the same classes as #invite-toggle-btn (markup). */
+        #room-chat-toggle-btn { position: relative; color: var(--theme-primary, #fff); }
+        #room-chat-toggle-icon { display: inline-flex; }
+        #room-chat-toggle-icon svg { width: 1.6rem; height: 1.6rem; }
+        #room-chat-badge {
+            position: absolute; top: 0.1rem; right: 0.1rem;
+            min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; border-radius: 9999px;
+            background: #ef4444; color: #fff; font-size: 0.65rem; font-weight: 700;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        #room-chat-badge[hidden] { display: none; }
+        @media (max-width: 640px) {
+            #room-chat-container { right: 1rem; bottom: 5.5rem; }
+        }
+        #tn-invite-toggle-icon { display: inline-flex; transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+        #tn-invite-toggle-icon.is-open { transform: rotate(45deg); }
+        #tn-view-waiting, #tn-view-bracket { min-height: 0; }
+        #tn-view-bracket .tn-bracket-wrap { width: min(96vw, 80rem); }
+        .tn-cta-bar { position: fixed; bottom: 4rem; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 1.25rem; }
+</style>
+
+<div class="fixed inset-0 pointer-events-none -z-10">
+    <div class="absolute room-bg-glow room-bg-glow--primary"></div>
+    <div class="absolute room-bg-glow room-bg-glow--error"></div>
+</div>
+
+<div id="app-views" class="flex-1 flex flex-col relative w-full min-h-0 h-full">
+
+    <!-- Tournament info (top-left): name, code, settings -->
+    <div class="absolute top-0 left-8 z-20 pt-1 max-w-xl">
+        <h1 id="tn-name" class="text-3xl md:text-4xl font-display font-bold text-on-surface tracking-tight leading-tight">Tournament</h1>
+        <div class="flex items-center gap-1 mt-1">
+            <p id="tn-code" class="text-on-surface-variant font-body text-sm">Connecting…</p>
+            <button id="tn-copy-code-btn" type="button" title="Copy tournament code" aria-label="Copy tournament code"
+                class="hidden text-slate-400 hover:text-primary transition-colors flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/5 shrink-0">
+                <span class="material-symbols-outlined text-[16px]" id="tn-copy-code-icon">content_copy</span>
+            </button>
+        </div>
+        <div class="w-full h-px bg-white/10 my-3"></div>
+        <div id="tn-config" class="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant font-body">
+            <span id="tn-config-text" class="text-on-surface/90"></span>
+            <span id="tn-entry" class="ut-pot" style="display:none"></span>
+            <button id="tn-edit-config-btn" type="button"
+                class="hidden ml-1 text-slate-400 hover:text-primary transition-colors p-0.5 rounded-lg hover:bg-white/10 leading-none flex items-center justify-center"
+                title="Edit tournament settings">
+                <span class="material-symbols-outlined text-[16px] leading-none">edit</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- WAITING ROOM: floating player orbs -->
+    <div id="tn-view-waiting" class="flex-1 flex flex-col relative z-10 overflow-hidden">
+        <div id="tn-orbs" class="tn-orbs" aria-label="Players"></div>
+        <div class="absolute left-1/2 -translate-x-1/2 bottom-36 text-center pointer-events-none">
+            <p id="tn-waiting-count" class="text-2xl font-display font-bold text-on-surface">0 / 8</p>
+            <p id="tn-waiting-hint" class="text-sm text-slate-400 mt-1">Waiting for players. The bracket is drawn when the tournament is full.</p>
+        </div>
+    </div>
+
+    <!-- BRACKET (bracket set, running, finished) -->
+    <div id="tn-view-bracket" class="hidden flex-1 flex flex-col items-center relative z-10 pt-40 pb-32 overflow-y-auto">
+        <div class="tn-bracket-wrap flex flex-col gap-5">
+            <div id="tn-finished" class="hidden flex-col items-center text-center gap-2 mb-2">
+                <span class="material-symbols-outlined text-[3rem] text-yellow-300">emoji_events</span>
+                <h2 id="tn-winner-name" class="text-3xl font-display font-bold text-white">Winner</h2>
+                <p id="tn-winner-sub" class="text-sm text-slate-400">wins the tournament</p>
+            </div>
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <h2 class="font-display font-bold text-white text-lg uppercase tracking-widest">Bracket</h2>
+                    <p id="tn-status" class="text-sm text-slate-400 mt-1"></p>
+                </div>
+                <div id="tn-prizes" class="min-w-[16rem]"></div>
+            </div>
+            <div id="tn-bracket" class="ut-bracket-scroll"></div>
+        </div>
+    </div>
+
+    <!-- Bottom bar: Leave only -->
+    <div class="tn-cta-bar">
+        <button type="button" id="tn-leave-btn"
+            class="px-8 py-3 panel-surface rounded-xl font-display font-bold text-base uppercase tracking-widest text-on-surface hover:bg-white/10 transition-all inline-flex items-center justify-center whitespace-nowrap">
+            <span id="tn-leave-label" class="whitespace-nowrap">Leave Tournament</span>
+        </button>
+        <button type="button" id="tn-next-btn"
+            class="hidden px-8 py-3 rounded-xl font-display font-bold text-base uppercase tracking-widest bg-primary text-on-primary neon-glow-primary-strong transition-all inline-flex items-center justify-center whitespace-nowrap">
+            Go to my match
+        </button>
+    </div>
+
+    <!-- Invite (bottom-left, no bots) -->
+    <div class="fixed bottom-16 left-8 z-50 flex flex-col gap-2 items-start pointer-events-none" id="tn-invite-container">
+        <div id="tn-invite-options"
+            class="flex flex-col gap-2 opacity-0 pointer-events-none translate-y-4 transition-all duration-300 mb-2 w-[min(92vw,22rem)]">
+            <div class="panel-surface rounded-2xl p-4">
+                <h3 class="font-display font-bold text-on-surface text-sm uppercase tracking-widest mb-3">Invite Players</h3>
+                <div class="border border-white/5 rounded-xl p-3 mb-3 flex items-center gap-2">
+                    <span class="text-[10px] text-primary/70 font-bold uppercase tracking-widest w-16 shrink-0">Code</span>
+                    <span id="tn-invite-code" class="flex-1 text-sm font-mono font-bold text-white">0000</span>
+                    <button id="tn-invite-copy-btn" type="button" title="Copy code"
+                        class="text-slate-400 hover:text-primary transition-colors flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/5 shrink-0">
+                        <span class="material-symbols-outlined text-[16px]" id="tn-invite-copy-icon">content_copy</span>
+                    </button>
+                </div>
+                <p class="text-[10px] uppercase font-bold text-on-surface-variant tracking-widest mb-2">Friends</p>
+                <div id="tn-invite-friends" class="flex flex-col gap-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
+                    <p class="text-xs text-slate-500 italic px-2 py-3">Loading friends...</p>
+                </div>
+            </div>
+        </div>
+        <button id="tn-invite-toggle-btn" type="button"
+            class="pointer-events-auto w-14 h-14 flex items-center justify-center rounded-full panel-surface transition-all duration-300 hover:scale-110 hover:shadow-[0_0_20px_rgba(0,208,255,0.4)] hover:border-primary/50 group"
+            title="Invite players">
+            <span class="material-symbols-outlined text-primary text-3xl" id="tn-invite-toggle-icon" aria-hidden="true">add</span>
+        </button>
+    </div>
+
+    <!-- Room chat (bottom-right): js/ui/room-chat.js. Shown in the lobby and stats views, hidden while racing.
+         Everyone in the room; no DMs; deleted when the room closes. Bubbles reuse the site chat styles. -->
+    <div id="room-chat-container" aria-live="polite">
+        <div id="room-chat-panel" class="panel-surface" role="dialog" aria-label="Tournament chat" aria-hidden="true">
+            <div class="rc-head">
+                <span class="rc-head-icon" id="room-chat-head-icon"></span>
+                <div class="rc-head-text">
+                    <h3>Tournament Chat</h3>
+                    <p id="room-chat-count">Everyone in this tournament</p>
+                </div>
+                <button type="button" id="room-chat-close-btn" class="chat-icon-btn" aria-label="Close room chat">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <div id="room-chat-messages" class="chat-scroll"></div>
+            <form id="room-chat-form" autocomplete="off">
+                <div id="room-chat-typing" class="chat-typing" aria-live="polite" hidden></div>
+                <div class="chat-input-wrap">
+                    <textarea id="room-chat-input" rows="1" maxlength="500" placeholder="Message the tournament" aria-label="Message the tournament"></textarea>
+                    <button type="button" id="room-chat-emoji-btn" class="chat-emoji-btn" aria-label="Emoji" title="Emoji">
+                        <svg class="chat-emoji-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"></path><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"></path></svg>
+                    </button>
+                </div>
+                <button type="submit" id="room-chat-send" aria-label="Send">
+                    <span class="material-symbols-outlined">send</span>
+                </button>
+            </form>
+            <p class="rc-note">Chat disappears when the tournament closes.</p>
+        </div>
+        <button type="button" id="room-chat-toggle-btn" class="pointer-events-auto w-14 h-14 flex items-center justify-center rounded-full panel-surface transition-all duration-300 hover:scale-110 hover:shadow-[0_0_20px_rgba(0,208,255,0.4)] hover:border-primary/50 group" aria-label="Open room chat" aria-expanded="false" title="Room chat">
+            <span id="room-chat-toggle-icon"></span>
+            <span id="room-chat-badge" hidden></span>
+        </button>
+    </div>
+
+    <!-- Host: edit settings (waiting room only) -->
+    <div id="tn-edit-modal"
+        class="fixed inset-0 z-[210] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        <div id="tn-edit-backdrop" class="absolute inset-0 cursor-pointer bg-black/50"></div>
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 max-h-[92vh] overflow-y-auto"
+            id="tn-edit-content">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white tracking-tight">Tournament Settings</h2>
+                <button id="tn-edit-close-btn" type="button" class="text-slate-400 hover:text-error transition-colors p-1 rounded-lg hover:bg-white/5">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <div class="flex flex-col gap-5">
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Players</label>
+                    <div class="flex gap-2" data-tn-group="size">
+                        <button type="button" data-value="4" class="tn-opt flex-1 py-2 rounded-lg text-sm">4</button>
+                        <button type="button" data-value="8" class="tn-opt flex-1 py-2 rounded-lg text-sm">8</button>
+                        <button type="button" data-value="16" class="tn-opt flex-1 py-2 rounded-lg text-sm">16</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Best of</label>
+                    <div class="flex gap-2" data-tn-group="bestOf">
+                        <button type="button" data-value="1" class="tn-opt flex-1 py-2 rounded-lg text-sm">1</button>
+                        <button type="button" data-value="3" class="tn-opt flex-1 py-2 rounded-lg text-sm">3</button>
+                        <button type="button" data-value="5" class="tn-opt flex-1 py-2 rounded-lg text-sm">5</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Test Timer (Seconds)</label>
+                    <div class="flex gap-2" data-tn-group="amount">
+                        <button type="button" data-value="15" class="tn-opt flex-1 py-2 rounded-lg text-sm">15</button>
+                        <button type="button" data-value="30" class="tn-opt flex-1 py-2 rounded-lg text-sm">30</button>
+                        <button type="button" data-value="60" class="tn-opt flex-1 py-2 rounded-lg text-sm">60</button>
+                        <button type="button" data-value="120" class="tn-opt flex-1 py-2 rounded-lg text-sm">120</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Settings</label>
+                    <div class="flex gap-2">
+                        <button type="button" data-tn-toggle="punct" class="tn-opt flex-1 py-2 rounded-lg text-sm">punctuation</button>
+                        <button type="button" data-tn-toggle="nums" class="tn-opt flex-1 py-2 rounded-lg text-sm">numbers</button>
+                    </div>
+                </div>
+                <div id="tn-edit-stake"></div>
+                <p id="tn-edit-warning" class="hidden text-xs text-amber-300 leading-snug">
+                    Changing the entry fee removes every player who can't afford the new amount.
+                </p>
+                <button id="tn-edit-save-btn" type="button"
+                    class="w-full bg-primary text-background-dark font-bold py-3 mt-1 rounded-xl hover:bg-primary/90 hover:shadow-[0_0_15px_rgba(0,208,255,0.4)] transition-all">
+                    Save Settings
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Global 5-second countdown when the bracket is set -->
+    <div id="tn-countdown" class="tn-countdown" hidden>
+        <div class="tn-countdown__label">The bracket is set</div>
+        <div id="tn-countdown-num" class="tn-countdown__num">5</div>
+        <div class="tn-countdown__label">Get ready for your first match</div>
+    </div>
+</div>
+
+<script>
+(function () {
+    'use strict';
+    var controller = null;
+
+    window.__spaPageInit = async function () {
+        if (!window.usertypoTournamentPage) {
+            if (typeof window.navigateTo === 'function') window.navigateTo('/multiplayer');
+            return;
+        }
+        controller = window.usertypoTournamentPage.createController();
+        await controller.init();
+    };
+
+    window.__spaPageCleanup = function () {
+        if (controller) controller.cleanup();
+        controller = null;
+    };
+})();
+</script>

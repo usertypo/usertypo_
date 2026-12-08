@@ -202,8 +202,9 @@
         var next = new URLSearchParams(search || '');
         var current = new URLSearchParams((roomUrl.split('?')[1]) || '');
         var nextCode = next.get('code');
-        var nextRoom = next.get('room');
+        var nextRoom = next.get('room') || next.get('t');
         if (!nextCode && !nextRoom) return true;
+        if (next.get('t') && current.get('t') && next.get('t') !== current.get('t')) return false;
         if (nextCode && current.get('code') && nextCode !== current.get('code')) return false;
         if (nextRoom && current.get('room') && nextRoom !== current.get('room')) return false;
         if (nextCode && !current.get('code') && !nextRoom) {
@@ -297,6 +298,8 @@
         expand: expand,
         leave: leave,
         matchesSearch: matchesSearch,
+        /** Route of the docked page ('/room' or '/tournament'). */
+        getPath: function () { return String(roomUrl || '/room').split('?')[0] || '/room'; },
         syncTitle: syncTitle,
         isActive: function () { return active; },
         getUrl: function () { return roomUrl; },

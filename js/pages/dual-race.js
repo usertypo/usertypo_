@@ -13,6 +13,7 @@
         var signal = abort.signal;
         var params = new URLSearchParams(window.location.search);
         var isLocalBot = params.get('local') === 'bot';
+        var tournamentId = isLocalBot ? '' : (params.get('tournament') || '');
         var roomId = isLocalBot ? 'local-bot' : (params.get('room') || '');
         var state = 'joining';
         var config = null;
@@ -1686,6 +1687,11 @@
         }
 
         function closeDualToFriends(toastMessage, toastIcon) {
+            if (tournamentId) {
+                // A series ends on the server (forfeit); wait on the bracket for the next match.
+                tnGoToTournamentPage(toastMessage === 'Your opponent left the duel.' ? 'Your opponent left. You go through.' : toastMessage);
+                return;
+            }
             if (closingDual) return;
             closingDual = true;
             if (toastMessage && window.usertypoNotifications) {
@@ -2012,6 +2018,7 @@
         }
 
         function updateRematchButton() {
+            if (tournamentId) { tnPaintButtons(); return; }
             var button = document.getElementById('rematch-btn');
             var label = document.getElementById('rematch-btn-label');
             var offerBot = !!opponentLeft && !isBotMatch();
@@ -3421,6 +3428,7 @@
         }
 
         async function leaveDual() {
+            if (tournamentId && !closingDual) return tnLeave();
             if (!closingDual) closingDual = true;
             try {
                 if (!isLocalBotMatch() && roomId && window.usertypoMultiplayer) {
@@ -3459,7 +3467,8 @@
 
         async function requestRematch() {
             if (state !== 'finished' || !config || selfRematchVoted) return;
-            if (opponentLeft && !isBotMatch() && !isLocalBotMatch()) {
+            if (tournamentId && (!tnSeries || tnSeries.done || tnFinished())) return;
+            if (!tournamentId && opponentLeft && !isBotMatch() && !isLocalBotMatch()) {
                 return startLocalBotRematch();
             }
             if (isLocalBotMatch()) {
@@ -3639,7 +3648,375 @@
             closeDualToFriends(text, 'error');
         }
 
+        // ---- Tournament series: a duel that belongs to a tournament (?tournament=<id>) ----
+        var tnState = null;
+        var tnSeries = null;
+        var tnTicker = null;
+        var tnLeaveArmed = 0;
+        var tnNavigating = false;
+        var tnFinishedShown = false;
+
+        function tnEsc(v) { return escapeHtml(v == null ? '' : String(v)); }
+
+        function tnPlayerName(uid) {
+            var list = (tnState && tnState.players) || players || [];
+            var p = list.find(function (x) { return String(x.userId) === String(uid); });
+            return (p && p.name) || 'Player';
+        }
+
+        function tnOpponentId() {
+            var ids = (players || []).map(function (p) { return p.userId; });
+            return ids.find(function (id) { return String(id) !== String(selfUserId); }) || '';
+        }
+
+        function tnIsOut() {
+            if (tnState && Array.isArray(tnState.players)) {
+                var me = tnState.players.find(function (p) { return String(p.userId) === String(selfUserId); });
+                if (me && (me.out || me.forfeited)) return true;
+            }
+            return !!(tnSeries && tnSeries.done && String(tnSeries.winnerId) !== String(selfUserId));
+        }
+
+        function tnFinished() {
+            return !!(tnState && tnState.phase === 'finished');
+        }
+
+        function tnStatusText() {
+            if (tnFinished()) return 'The tournament is over.';
+            var s = tnSeries;
+            if (!s) return '';
+            if (s.done) {
+                if (String(s.winnerId) === String(selfUserId)) {
+                    var why = s.reason === 'forfeit' ? ' Your opponent forfeited.'
+                        : s.reason === 'inactive' ? ' Your opponent was inactive.'
+                        : (s.reason === 'random' || s.reason === 'ties') ? ' You went through on a coin flip.'
+                        : '';
+                    return 'You won the series.' + why + ' Waiting for your next match.';
+                }
+                var lost = s.reason === 'inactive' ? 'You were inactive and are out.'
+                    : (s.reason === 'random' || s.reason === 'ties') ? 'Your opponent went through on a coin flip.'
+                    : s.reason === 'forfeit' ? 'You forfeited.'
+                    : 'You lost the series.';
+                return lost + ' You are out of the tournament.';
+            }
+            if (s.reason === 'tie') return 'Tie — this game is replayed.';
+            if (s.reason === 'inactive') return '';
+            return '';
+        }
+
+        function tnScoreHtml() {
+            var s = tnSeries;
+            if (!s) return '';
+            var opp = tnOpponentId();
+            var mine = Number(s.wins && s.wins[selfUserId]) || 0;
+            var theirs = Number(s.wins && s.wins[opp]) || 0;
+            var roundLabel = window.usertypoTournamentBracket && s.rounds
+                ? window.usertypoTournamentBracket.roundName(Number(s.round) || 0, Number(s.rounds) || 1)
+                : 'Match';
+            return '<div class="tn-side__round">' + tnEsc(roundLabel) + ' · Best of ' + tnEsc(s.bestOf || 1) + '</div>' +
+                '<div class="tn-side__score"><span>You</span><b>' + mine + '</b><i>–</i><b>' + theirs + '</b><span>' + tnEsc(tnPlayerName(opp)) + '</span></div>';
+        }
+
+        function tnPlayerRows() {
+            var list = (tnState && tnState.players) || [];
+            var live = {};
+            (tnState && tnState.rounds || []).forEach(function (round) {
+                round.forEach(function (m) {
+                    if (m.status === 'live') { live[m.a] = true; live[m.b] = true; }
+                });
+            });
+            var champion = '';
+            if (tnFinished() && tnState.places) {
+                champion = Object.keys(tnState.places).find(function (uid) { return tnState.places[uid] === 1; }) || '';
+            }
+            return list.map(function (p) {
+                var status = p.forfeited ? 'Forfeited'
+                    : p.out ? 'Out'
+                    : String(p.userId) === String(champion) ? 'Champion'
+                    : live[p.userId] ? 'Playing'
+                    : tnFinished() ? '' : 'Waiting';
+                var cls = 'tn-side__player' + (p.out || p.forfeited ? ' is-out' : '')
+                    + (String(p.userId) === String(selfUserId) ? ' is-self' : '');
+                var initial = tnEsc(String(p.name || '?').charAt(0).toUpperCase());
+                var avatar = p.avatarUrl
+                    ? '<img src="' + tnEsc(p.avatarUrl) + '" alt="" referrerpolicy="no-referrer">'
+                    : initial;
+                return '<li class="' + cls + '"><span class="tn-side__avatar">' + avatar + '</span>' +
+                    '<span class="tn-side__name">' + tnEsc(p.name || 'Player') + '</span>' +
+                    '<span class="tn-side__status">' + tnEsc(status) + '</span></li>';
+            }).join('');
+        }
+
+        function tnEnsureSidebar() {
+            if (!statsView) return null;
+            var side = document.getElementById('tn-side');
+            if (side) return side;
+            side = document.createElement('aside');
+            side.id = 'tn-side';
+            side.className = 'tn-side';
+            side.innerHTML =
+                '<div class="tn-side__head">' +
+                    '<span class="material-symbols-outlined">emoji_events</span>' +
+                    '<span id="tn-side-name" class="tn-side__title">Tournament</span>' +
+                '</div>' +
+                '<div id="tn-side-series"></div>' +
+                '<p id="tn-side-status" class="tn-side__note"></p>' +
+                '<button id="tn-side-bracket-btn" type="button" class="tn-side__btn">' +
+                    '<span class="material-symbols-outlined">timeline</span>Bracket</button>' +
+                '<div class="tn-side__label">Players</div>' +
+                '<ul id="tn-side-players" class="tn-side__players"></ul>';
+            statsView.appendChild(side);
+            side.querySelector('#tn-side-bracket-btn').addEventListener('click', tnOpenBracket, { signal: signal });
+            return side;
+        }
+
+        function tnPaintSidebar() {
+            if (!tournamentId) return;
+            var side = tnEnsureSidebar();
+            if (!side) return;
+            var name = document.getElementById('tn-side-name');
+            if (name) name.textContent = (tnState && tnState.roomName) || 'Tournament';
+            var series = document.getElementById('tn-side-series');
+            if (series) series.innerHTML = tnScoreHtml();
+            var status = document.getElementById('tn-side-status');
+            if (status) {
+                var text = tnStatusText();
+                status.textContent = text;
+                status.classList.toggle('hidden', !text);
+            }
+            var list = document.getElementById('tn-side-players');
+            if (list) list.innerHTML = tnPlayerRows();
+            var raceLabel = document.getElementById('stats-race-label');
+            if (raceLabel && tnSeries) {
+                raceLabel.textContent = 'Tournament · Game ' + (Number(tnSeries.game) || 1);
+            }
+        }
+
+        function tnPaintButtons() {
+            var button = document.getElementById('rematch-btn');
+            var label = document.getElementById('rematch-btn-label');
+            var leaveLabel = document.querySelector('#leave-dual-btn > span');
+            var seriesOver = !tnSeries || !!tnSeries.done || tnFinished();
+            if (button) {
+                button.classList.toggle('hidden', seriesOver);
+                var disabled = !!selfRematchVoted;
+                button.disabled = disabled;
+                if (disabled) button.setAttribute('aria-disabled', 'true');
+                else button.removeAttribute('aria-disabled');
+            }
+            if (label && !seriesOver) {
+                var text = 'Next game' + (rematchVotes > 0 ? ' (' + rematchVotes + '/2)' : '');
+                var at = Number(tnSeries.nextGameAt) || 0;
+                if (at) text += ' · ' + Math.max(0, Math.ceil((at - Date.now()) / 1000)) + 's';
+                label.textContent = text;
+            }
+            if (leaveLabel) {
+                var alive = !tnIsOut() && !tnFinished();
+                leaveLabel.textContent = !alive ? 'Leave'
+                    : (tnLeaveArmed > Date.now() ? 'Click again to forfeit' : 'Leave tournament');
+            }
+        }
+
+        function tnPaint() {
+            if (!tournamentId) return;
+            tnPaintSidebar();
+            tnPaintButtons();
+            var modal = document.getElementById('tn-bracket-modal');
+            if (modal && !modal.classList.contains('hidden')) tnRenderBracket();
+        }
+
+        function tnStartTicker() {
+            if (tnTicker) return;
+            tnTicker = setInterval(function () {
+                if (state === 'finished') tnPaintButtons();
+            }, 500);
+        }
+
+        function tnEnsureBracketModal() {
+            var modal = document.getElementById('tn-bracket-modal');
+            if (modal) return modal;
+            modal = document.createElement('div');
+            modal.id = 'tn-bracket-modal';
+            modal.className = 'tn-modal hidden';
+            modal.innerHTML =
+                '<div class="tn-modal__panel">' +
+                    '<div class="tn-modal__head">' +
+                        '<span id="tn-modal-title" class="tn-modal__title">Bracket</span>' +
+                        '<button type="button" class="tn-modal__close" aria-label="Close">' +
+                            '<span class="material-symbols-outlined">close</span></button>' +
+                    '</div>' +
+                    '<div id="tn-modal-winner" class="tn-modal__winner hidden"></div>' +
+                    '<div id="tn-modal-prizes"></div>' +
+                    '<div id="tn-modal-bracket" class="ut-bracket-scroll"></div>' +
+                    '<div id="tn-modal-actions" class="tn-modal__actions hidden">' +
+                        '<button type="button" data-tn-act="leave" class="tn-side__btn">Leave</button>' +
+                    '</div>' +
+                '</div>';
+            document.body.appendChild(modal);
+            modal.addEventListener('click', function (event) {
+                if (event.target === modal || event.target.closest('.tn-modal__close')) {
+                    modal.classList.add('hidden');
+                    return;
+                }
+                var act = event.target.closest('[data-tn-act]');
+                if (act && act.getAttribute('data-tn-act') === 'leave') tnGoHome();
+            }, { signal: signal });
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
+                    event.stopPropagation();
+                    modal.classList.add('hidden');
+                }
+            }, { signal: signal, capture: true });
+            return modal;
+        }
+
+        function tnRenderBracket() {
+            var api = window.usertypoTournamentBracket;
+            var modal = tnEnsureBracketModal();
+            var title = modal.querySelector('#tn-modal-title');
+            if (title) title.textContent = (tnState && tnState.roomName) || 'Bracket';
+            var prizes = modal.querySelector('#tn-modal-prizes');
+            if (prizes) prizes.innerHTML = api && tnState ? api.payoutsHtml(tnState) : '';
+            var box = modal.querySelector('#tn-modal-bracket');
+            if (api && box) api.render(box, tnState, selfUserId);
+            var winner = modal.querySelector('#tn-modal-winner');
+            var actions = modal.querySelector('#tn-modal-actions');
+            var done = tnFinished();
+            if (winner) {
+                winner.classList.toggle('hidden', !done);
+                if (done) {
+                    var champ = Object.keys(tnState.places || {}).find(function (uid) { return tnState.places[uid] === 1; });
+                    var mine = Number(tnState.payouts && tnState.payouts[selfUserId]) || 0;
+                    winner.innerHTML = '<span class="material-symbols-outlined">emoji_events</span>' +
+                        '<div><b>' + (String(champ) === String(selfUserId) ? 'You won the tournament!' : tnEsc(tnPlayerName(champ)) + ' won the tournament') + '</b>' +
+                        (mine > 0 ? '<div>You won ' + coinHtml(mine) + '</div>' : '') + '</div>';
+                }
+            }
+            if (actions) actions.classList.toggle('hidden', !done && !tnIsOut());
+        }
+
+        function tnOpenBracket() {
+            var modal = tnEnsureBracketModal();
+            tnRenderBracket();
+            modal.classList.remove('hidden');
+            if (!tnState) tnRefreshState();
+        }
+
+        function tnRefreshState() {
+            if (!tournamentId || !window.usertypoMultiplayer || typeof window.usertypoMultiplayer.getTournament !== 'function') {
+                return Promise.resolve();
+            }
+            return window.usertypoMultiplayer.getTournament(tournamentId).then(function (res) {
+                if (res && res.tournament) tnApplyState(res.tournament);
+            }).catch(function () { /* the relay keeps us updated */ });
+        }
+
+        function tnApplyState(next) {
+            if (!next || String(next.tournamentId || next.roomId) !== String(tournamentId)) return;
+            tnState = next;
+            tnPaint();
+            if (tnFinished() && !tnFinishedShown) {
+                tnFinishedShown = true;
+                tnOpenBracket();
+            }
+        }
+
+        function tnApplySeries(next) {
+            if (!next || String(next.roomId) !== String(roomId)) return;
+            var wasDone = !!(tnSeries && tnSeries.done);
+            tnSeries = next;
+            if (next.nextGameAt == null || next.done) {
+                // New game or series over: votes reset with it.
+                if (!next.nextGameAt) { rematchVotes = 0; selfRematchVoted = false; }
+            }
+            tnPaint();
+            if (next.done && !wasDone) {
+                tnRefreshState();
+                if (String(next.winnerId) !== String(selfUserId)) {
+                    if (window.usertypoNotifications) {
+                        window.usertypoNotifications.showToast('You are out of the tournament.', 'flag');
+                    }
+                } else if (state !== 'finished' && state !== 'waiting-result') {
+                    // Won before any results (walkover / opponent left pre-race): wait on the bracket.
+                    tnGoToTournamentPage('Your opponent left. You go through.');
+                }
+            }
+        }
+
+        function tnGoToTournamentPage(toast) {
+            if (tnNavigating) return;
+            tnNavigating = true;
+            closingDual = true;
+            if (toast && window.usertypoNotifications) window.usertypoNotifications.showToast(toast, 'emoji_events');
+            if (window.usertypoMultiplayer && typeof window.usertypoMultiplayer.navigateToTournament === 'function') {
+                window.usertypoMultiplayer.navigateToTournament(tournamentId);
+            } else if (typeof window.navigateTo === 'function') {
+                window.navigateTo('/tournament?t=' + encodeURIComponent(tournamentId));
+            }
+        }
+
+        function tnGoHome() {
+            if (tnNavigating) return;
+            tnNavigating = true;
+            closingDual = true;
+            if (typeof window.navigateTo === 'function') window.navigateTo('/multiplayer');
+        }
+
+        /** Leave button: out or finished = go; still in = click twice to forfeit. */
+        async function tnLeave() {
+            if (tnIsOut() || tnFinished()) {
+                tnGoHome();
+                return;
+            }
+            if (tnLeaveArmed < Date.now()) {
+                tnLeaveArmed = Date.now() + 4000;
+                tnPaintButtons();
+                if (window.usertypoNotifications) {
+                    window.usertypoNotifications.showToast('Leaving forfeits the tournament. No refund.', 'warning');
+                }
+                setTimeout(tnPaintButtons, 4100);
+                return;
+            }
+            tnLeaveArmed = 0;
+            closingDual = true;
+            try {
+                await window.usertypoMultiplayer.forfeitTournament(tournamentId);
+            } catch (_) { /* ignore */ }
+            tnGoHome();
+        }
+
+        function tnOnMatchReady(payload) {
+            if (!payload || String(payload.tournamentId) !== String(tournamentId)) return;
+            if (String(payload.roomId) === String(roomId) || tnNavigating) return;
+            tnNavigating = true;
+            closingDual = true;
+            if (window.usertypoNotifications) {
+                window.usertypoNotifications.showToast('Your next match is ready.', 'emoji_events');
+            }
+            setTimeout(function () {
+                if (window.usertypoMultiplayer && typeof window.usertypoMultiplayer.navigateToSeries === 'function') {
+                    window.usertypoMultiplayer.navigateToSeries(payload.roomId, tournamentId);
+                } else if (typeof window.navigateTo === 'function') {
+                    window.navigateTo('/dual?room=' + encodeURIComponent(payload.roomId) + '&tournament=' + encodeURIComponent(tournamentId));
+                }
+            }, 2000);
+        }
+
+        function tnBindEvents() {
+            if (!tournamentId) return;
+            window.usertypoTournamentFocus = tournamentId;
+            tnStartTicker();
+            listen('race-series', function (event) { tnApplySeries(event.detail); });
+            listen('tournament-state', function (event) { tnApplyState(event.detail); });
+            listen('tournament-finished', function (event) { tnApplyState(event.detail); });
+            listen('tournament-match-ready', function (event) { tnOnMatchReady(event.detail); });
+            listen('race-finished', function () { setTimeout(tnPaint, 0); });
+            listen('race-rematch-state', function () { tnPaintButtons(); });
+            listen('race-rematch-start', function () { tnPaintButtons(); });
+        }
+
         function bindEvents() {
+            tnBindEvents();
             listen('race-countdown', function (event) {
                 var payload = event.detail;
                 if (!Array.isArray(payload) || payload[0] !== roomId) return;
@@ -3810,7 +4187,7 @@
                 if (typeof window.navigateTo === 'function') window.navigateTo('/multiplayer');
                 return;
             }
-            if (isReloadNavigation()) {
+            if (isReloadNavigation() && !tournamentId) {
                 redirectAfterRefresh();
                 return;
             }
@@ -3845,6 +4222,10 @@
                 players = response.room && response.room.players || [];
                 bot = response.room && response.room.bot || null;
                 matchReason = response.room && response.room.reason || '';
+                if (tournamentId) {
+                    if (response.room && response.room.series) tnSeries = Object.assign({ roomId: roomId }, response.room.series);
+                    tnRefreshState();
+                }
                 selfUserId = window.usertypoMultiplayer.getReadyState()
                     && window.usertypoMultiplayer.getReadyState().userId || getLocalUserId();
                 var joinedSelf = players.find(function (player) { return player.userId === selfUserId; });
@@ -3882,8 +4263,9 @@
                 prepareWaitingTestView();
             } catch (error) {
                 markDualMembership(false);
-                showMessage('Could not join duel', error.message);
+                showMessage(tournamentId ? 'Could not join the match' : 'Could not join duel', error.message);
                 setTimeout(function () {
+                    if (tournamentId) { tnGoToTournamentPage(); return; }
                     if (typeof window.navigateTo === 'function') window.navigateTo('/multiplayer');
                 }, 1800);
             }
@@ -3896,6 +4278,11 @@
             clearInterval(updateTimer);
             stopCursorSync();
             stopLocalBotTimer();
+            if (tnTicker) clearInterval(tnTicker);
+            tnTicker = null;
+            if (tournamentId && window.usertypoTournamentFocus === tournamentId) window.usertypoTournamentFocus = '';
+            var tnModal = document.getElementById('tn-bracket-modal');
+            if (tnModal) tnModal.remove();
             if (opponentAnimationFrame) cancelAnimationFrame(opponentAnimationFrame);
             opponentAnimationFrame = null;
             // Always leave so dual membership cannot stick after navigating away.

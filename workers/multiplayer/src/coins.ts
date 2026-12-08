@@ -123,3 +123,26 @@ export function roomPayouts(pot: number, ranking: string[], paying: Set<string>)
   if (unfilled > 0 && first !== undefined && paying.has(first)) out[first] = (out[first] || 0) + unfilled;
   return out;
 }
+
+// ---- Tournament entry locks (coins stay in the wallet but can't be spent) ----
+
+export function lockEntry(env: Env, lockKey: string, userId: string, amount: number): Promise<HoldResult> {
+  return rpc<HoldResult>(env, 'lock_set', { p_lock_key: lockKey, p_user_id: userId, p_amount: amount });
+}
+
+export function releaseEntry(env: Env, lockKey: string, userId: string): Promise<{ ok: boolean }> {
+  return rpc(env, 'lock_release', { p_lock_key: lockKey, p_user_id: userId });
+}
+
+export function releaseAllEntries(env: Env, lockKey: string): Promise<{ ok: boolean }> {
+  return rpc(env, 'lock_release_all', { p_lock_key: lockKey });
+}
+
+export function touchEntries(env: Env, lockKey: string): Promise<unknown> {
+  return rpc(env, 'lock_touch', { p_lock_key: lockKey });
+}
+
+/** Bracket set: the locked entry becomes a held stake. */
+export function entryToStake(env: Env, lockKey: string, userId: string, matchKey: string): Promise<HoldResult> {
+  return rpc<HoldResult>(env, 'lock_to_stake', { p_lock_key: lockKey, p_user_id: userId, p_match_key: matchKey });
+}

@@ -4,7 +4,10 @@
  * drag near them; rooms also get a number box on the right for an exact amount.
  *
  * Public API: window.usertypoStake
- *   mount(container, { kind: 'duel'|'room', value, onChange }) -> { get, set, refresh, destroy }
+ *   mount(container, { kind: 'duel'|'room'|'tournament', value, onChange, allowance })
+ *     -> { get, set, refresh, destroy }
+ *     tournament: slider to 1000, number box up to 10000. allowance = coins of the
+ *     player's own entry lock to count as spendable (host editing their tournament).
  *   coin(amount, size)   -> HTML: coin icon + amount
  *   message(code)        -> friendly text for a server stake_* error, or ''
  *   eligibility()        -> { ok, reason: ''|'guest'|'level', level, coins }
@@ -15,6 +18,8 @@
 (function () {
     var MIN_LEVEL = 3;
     var MAX = 1000;
+    /** Tournaments: the box goes past the slider, up to this. */
+    var TOURNAMENT_MAX = 10000;
     var STEP = 10;
     var SNAPS = [0, 100, 500, 1000];
     /** Within this many coins of a snap point, the slider locks onto it. */
@@ -43,7 +48,8 @@
             : null;
         var level = prog && prog.level ? Number(prog.level) : 1;
         var wallet = window.usertypoWallet && window.usertypoWallet.getCached ? window.usertypoWallet.getCached() : null;
-        var coins = wallet ? toInt(wallet.coins) : 0;
+        // Coins locked for a tournament waiting room can't be staked anywhere else.
+        var coins = wallet ? Math.max(0, toInt(wallet.coins) - toInt(wallet.locked)) : 0;
         if (level < MIN_LEVEL) return { ok: false, reason: 'level', level: level, coins: coins };
         return { ok: true, reason: '', level: level, coins: coins };
     }
@@ -71,8 +77,8 @@
      * Duels: always one of 0 / 100 / 500 / 1000. Rooms: round to the step, keep in
      * 0..MAX, and lock onto a nearby snap point while dragging.
      */
-    function normalize(n, snap, duel) {
-        n = Math.max(0, Math.min(MAX, Math.round(toInt(n) / STEP) * STEP));
+    function normalize(n, snap, duel, max) {
+        n = Math.max(0, Math.min(max || MAX, Math.round(toInt(n) / STEP) * STEP));
         if (duel) return nearestSnap(n);
         if (snap) {
             for (var i = 0; i < SNAPS.length; i += 1) {
@@ -85,9 +91,12 @@
     function mount(container, opts) {
         if (!container) return null;
         var o = opts || {};
-        var kind = o.kind === 'room' ? 'room' : 'duel';
+        var kind = o.kind === 'room' || o.kind === 'tournament' ? o.kind : 'duel';
         var isDuel = kind === 'duel';
-        var value = normalize(o.value, false, isDuel);
+        var hasBox = kind !== 'duel';
+        var boxMax = kind === 'tournament' ? TOURNAMENT_MAX : MAX;
+        var allowance = toInt(o.allowance);
+        var value = normalize(o.value, false, isDuel, boxMax);
         if (container.__utStake) container.__utStake.destroy();
         container.innerHTML = '';
         container.classList.add('ut-stake');
@@ -128,11 +137,11 @@
 
         // Right side: an exact-amount box for rooms, the amount itself for duels.
         var right;
-        if (kind === 'room') {
+        if (hasBox) {
             right = document.createElement('input');
             right.type = 'number';
             right.min = '0';
-            right.max = String(MAX);
+            right.max = String(boxMax);
             right.step = String(STEP);
             right.setAttribute('aria-label', 'Entry in coins');
             right.className = 'ut-stake__custom bg-black/20 border border-white/10 rounded-lg px-2 py-1.5 text-sm text-white text-center focus:outline-none focus:border-primary/60';
@@ -151,15 +160,16 @@
         function cap() {
             var el = eligibility();
             if (!el.ok) return 0;
+            el.coins += allowance;
             if (isDuel) {
                 // Highest of the four values this player can afford.
                 return SNAPS.filter(function (s) { return s <= el.coins; }).pop() || 0;
             }
-            return Math.min(MAX, Math.floor(el.coins / STEP) * STEP);
+            return Math.min(boxMax, Math.floor(el.coins / STEP) * STEP);
         }
 
         function paintFill() {
-            var fraction = value / MAX;
+            var fraction = Math.min(1, value / MAX);
             // Same fill math as the Settings sliders (thumb-centred).
             slider.style.backgroundSize = 'calc(6px + ' + (fraction * 100) + '% - ' + (fraction * 12) + 'px) 4px, 100% 4px';
         }
@@ -169,14 +179,14 @@
             var limit = cap();
             if (value > limit) value = limit;
             slider.disabled = !el.ok;
-            slider.value = String(value);
+            slider.value = String(Math.min(MAX, value));
             paintFill();
             ticks.querySelectorAll('.ut-stake__tick').forEach(function (t, i) {
                 var n = SNAPS[i];
                 t.classList.toggle('is-active', n === value);
                 t.disabled = !el.ok || n > limit;
             });
-            if (kind === 'room') {
+            if (hasBox) {
                 right.disabled = !el.ok;
                 if (document.activeElement !== right) right.value = String(value);
             } else {
@@ -184,6 +194,10 @@
             }
             if (!el.ok) {
                 hint.textContent = message(el.reason === 'guest' ? 'stake_guest' : 'stake_level');
+            } else if (kind === 'tournament') {
+                hint.textContent = !value
+                    ? 'Free tournament. With an entry: 4 players pay 1st 65%, 2nd 25%; 8 or 16 pay 1st 50%, 2nd 25%, semi-finalists 7.5% each.'
+                    : 'Locked in your wallet while you wait, taken when the bracket is set. 10% fee.';
             } else if (!value) {
                 hint.textContent = kind === 'room'
                     ? 'Free room. With an entry, the pool pays 1st 40%, 2nd 30%, 3rd 20%.'
@@ -193,11 +207,11 @@
             } else {
                 hint.textContent = 'Taken when the match starts. Winner gets ' + Math.floor(value * 2 * 0.9).toLocaleString() + ' coins.';
             }
-            if (el.ok && limit < MAX) hint.textContent += ' You have ' + el.coins.toLocaleString() + ' coins.';
+            if (el.ok && limit < boxMax) hint.textContent += ' You can spend ' + (el.coins + allowance).toLocaleString() + ' coins.';
         }
 
         function set(n, snap) {
-            var next = normalize(n, !!snap, isDuel);
+            var next = normalize(n, !!snap, isDuel, boxMax);
             next = Math.min(next, cap());
             var changed = next !== value;
             value = next;
@@ -208,7 +222,7 @@
         slider.addEventListener('input', function () {
             set(slider.value, true);
         });
-        if (kind === 'room') {
+        if (hasBox) {
             right.addEventListener('change', function () { set(right.value, false); });
             right.addEventListener('keydown', function (e) {
                 if (e.key === 'Enter') {
@@ -232,6 +246,7 @@
         var api = {
             get: function () { return value; },
             set: function (n) { set(n, false); },
+            setAllowance: function (n) { allowance = toInt(n); render(); },
             refresh: render,
             destroy: function () { window.removeEventListener('usertypo:wallet-updated', onWallet); },
         };
@@ -242,6 +257,7 @@
     window.usertypoStake = {
         MIN_LEVEL: MIN_LEVEL,
         MAX: MAX,
+        TOURNAMENT_MAX: TOURNAMENT_MAX,
         SNAPS: SNAPS,
         mount: mount,
         coin: coin,

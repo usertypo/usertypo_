@@ -294,12 +294,15 @@
                 }
             }
         });
-        on(window, 'usertypo:multiplayer:room-state', function () {
+        function onRoomState() {
             updateCount();
             // A new room id (first join, or room recreated): start fresh.
             if (loadedFor && loadedFor !== roomId()) { messages = []; loadedFor = ''; render(true); }
             loadHistory();
-        });
+        }
+        on(window, 'usertypo:multiplayer:room-state', onRoomState);
+        // Tournament waiting rooms use the same chat.
+        on(window, 'usertypo:multiplayer:tournament-state', onRoomState);
         on(window, 'usertypo:multiplayer:room-closed', function () {
             messages = [];
             loadedFor = '';

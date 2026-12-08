@@ -59,15 +59,23 @@ window.usertypoFirstBarVisit = (function () {
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
-            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=4'));
+            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=5'));
             jobs.push(loadScriptOnce('js/pages/room-race.js?v=89'));
+        }
+        if (path === '/tournament') {
+            jobs.push(loadScriptOnce('js/ui/room-chat.js?v=5'));
+            jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=1'));
+            jobs.push(loadScriptOnce('js/pages/tournament.js?v=1'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
             if (dualParams.get('local') === 'bot') {
                 jobs.push(loadScriptOnce('js/multiplayer/local-prompt.js?v=5'));
             }
-            jobs.push(loadScriptOnce('js/pages/dual-race.js?v=119'));
+            if (dualParams.get('tournament')) {
+                jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=1'));
+            }
+            jobs.push(loadScriptOnce('js/pages/dual-race.js?v=120'));
         }
         if (path === '/userstats') {
             jobs.push(loadScriptOnce('js/api/performance-chart.js?v=11'));
@@ -142,6 +150,14 @@ window.usertypoFirstBarVisit = (function () {
             navId: null,
             compact: true,
             typingLayout: true,
+        },
+        '/tournament': {
+            page: 'pages/tournament.html',
+            title: 'Tournament | usertypo_',
+            description: 'Multiplayer typing tournament on usertypo_.',
+            robots: 'noindex, nofollow',
+            navId: null,
+            compact: true,
         },
         '/dual': {
             page: 'pages/dual.html',
@@ -242,6 +258,7 @@ window.usertypoFirstBarVisit = (function () {
         'friends.html': '/friends',
         'room.html': '/room',
         'dual.html': '/dual',
+        'tournament.html': '/tournament',
         'leaderboards.html': '/leaderboards',
         'community.html': '/community',
         'admin.html': '/admin',
@@ -717,21 +734,22 @@ window.usertypoFirstBarVisit = (function () {
      * Synchronous on purpose: a starting match calls this and then drives the race view
      * straight away.
      */
-    function restoreDockedRoom(dock, container, routeConfig) {
+    function restoreDockedRoom(dock, container, routeConfig, dockPath) {
+        dockPath = dockPath || '/room';
         var roomStyle = dock.restore({ container: container });
         if (activePageStyleEl && activePageStyleEl !== roomStyle) activePageStyleEl.remove();
         activePageStyleEl = roomStyle || null;
         var appBodyForRoute = document.getElementById('app-body');
         if (appBodyForRoute) appBodyForRoute.classList.remove('home-free-scroll');
         document.title = routeConfig.title;
-        updateDocumentSeo('/room', routeConfig);
+        updateDocumentSeo(dockPath, routeConfig);
         updateNavActive(routeConfig.navId);
         updateShellFooter(routeConfig);
         updateShellHeader(routeConfig);
         updateShellLayout(routeConfig);
         window.scrollTo(0, 0);
-        updateBackToTop('/room');
-        currentRoutePath = '/room';
+        updateBackToTop(dockPath);
+        currentRoutePath = dockPath;
         currentRouteUrl = window.location.pathname + window.location.search;
         // Settings only, not reinitializeSharedModules: its language init can restart the
         // home test later, which would land in the middle of a starting race.
@@ -889,15 +907,17 @@ window.usertypoFirstBarVisit = (function () {
         var container = getPageContainer();
         var spaContent = document.getElementById('spa-content');
 
-        // Room dock: leaving /room from the lobby or results keeps the room running in a
-        // mini window; coming back to /room puts that same room back on the page.
+        // Room dock: leaving /room (or a tournament's waiting room) keeps it running in a
+        // mini window; coming back to the same URL puts it back on the page.
         var dock = window.usertypoRoomDock;
+        var DOCK_PATHS = ['/room', '/tournament'];
         if (dock && container) {
-            if (path === '/room' && dock.isActive()) {
+            var dockedPath = typeof dock.getPath === 'function' ? dock.getPath() : '/room';
+            if (DOCK_PATHS.indexOf(path) >= 0 && dock.isActive() && dockedPath === path) {
                 if (routeConfig && dock.matchesSearch(window.location.search)) {
                     cleanupShellState();
                     try {
-                        restoreDockedRoom(dock, container, routeConfig);
+                        restoreDockedRoom(dock, container, routeConfig, path);
                     } catch (e) {
                         console.error('Room restore failed:', e);
                     }
@@ -911,7 +931,7 @@ window.usertypoFirstBarVisit = (function () {
                 }
                 // A different room: leave the docked one, then open the new one.
                 dock.dispose();
-            } else if (currentRoutePath === '/room' && path !== '/room' && dock.canMinimize()) {
+            } else if (DOCK_PATHS.indexOf(currentRoutePath) >= 0 && path !== currentRoutePath && dock.canMinimize()) {
                 if (dock.minimize({ container: container, styleEl: activePageStyleEl, url: currentRouteUrl })) {
                     activePageStyleEl = null;
                 }

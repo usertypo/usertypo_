@@ -29,7 +29,29 @@ import {
   refundStake,
   roomPayouts,
   settleStakes,
+  lockEntry,
+  releaseEntry,
+  releaseAllEntries,
+  touchEntries,
+  entryToStake,
 } from './coins';
+import {
+  SERIES_JOIN_MS,
+  SERIES_MAX_TIES,
+  SERIES_NEXT_GAME_MS,
+  TOURNAMENT_KEEP_MS,
+  TOURNAMENT_START_SECONDS,
+  buildBracket,
+  normalizeBestOf,
+  normalizeTournamentSize,
+  normalizeTournamentStake,
+  randomPick,
+  tournamentPayouts,
+  winsNeeded,
+  type SeriesData,
+  type TMatch,
+  type TournamentData,
+} from './tournament';
 
 type RoomState = 'waiting' | 'countdown' | 'racing' | 'finished' | 'disposed';
 
@@ -120,6 +142,10 @@ interface Room {
   stakeSettled?: boolean;
   /** Paid matches: last round's payout (for players who reconnect on the results screen). */
   lastPayout?: StakePayout | null;
+  /** type 'tournament': bracket and phase. */
+  tournament?: TournamentData;
+  /** type 'tmatch' (one tournament series): score and links back to the tournament. */
+  series?: SeriesData;
 }
 
 /** What happened to a paid round's coins. paid = userId -> coins won. */
@@ -195,6 +221,11 @@ interface PublicRoomListing {
   memberIds: string[];
   createdAt: number;
   updatedAt: number;
+  /** 'room' (default) or 'tournament'. */
+  kind?: string;
+  size?: number;
+  bestOf?: number;
+  closesAt?: number;
 }
 
 /** Public room entries with no online member are dropped after this long. */
@@ -213,7 +244,10 @@ const ROOM_BOT_NAMES = [
   'TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace',
 ];
 
-const LOBBY_RELAY_EVENTS = new Set(['room:match-starting', 'room:closed', 'wallet:changed']);
+const LOBBY_RELAY_EVENTS = new Set([
+  'room:match-starting', 'room:closed', 'room:kicked', 'wallet:changed',
+  'tournament:state', 'tournament:countdown', 'tournament:match-ready', 'tournament:finished', 'tournament:removed',
+]);
 
 function shortId(bytes = 9): string {
   const arr = new Uint8Array(bytes);
@@ -500,7 +534,7 @@ export class MultiplayerHub implements DurableObject {
   private markRoomActivity() {
     if (this.role !== 'race') return;
     const room = this.boundRoomId ? this.rooms.get(this.boundRoomId) : undefined;
-    if (!room || room.type !== 'custom' || room.state === 'disposed') return;
+    if (!room || (room.type !== 'custom' && room.type !== 'tournament') || room.state === 'disposed') return;
     const now = Date.now();
     const previous = room.lastActivityAt || 0;
     room.lastActivityAt = now;
@@ -510,17 +544,28 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private scheduleInactivityCheck(room: Room, delayMs = LIMITS.roomInactivityMs) {
-    if (room.type !== 'custom') return;
+    if (room.type !== 'custom' && room.type !== 'tournament') return;
     void this.scheduleAlarm(Math.max(1000, delayMs), { kind: 'room-inactivity', roomId: room.id });
   }
 
   private async handleInactivityCheck(roomId: string) {
     const room = this.rooms.get(roomId);
-    if (!room || room.type !== 'custom' || room.state === 'disposed') return;
+    if (!room || room.state === 'disposed') return;
+    if (room.type !== 'custom' && room.type !== 'tournament') return;
+    // Tournaments only close for inactivity while they wait for players.
+    if (room.type === 'tournament' && room.tournament?.phase !== 'waiting') return;
     const last = room.lastActivityAt || room.createdAt || Date.now();
     const idleFor = Date.now() - last;
     if (idleFor < LIMITS.roomInactivityMs) {
+      if (room.type === 'tournament' && this.roomStake(room)) {
+        this.ctx.waitUntil(touchEntries(this.env, this.tournamentLockKey(room)).catch(() => undefined));
+      }
       this.scheduleInactivityCheck(room, LIMITS.roomInactivityMs - idleFor);
+      return;
+    }
+    if (room.type === 'tournament') {
+      await this.closeTournament(room, 'inactivity');
+      await this.persist();
       return;
     }
     const userIds = this.remainingCustomPlayers(room).map((p) => p.userId);
@@ -534,7 +579,7 @@ export class MultiplayerHub implements DurableObject {
   /** Race DO: push this room's public summary to the lobby whenever it changes. */
   private syncPublicRoomListing() {
     const room = this.boundRoomId ? this.rooms.get(this.boundRoomId) : undefined;
-    if (!room || room.type !== 'custom' || !room.isPublic || room.state === 'disposed') return;
+    if (!room || (room.type !== 'custom' && room.type !== 'tournament') || !room.isPublic || room.state === 'disposed') return;
     const host = room.players[room.hostUserId];
     const memberIds = Object.values(room.players)
       .filter((p) => p.status !== 'left')
@@ -552,7 +597,15 @@ export class MultiplayerHub implements DurableObject {
       createdAt: room.createdAt,
       updatedAt: Date.now(),
     };
-    const key = JSON.stringify({ ...entry, updatedAt: 0 });
+    if (room.type === 'tournament' && room.tournament) {
+      entry.kind = 'tournament';
+      entry.size = room.tournament.size;
+      entry.bestOf = room.tournament.bestOf;
+      entry.closesAt = (room.lastActivityAt || room.createdAt) + LIMITS.roomInactivityMs;
+      // Only waiting tournaments are listed; anything else hides it in the lobby.
+      if (room.tournament.phase !== 'waiting') entry.state = 'racing';
+    }
+    const key = JSON.stringify({ ...entry, updatedAt: 0, closesAt: 0 });
     if (key === this.lastPublicListingKey) return;
     this.lastPublicListingKey = key;
     this.ctx.waitUntil(this.lobbyStub().fetch('https://lobby-do/internal/public-room-upsert', {
@@ -565,7 +618,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   /** Lobby: public rooms visible to clients (drops long-abandoned entries). */
-  private serializePublicRooms() {
+  private serializePublicRooms(kind = 'room') {
     const now = Date.now();
     const rows: Array<{
       roomId: string;
@@ -577,11 +630,33 @@ export class MultiplayerHub implements DurableObject {
       players: number;
       state: RoomState;
       createdAt: number;
+      size?: number;
+      bestOf?: number;
+      closesAt?: number;
     }> = [];
     for (const entry of [...this.publicRooms.values()]) {
       const anyOnline = entry.memberIds.some((uid) => this.isOnline(uid));
       if (!anyOnline) {
         if (now - entry.updatedAt > PUBLIC_ROOM_STALE_MS) this.publicRooms.delete(entry.roomId);
+        continue;
+      }
+      if ((entry.kind || 'room') !== kind) continue;
+      if (kind === 'tournament') {
+        if (entry.state !== 'waiting') continue;
+        rows.push({
+          roomId: entry.roomId,
+          roomCode: entry.roomCode,
+          roomName: entry.roomName,
+          hostName: entry.hostName,
+          config: serializeConfig(entry.config),
+          maxPlayers: entry.maxPlayers,
+          players: entry.occupiedSlots,
+          state: entry.state,
+          createdAt: entry.createdAt,
+          size: entry.size || entry.maxPlayers,
+          bestOf: entry.bestOf || 1,
+          closesAt: entry.closesAt || 0,
+        });
         continue;
       }
       rows.push({
@@ -608,6 +683,7 @@ export class MultiplayerHub implements DurableObject {
 
   private broadcastPublicRooms() {
     this.broadcastAll('room:listings', this.serializePublicRooms());
+    this.broadcastAll('tournament:listings', this.serializePublicRooms('tournament'));
   }
 
   private upsertPublicRoom(entry: PublicRoomListing) {
@@ -667,7 +743,15 @@ export class MultiplayerHub implements DurableObject {
       this.removeListing(payload.listingId);
     } else if (payload.kind === 'room-join-expire' && payload.roomId) {
       const room = this.rooms.get(payload.roomId);
-      if (room && room.state === 'waiting') this.disposeRoom(payload.roomId);
+      if (room && room.type === 'tmatch') await this.seriesJoinExpired(room);
+      else if (room && room.state === 'waiting') this.disposeRoom(payload.roomId);
+    } else if (payload.kind === 'tournament-fill' && payload.roomId) {
+      const room = this.rooms.get(payload.roomId);
+      if (room) await this.maybeStartTournament(room);
+    } else if (payload.kind === 'tournament-start' && payload.roomId) {
+      await this.handleTournamentStart(payload.roomId);
+    } else if (payload.kind === 'tmatch-next' && payload.roomId) {
+      await this.seriesNextGame(payload.roomId);
     } else if (payload.kind === 'room-dispose' && payload.roomId) {
       this.disposeRoom(payload.roomId);
     } else if (payload.kind === 'countdown-tick' && payload.roomId) {
@@ -703,7 +787,12 @@ export class MultiplayerHub implements DurableObject {
     if (!room || room.state === 'disposed') return;
     const player = room.players[userId];
     if (!player || player.status === 'left') return;
-    if (room.type === 'custom') {
+    if (room.type === 'tournament') {
+      // Only the waiting room needs a live connection; later the players are in their series.
+      if (room.tournament?.phase === 'waiting') {
+        await this.tournamentLeave(room, userId, 'offline');
+      }
+    } else if (room.type === 'custom') {
       await this.handleCustomRaceLeave(userId, room, true);
     } else {
       await this.handleDualRaceLeave(room, userId);
@@ -758,7 +847,9 @@ export class MultiplayerHub implements DurableObject {
         if (player.lastSnapshotAt == null) player.lastSnapshotAt = 0;
         if (player.lastCursorAt == null) player.lastCursorAt = 0;
       }
-      if (room.type !== 'custom') {
+      if (room.type === 'tmatch') {
+        this.scheduleAlarm(SERIES_JOIN_MS, { kind: 'room-join-expire', roomId: room.id });
+      } else if (room.type !== 'custom' && room.type !== 'tournament') {
         this.scheduleAlarm(LIMITS.joinTtlMs, { kind: 'room-join-expire', roomId: room.id });
       } else {
         room.lastActivityAt = Date.now();
@@ -804,14 +895,34 @@ export class MultiplayerHub implements DurableObject {
           percentToNext?: number;
         };
         mobile?: boolean;
+        expectType?: string;
       };
       const userId = String(body.userId || '').trim();
       if (!userId) return Response.json({ ok: false, error: 'invalid_user' }, { status: 400 });
       const room = this.boundRoomId
         ? this.rooms.get(this.boundRoomId)
         : [...this.rooms.values()][0];
-      if (!room || room.type !== 'custom' || room.state === 'disposed') {
-        return Response.json({ ok: false, error: 'room_not_found' }, { status: 404 });
+      const expectType = body.expectType === 'tournament' ? 'tournament' : 'custom';
+      if (!room || room.type !== expectType || room.state === 'disposed') {
+        return Response.json({
+          ok: false,
+          error: expectType === 'tournament' ? 'tournament_not_found' : 'room_not_found',
+        }, { status: 404 });
+      }
+      if (body.profile) {
+        this.profiles.set(userId, {
+          userId,
+          name: String(body.profile.name || 'Player'),
+          avatarUrl: String(body.profile.avatarUrl || ''),
+          level: Number(body.profile.level) || 1,
+          percentToNext: Number(body.profile.percentToNext) || 0,
+        } as Profile);
+      }
+      if (room.type === 'tournament') {
+        const error = await this.tournamentAddPlayer(room, userId, body.mobile === true);
+        if (error) return Response.json({ ok: false, error }, { status: 400 });
+        await this.persist();
+        return Response.json({ ok: true, roomId: room.id, type: room.type });
       }
       if (body.profile) {
         this.profiles.set(userId, {
@@ -912,8 +1023,68 @@ export class MultiplayerHub implements DurableObject {
         memberIds: Array.isArray(entry.memberIds) ? entry.memberIds.map(String) : [],
         createdAt: Number(entry.createdAt) || Date.now(),
         updatedAt: Date.now(),
+        kind: entry.kind === 'tournament' ? 'tournament' : 'room',
+        size: Number(entry.size) || undefined,
+        bestOf: Number(entry.bestOf) || undefined,
+        closesAt: Number(entry.closesAt) || undefined,
       });
       await this.persist();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/tournament-match-done' && request.method === 'POST') {
+      const body = await request.json() as { matchId?: string; winnerId?: string; score?: [number, number]; note?: string };
+      const room = this.rooms.get(this.boundRoomId);
+      if (!room || room.type !== 'tournament') return Response.json({ ok: false, error: 'tournament_not_found' }, { status: 404 });
+      await this.recordSeriesResult(
+        room,
+        String(body.matchId || ''),
+        String(body.winnerId || ''),
+        String(body.note || 'won'),
+        Array.isArray(body.score) ? [Number(body.score[0]) || 0, Number(body.score[1]) || 0] : [0, 0],
+      );
+      await this.persist();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/tournament-state') {
+      const room = this.rooms.get(this.boundRoomId);
+      const userId = String(url.searchParams.get('user') || '');
+      if (!room || room.type !== 'tournament' || !room.players[userId]) {
+        return Response.json({ ok: false, error: 'tournament_not_found' }, { status: 404 });
+      }
+      return Response.json({ ok: true, tournament: this.tournamentPayload(room) });
+    }
+
+    if (url.pathname === '/internal/tournament-forfeit' && request.method === 'POST') {
+      const body = await request.json() as { userId?: string };
+      const room = this.rooms.get(this.boundRoomId);
+      const userId = String(body.userId || '');
+      if (!room || room.type !== 'tournament' || !userId || !room.players[userId]) {
+        return Response.json({ ok: false, error: 'tournament_not_found' }, { status: 404 });
+      }
+      await this.tournamentLeave(room, userId, 'left');
+      await this.persist();
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/tournament-close' && request.method === 'POST') {
+      const room = this.rooms.get(this.boundRoomId);
+      if (room && room.type === 'tournament') {
+        await this.closeTournament(room, 'closed');
+        await this.persist();
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === '/internal/series-forfeit' && request.method === 'POST') {
+      const body = await request.json() as { userId?: string };
+      const room = this.rooms.get(this.boundRoomId);
+      const userId = String(body.userId || '');
+      if (room && room.type === 'tmatch' && userId) {
+        await this.handleDualRaceLeave(room, userId);
+        await this.persist();
+      }
       return Response.json({ ok: true });
     }
 
@@ -924,7 +1095,11 @@ export class MultiplayerHub implements DurableObject {
         ? this.rooms.get(this.boundRoomId)
         : [...this.rooms.values()][0];
       if (room && userId && room.players[userId]) {
-        if (room.state !== 'racing') {
+        if (room.type === 'tournament') {
+          // Starting something else leaves a waiting room; a running bracket keeps its place.
+          if (room.tournament?.phase === 'waiting') await this.tournamentLeave(room, userId, 'left');
+          await this.persist();
+        } else if (room.state !== 'racing') {
           if (room.type === 'custom') {
             const player = room.players[userId];
             if (room.state !== 'finished') await this.refundPlayerStake(room, userId, true);
@@ -1140,6 +1315,7 @@ export class MultiplayerHub implements DurableObject {
           profile,
           listings: this.serializeListings(),
           roomListings: this.serializePublicRooms(),
+          tournamentListings: this.serializePublicRooms('tournament'),
           search: ownListing ? {
             listingId: ownListing.id,
             config: ownListing.config,
@@ -1227,6 +1403,13 @@ export class MultiplayerHub implements DurableObject {
     if (!room.stakeSettled && room.stakeHeld && room.stakeHeld.length) {
       // Room gone before the round was paid out: everyone gets their stake back.
       this.ctx.waitUntil(this.refundRoundStakes(room, true));
+    }
+    if (room.type === 'tournament' && room.tournament && room.tournament.locked.length) {
+      const lockedIds = room.tournament.locked.slice();
+      room.tournament.locked = [];
+      this.ctx.waitUntil(releaseAllEntries(this.env, this.tournamentLockKey(room))
+        .catch(() => undefined)
+        .then(() => this.relayViaLobby('wallet:changed', lockedIds, {})));
     }
     for (const uid of room.allowedUserIds) {
       if (this.userToRoom.get(uid) === roomId) this.userToRoom.delete(uid);
@@ -1482,6 +1665,7 @@ export class MultiplayerHub implements DurableObject {
       state: room.state,
       ...this.potInfo(room),
       payout: room.lastPayout || null,
+      series: room.series || null,
       roundHistory: room.type === 'custom' ? (room.roundHistory || []) : [],
       players: Object.values(room.players).map((p) => ({
         userId: p.userId,
@@ -1542,6 +1726,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private stakeKey(room: Room): string {
+    if (room.type === 'tournament') return `tournament:${room.id}:1`;
     return `${room.type === 'custom' ? 'room' : 'duel'}:${room.id}:${room.stakeRound || 0}`;
   }
 
@@ -1761,6 +1946,7 @@ export class MultiplayerHub implements DurableObject {
       roomCode?: string;
       roomName?: string;
       isPublic?: boolean;
+      tournament?: TournamentData;
     },
   ): Promise<Room> {
     const activeRooms = new Set(this.userToRoom.values()).size;
@@ -1788,7 +1974,8 @@ export class MultiplayerHub implements DurableObject {
       maxPlayers: extra?.maxPlayers || allowedUserIds.length,
       roomName: extra?.roomName || '',
       roomCode: extra?.roomCode || '',
-      isPublic: type === 'custom' && !!extra?.isPublic,
+      isPublic: (type === 'custom' || type === 'tournament') && !!extra?.isPublic,
+      tournament: extra?.tournament,
       bot: extra?.bot || null,
       state: 'waiting',
       createdAt: Date.now(),
@@ -1810,7 +1997,7 @@ export class MultiplayerHub implements DurableObject {
       });
       if (!initRes.ok) throw new Error('race_init_failed');
       for (const uid of allowedUserIds) this.userToRoom.set(uid, id);
-      if (type === 'custom' && room.roomCode) {
+      if (room.roomCode) {
         this.roomCodes.set(room.roomCode, room.id);
       }
       await this.persist();
@@ -2009,6 +2196,7 @@ export class MultiplayerHub implements DurableObject {
     rematchState: [string, number, number, string[]];
     rematchStart?: { roomId: string; reason: string; config: RaceConfig };
   }> {
+    if (room.type === 'tmatch') return this.seriesNextGameVote(room, userId);
     if (room.type === 'custom' || room.state !== 'finished') {
       throw new Error('rematch_unavailable');
     }
@@ -2110,6 +2298,10 @@ export class MultiplayerHub implements DurableObject {
   private async handleDualRaceLeave(room: Room, userId: string) {
     const player = room.players[userId];
     if (!player || player.status === 'left') return;
+    if (room.type === 'tmatch') {
+      await this.seriesPlayerLeft(room, userId);
+      return;
+    }
 
     const priorState = room.state;
     if (priorState === 'waiting' || priorState === 'countdown') {
@@ -2276,6 +2468,11 @@ export class MultiplayerHub implements DurableObject {
       room.type === 'custom' ? (room.roundHistory || []) : [],
     ]);
     await this.settleRound(room, results);
+    if (room.type === 'tmatch') {
+      await this.afterSeriesGame(room, results);
+      await this.persist();
+      return;
+    }
     if (room.type === 'custom') {
       room.returnLobbyVotes = [];
       this.emitReturnLobbyState(room);
@@ -2382,6 +2579,701 @@ export class MultiplayerHub implements DurableObject {
     }
   }
 
+  // ---- Tournaments (race DO, room type 'tournament') ------------------------
+
+  private tournamentLockKey(room: Room): string {
+    return `tournament:${room.id}`;
+  }
+
+  private tournamentPlayers(room: Room): Player[] {
+    return Object.values(room.players).filter((p) => p.status !== 'left');
+  }
+
+  private tournamentPayload(room: Room) {
+    const t = room.tournament!;
+    const stake = this.roomStake(room);
+    const active = this.tournamentPlayers(room);
+    return {
+      roomId: room.id,
+      tournamentId: room.id,
+      roomCode: room.roomCode,
+      roomName: room.roomName,
+      hostUserId: room.hostUserId,
+      isPublic: !!room.isPublic,
+      config: room.config,
+      size: t.size,
+      bestOf: t.bestOf,
+      phase: t.phase,
+      stake,
+      pot: stake * (t.phase === 'waiting' ? active.length : (room.stakeHeld || []).length),
+      countdownEndsAt: t.countdownEndsAt,
+      closesAt: (room.lastActivityAt || room.createdAt) + LIMITS.roomInactivityMs,
+      players: Object.values(room.players)
+        .sort((a, b) => a.index - b.index)
+        .map((p) => ({
+          userId: p.userId,
+          name: p.name,
+          avatarUrl: p.avatarUrl,
+          level: p.level,
+          percentToNext: p.percentToNext,
+          mobile: !!p.mobile,
+          index: p.index,
+          left: p.status === 'left',
+          out: t.eliminated.includes(p.userId),
+          forfeited: t.forfeited.includes(p.userId),
+        })),
+      rounds: t.rounds,
+      payouts: t.payouts,
+      places: t.places,
+      finishedAt: t.finishedAt,
+    };
+  }
+
+  /** Everyone in the tournament gets the new state (lobby relay too once they are in their series). */
+  private emitTournamentState(room: Room) {
+    if (!room.tournament) return;
+    const payload = this.tournamentPayload(room);
+    this.emitRoom(room, 'tournament:state', payload);
+    if (room.tournament.phase !== 'waiting') {
+      this.ctx.waitUntil(this.relayViaLobby('tournament:state', room.allowedUserIds.slice(), payload));
+    }
+  }
+
+  /** Paid tournament: lock the entry in the player's wallet. Returns an error code or null. */
+  private async lockTournamentEntry(room: Room, userId: string): Promise<string | null> {
+    const stake = this.roomStake(room);
+    const t = room.tournament!;
+    if (!stake) return null;
+    if (String(userId).startsWith('guest_')) return 'stake_guest';
+    let res;
+    try {
+      res = await lockEntry(this.env, this.tournamentLockKey(room), userId, stake);
+    } catch (err) {
+      console.error('[multiplayer] entry lock failed:', err);
+      return 'stake_unavailable';
+    }
+    if (!res || !res.ok) {
+      if (res?.reason === 'level') return 'stake_level';
+      if (res?.reason === 'insufficient' || res?.reason === 'no_wallet') return 'stake_insufficient';
+      return 'stake_unavailable';
+    }
+    if (!t.locked.includes(userId)) t.locked.push(userId);
+    this.emitToUser(userId, 'wallet:changed', {});
+    return null;
+  }
+
+  /** Give a waiting player's locked entry back (and a held stake, if the bracket started taking them). */
+  private async releaseTournamentEntry(room: Room, userId: string) {
+    const t = room.tournament!;
+    if (t.locked.includes(userId)) {
+      t.locked = t.locked.filter((id) => id !== userId);
+      try {
+        await releaseEntry(this.env, this.tournamentLockKey(room), userId);
+      } catch (err) {
+        console.error('[multiplayer] entry release failed:', err);
+      }
+      this.emitToUser(userId, 'wallet:changed', {});
+      await this.relayViaLobby('wallet:changed', [userId], {});
+    }
+    if ((room.stakeHeld || []).includes(userId) && !room.stakeSettled) {
+      await this.refundPlayerStake(room, userId, true);
+    }
+  }
+
+  /** Lobby join by code (and the host right after creating). Returns an error code or null. */
+  private async tournamentAddPlayer(room: Room, userId: string, mobile: boolean): Promise<string | null> {
+    const t = room.tournament!;
+    if (t.phase !== 'waiting') return 'tournament_started';
+    const existing = room.players[userId];
+    if (existing && existing.status !== 'left') {
+      if (this.roomStake(room) && !t.locked.includes(userId)) {
+        const error = await this.lockTournamentEntry(room, userId);
+        if (error) return error;
+      }
+      existing.mobile = mobile;
+      return null;
+    }
+    if (this.tournamentPlayers(room).length >= t.size) return 'room_full';
+    const error = await this.lockTournamentEntry(room, userId);
+    if (error) return error;
+    // The room may have changed while the lock was being taken.
+    if (t.phase !== 'waiting' || this.tournamentPlayers(room).length >= t.size) {
+      await this.releaseTournamentEntry(room, userId);
+      return t.phase !== 'waiting' ? 'tournament_started' : 'room_full';
+    }
+    const player = this.createPlayer(userId, this.nextPlayerIndex(room));
+    player.mobile = mobile;
+    room.players[userId] = player;
+    if (!room.allowedUserIds.includes(userId)) room.allowedUserIds.push(userId);
+    this.userToRoom.set(userId, room.id);
+    room.lastActivityAt = Date.now();
+    this.emitTournamentState(room);
+    if (this.tournamentPlayers(room).length >= t.size) {
+      // Give the last player's page time to connect before the online check.
+      await this.scheduleAlarm(4000, { kind: 'tournament-fill', roomId: room.id });
+    }
+    return null;
+  }
+
+  /** A player leaves: waiting room = gone (entry unlocked); later = forfeit. */
+  private async tournamentLeave(room: Room, userId: string, reason: 'left' | 'kicked' | 'entry' | 'offline') {
+    const t = room.tournament;
+    const player = room.players[userId];
+    if (!t || !player) return;
+    if (t.phase !== 'waiting') {
+      await this.tournamentForfeit(room, userId);
+      return;
+    }
+    await this.releaseTournamentEntry(room, userId);
+    delete room.players[userId];
+    room.allowedUserIds = room.allowedUserIds.filter((id) => id !== userId);
+    this.userToRoom.delete(userId);
+    await this.notifyLobbyMembershipClear(room.id, [userId]);
+    if (reason !== 'left' && reason !== 'kicked') {
+      const payload = { tournamentId: room.id, roomCode: room.roomCode, reason };
+      this.emitToUser(userId, 'tournament:removed', payload);
+      await this.relayViaLobby('tournament:removed', [userId], payload);
+    }
+    const remaining = this.tournamentPlayers(room).sort((a, b) => a.index - b.index);
+    if (!remaining.length) {
+      await this.closeTournament(room, 'empty');
+      return;
+    }
+    // Host left: the next player (in join order) takes over.
+    if (room.hostUserId === userId) room.hostUserId = remaining[0].userId;
+    remaining.forEach((p, index) => { p.index = index; });
+    this.emitTournamentState(room);
+  }
+
+  /** After the bracket is set: the player is out. Their live series goes to the opponent. */
+  private async tournamentForfeit(room: Room, userId: string) {
+    const t = room.tournament!;
+    const player = room.players[userId];
+    if (!player || t.phase === 'finished') return;
+    if (!t.forfeited.includes(userId)) t.forfeited.push(userId);
+    player.status = 'left';
+    player.joined = false;
+    this.userToRoom.delete(userId);
+    await this.notifyLobbyMembershipClear(room.id, [userId]);
+    for (const round of t.rounds) {
+      for (const match of round) {
+        if (match.status !== 'live' || !match.roomId) continue;
+        if (match.a !== userId && match.b !== userId) continue;
+        try {
+          await this.raceStub(match.roomId).fetch('https://race-do/internal/series-forfeit', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userId }),
+          });
+        } catch { /* the series join timeout still ends it */ }
+      }
+    }
+    this.emitTournamentState(room);
+  }
+
+  /** Host changes settings in the waiting room. Players who can't pay a new entry are removed. */
+  private async updateTournamentConfig(room: Room, userId: string, body: Record<string, unknown>) {
+    const t = room.tournament!;
+    if (t.phase !== 'waiting') throw new Error('tournament_locked');
+    if (room.hostUserId !== userId) throw new Error('forbidden');
+    const rawConfig = (body.config && typeof body.config === 'object') ? body.config as Record<string, unknown> : {};
+    const config: RaceConfig = { ...normalizeConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
+    const size = body.size == null ? t.size : normalizeTournamentSize(body.size);
+    const bestOf = body.bestOf == null ? t.bestOf : normalizeBestOf(body.bestOf);
+    const players = this.tournamentPlayers(room);
+    if (size < players.length) throw new Error('tournament_too_small');
+    const oldStake = this.roomStake(room);
+    const stakeChanged = config.stake !== oldStake;
+    room.config = config;
+    if (stakeChanged && config.stake) {
+      // The host has to afford it first; otherwise nothing changes.
+      const hostError = await this.lockTournamentEntry(room, userId);
+      if (hostError) {
+        room.config = { ...config, stake: oldStake };
+        if (oldStake) await this.lockTournamentEntry(room, userId);
+        throw new Error(hostError);
+      }
+    }
+    t.size = size;
+    t.bestOf = bestOf;
+    room.maxPlayers = size;
+    if (typeof body.name === 'string' && body.name.trim()) room.roomName = body.name.trim().slice(0, 48);
+    if (body.isPrivate != null) room.isPublic = !(body.isPrivate === true || body.isPrivate === 1 || body.isPrivate === '1');
+    room.prompt = await createPrompt(this.env.PUBLIC_SITE_URL || 'https://dev.usertypo.com', config);
+    const removed: string[] = [];
+    if (stakeChanged) {
+      for (const p of players) {
+        if (p.userId === userId) continue;
+        if (!config.stake) {
+          await this.releaseTournamentEntry(room, p.userId);
+          continue;
+        }
+        const error = await this.lockTournamentEntry(room, p.userId);
+        if (error) removed.push(p.userId);
+      }
+      if (!config.stake) await this.releaseTournamentEntry(room, userId);
+    }
+    const removedNames = removed.map((uid) => room.players[uid]?.name || 'Player');
+    for (const uid of removed) await this.tournamentLeave(room, uid, 'entry');
+    room.lastActivityAt = Date.now();
+    if (this.rooms.has(room.id)) {
+      this.emitTournamentState(room);
+      if (this.tournamentPlayers(room).length >= t.size) {
+        await this.scheduleAlarm(4000, { kind: 'tournament-fill', roomId: room.id });
+      }
+    }
+    return { removed: removedNames };
+  }
+
+  /** Full: drop anyone offline, turn the locked entries into stakes, set the bracket, count down. */
+  private async maybeStartTournament(room: Room) {
+    const t = room.tournament;
+    if (!t || t.phase !== 'waiting' || room.state === 'disposed') return;
+    if (this.tournamentPlayers(room).length < t.size) return;
+    if (this.holdingRooms.has(room.id)) return;
+    this.holdingRooms.add(room.id);
+    try {
+      const offline = this.tournamentPlayers(room).filter((p) => !this.isOnline(p.userId));
+      if (offline.length) {
+        for (const p of offline) await this.tournamentLeave(room, p.userId, 'offline');
+        await this.persist();
+        return;
+      }
+      const stake = this.roomStake(room);
+      if (stake) {
+        if (!room.stakeHeld) room.stakeHeld = [];
+        const failed: string[] = [];
+        for (const p of this.tournamentPlayers(room)) {
+          if (room.stakeHeld.includes(p.userId)) continue;
+          let res;
+          try {
+            res = await entryToStake(this.env, this.tournamentLockKey(room), p.userId, this.stakeKey(room));
+          } catch (err) {
+            console.error('[multiplayer] entry to stake failed:', err);
+            res = null;
+          }
+          if (!res || !res.ok) {
+            failed.push(p.userId);
+            continue;
+          }
+          t.locked = t.locked.filter((id) => id !== p.userId);
+          room.stakeHeld.push(p.userId);
+          this.emitToUser(p.userId, 'wallet:changed', { balance: res.balance });
+          await this.relayViaLobby('wallet:changed', [p.userId], { balance: res.balance });
+        }
+        if (failed.length) {
+          for (const uid of failed) await this.tournamentLeave(room, uid, 'entry');
+          await this.persist();
+          return;
+        }
+      }
+      if (t.phase !== 'waiting' || this.tournamentPlayers(room).length < t.size) {
+        // Someone left while stakes were taken: keep waiting (held stakes stay for when it fills).
+        await this.persist();
+        return;
+      }
+      const ids = this.tournamentPlayers(room).map((p) => p.userId);
+      t.rounds = buildBracket(ids, () => shortId());
+      t.phase = 'countdown';
+      room.state = 'countdown';
+      t.countdownEndsAt = Date.now() + TOURNAMENT_START_SECONDS * 1000;
+      room.stakeSettled = false;
+      this.emitTournamentState(room);
+      const countdown = { tournamentId: room.id, countdownEndsAt: t.countdownEndsAt, seconds: TOURNAMENT_START_SECONDS };
+      this.emitRoom(room, 'tournament:countdown', countdown);
+      this.ctx.waitUntil(this.relayViaLobby('tournament:countdown', ids, countdown));
+      await this.scheduleAlarm(TOURNAMENT_START_SECONDS * 1000, { kind: 'tournament-start', roomId: room.id });
+      await this.persist();
+    } finally {
+      this.holdingRooms.delete(room.id);
+    }
+  }
+
+  private async handleTournamentStart(roomId: string) {
+    const room = this.rooms.get(roomId);
+    const t = room?.tournament;
+    if (!room || !t || t.phase !== 'countdown') return;
+    t.phase = 'running';
+    room.state = 'racing';
+    t.countdownEndsAt = null;
+    for (const match of t.rounds[0] || []) {
+      await this.spawnSeries(room, match);
+    }
+    this.emitTournamentState(room);
+    await this.persist();
+  }
+
+  /** Both players known: open their series on its own race DO and send them there. */
+  private async spawnSeries(room: Room, match: TMatch) {
+    const t = room.tournament!;
+    if (match.status !== 'pending' || !match.a || !match.b) return;
+    const a = match.a;
+    const b = match.b;
+    const aOut = t.forfeited.includes(a);
+    const bOut = t.forfeited.includes(b);
+    if (aOut || bOut) {
+      const winner = aOut && bOut ? randomPick([a, b]) : (aOut ? b : a);
+      await this.recordSeriesResult(room, match.id, winner, aOut && bOut ? 'random' : 'forfeit', [0, 0]);
+      return;
+    }
+    const config: RaceConfig = { ...room.config, stake: 0 };
+    const id = shortId();
+    let prompt: Prompt;
+    try {
+      prompt = await createPrompt(this.env.PUBLIC_SITE_URL || 'https://dev.usertypo.com', config);
+    } catch {
+      prompt = room.prompt;
+    }
+    const players: Record<string, Player> = {};
+    [a, b].forEach((uid, index) => {
+      const source = room.players[uid];
+      const player = this.createPlayer(uid, index);
+      if (source) {
+        player.name = source.name;
+        player.avatarUrl = source.avatarUrl;
+        player.level = source.level;
+        player.percentToNext = source.percentToNext;
+        player.mobile = source.mobile;
+      }
+      players[uid] = player;
+    });
+    const series: SeriesData = {
+      tournamentId: room.id,
+      matchId: match.id,
+      round: match.round,
+      rounds: t.rounds.length,
+      bestOf: t.bestOf,
+      wins: { [a]: 0, [b]: 0 },
+      ties: 0,
+      game: 1,
+      done: false,
+      winnerId: null,
+      reason: '',
+      nextGameAt: null,
+    };
+    const seriesRoom: Room = {
+      id,
+      type: 'tmatch',
+      config,
+      prompt,
+      players,
+      allowedUserIds: [a, b],
+      hostUserId: a,
+      maxPlayers: 2,
+      roomName: room.roomName,
+      roomCode: '',
+      bot: null,
+      state: 'waiting',
+      createdAt: Date.now(),
+      startsAt: null,
+      countdownEndsAt: null,
+      lastResults: null,
+      finishReason: '',
+      opponentLeft: false,
+      rematchVotes: [],
+      returnLobbyVotes: [],
+      series,
+    };
+    let ok = false;
+    for (let attempt = 0; attempt < 2 && !ok; attempt += 1) {
+      try {
+        const res = await this.raceStub(id).fetch('https://race-do/internal/init-room', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(seriesRoom),
+        });
+        ok = res.ok;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      console.error('[multiplayer] series init failed', room.id, match.id);
+      await this.recordSeriesResult(room, match.id, randomPick([a, b]), 'random', [0, 0]);
+      return;
+    }
+    match.roomId = id;
+    match.status = 'live';
+    for (const uid of [a, b]) {
+      const opponentId = uid === a ? b : a;
+      const payload = {
+        tournamentId: room.id,
+        matchId: match.id,
+        roomId: id,
+        round: match.round,
+        rounds: t.rounds.length,
+        opponentName: room.players[opponentId]?.name || 'Opponent',
+      };
+      this.emitToUser(uid, 'tournament:match-ready', payload);
+      this.ctx.waitUntil(this.relayViaLobby('tournament:match-ready', [uid], payload));
+    }
+  }
+
+  /** A series finished: the winner moves on, the loser is out. The final ends the tournament. */
+  private async recordSeriesResult(room: Room, matchId: string, winnerId: string, note: string, score: [number, number]) {
+    const t = room.tournament;
+    if (!t || t.phase === 'finished') return;
+    let match: TMatch | undefined;
+    for (const round of t.rounds) {
+      match = round.find((m) => m.id === matchId);
+      if (match) break;
+    }
+    if (!match || match.status === 'done') return;
+    if (winnerId !== match.a && winnerId !== match.b) {
+      winnerId = randomPick([match.a, match.b].filter(Boolean) as string[]);
+    }
+    const loserId = winnerId === match.a ? match.b : match.a;
+    match.winner = winnerId;
+    match.status = 'done';
+    match.note = note;
+    match.score = score;
+    const roundSize = t.rounds[match.round].length;
+    if (loserId) {
+      if (!t.eliminated.includes(loserId)) t.eliminated.push(loserId);
+      // Final loser = 2nd, semi-final losers = 3rd, quarter-final losers = 5th, ...
+      t.places[loserId] = roundSize + 1;
+    }
+    const isFinal = match.round === t.rounds.length - 1;
+    if (isFinal) {
+      t.places[winnerId] = 1;
+      await this.finishTournament(room);
+      return;
+    }
+    const next = t.rounds[match.round + 1][Math.floor(match.slot / 2)];
+    if (match.slot % 2 === 0) next.a = winnerId;
+    else next.b = winnerId;
+    this.emitTournamentState(room);
+    if (next.a && next.b) await this.spawnSeries(room, next);
+    this.emitTournamentState(room);
+  }
+
+  private async finishTournament(room: Room) {
+    const t = room.tournament!;
+    t.phase = 'finished';
+    room.state = 'finished';
+    t.finishedAt = Date.now();
+    const stake = this.roomStake(room);
+    const held = (room.stakeHeld || []).slice();
+    let paid: Record<string, number> = {};
+    if (stake && held.length && !room.stakeSettled) {
+      paid = tournamentPayouts(stake * held.length, t.size, t.places, new Set(held));
+      try {
+        await settleStakes(this.env, this.stakeKey(room), paid, []);
+      } catch (err) {
+        console.error('[multiplayer] tournament settle failed:', err);
+        paid = {};
+      }
+      room.stakeSettled = true;
+    }
+    t.payouts = paid;
+    const ids = room.allowedUserIds.slice();
+    this.emitTournamentState(room);
+    const payload = this.tournamentPayload(room);
+    this.emitRoom(room, 'tournament:finished', payload);
+    await this.relayViaLobby('tournament:finished', ids, payload);
+    if (held.length) await this.relayViaLobby('wallet:changed', held, {});
+    for (const uid of ids) this.userToRoom.delete(uid);
+    await this.notifyLobbyMembershipClear(room.id, ids);
+    await this.scheduleAlarm(TOURNAMENT_KEEP_MS, { kind: 'room-dispose', roomId: room.id });
+  }
+
+  /** Waiting room closed (inactivity, empty, failed create): entries unlocked, everyone told. */
+  private async closeTournament(room: Room, reason: string) {
+    if (room.state === 'disposed' || !this.rooms.has(room.id)) return;
+    const ids = room.allowedUserIds.slice();
+    const payload = [room.id, reason || 'closed', room.roomCode || '', 'tournament'];
+    for (const uid of ids) this.emitToUser(uid, 'room:closed', payload);
+    await this.relayViaLobby('room:closed', ids, payload);
+    this.disposeRoom(room.id);
+  }
+
+  // ---- Tournament series (race DO, room type 'tmatch') ----------------------
+
+  private seriesPair(room: Room): [string, string] {
+    const [a, b] = room.allowedUserIds;
+    return [a, b];
+  }
+
+  private emitSeries(room: Room) {
+    if (!room.series) return;
+    this.emitRoom(room, 'race:series', { roomId: room.id, ...room.series });
+  }
+
+  /** One game finished: count it, then start the next game or end the series. */
+  private async afterSeriesGame(room: Room, results: Array<Array<string | number>>) {
+    const s = room.series;
+    if (!s || s.done) return;
+    const [a, b] = this.seriesPair(room);
+    const pa = room.players[a];
+    const pb = room.players[b];
+    const isActive = (p?: Player) => !!p && (p.completedWords || 0) >= MIN_ACTIVE_WORDS;
+    let seriesWinner: string | null = null;
+    let reason = '';
+    if (!pa || pa.status === 'left' || !pb || pb.status === 'left') {
+      seriesWinner = (!pa || pa.status === 'left') ? b : a;
+      reason = 'forfeit';
+    } else if (!isActive(pa) && !isActive(pb)) {
+      // Both inactive: one of them goes through at random.
+      seriesWinner = randomPick([a, b]);
+      reason = 'random';
+    } else if (!isActive(pa) || !isActive(pb)) {
+      // One inactive: that player is disqualified.
+      seriesWinner = isActive(pa) ? a : b;
+      reason = 'inactive';
+    } else {
+      const [first, second] = results;
+      const tie = !!first && !!second
+        && String(first[6]) === String(second[6])
+        && Number(first[3]) === Number(second[3])
+        && Number(first[4]) === Number(second[4]);
+      if (tie || !first) {
+        s.ties += 1;
+        reason = 'tie';
+        if (s.ties >= SERIES_MAX_TIES) {
+          seriesWinner = randomPick([a, b]);
+          reason = 'ties';
+        }
+      } else {
+        const gameWinner = String(first[1]);
+        s.ties = 0;
+        s.wins[gameWinner] = (s.wins[gameWinner] || 0) + 1;
+        reason = 'game';
+        if (s.wins[gameWinner] >= winsNeeded(s.bestOf)) {
+          seriesWinner = gameWinner;
+          reason = 'won';
+        }
+      }
+    }
+    s.reason = reason;
+    if (seriesWinner) {
+      await this.endSeries(room, seriesWinner, reason);
+      return;
+    }
+    s.nextGameAt = Date.now() + SERIES_NEXT_GAME_MS;
+    this.emitSeries(room);
+    await this.scheduleAlarm(SERIES_NEXT_GAME_MS, { kind: 'tmatch-next', roomId: room.id });
+  }
+
+  private async endSeries(room: Room, winnerId: string, reason: string) {
+    const s = room.series!;
+    if (s.done) return;
+    s.done = true;
+    s.winnerId = winnerId;
+    s.reason = reason;
+    s.nextGameAt = null;
+    await this.cancelAlarmsForRoom(room.id, 'tmatch-next');
+    this.emitSeries(room);
+    const [a, b] = this.seriesPair(room);
+    try {
+      await this.raceStub(s.tournamentId).fetch('https://race-do/internal/tournament-match-done', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          matchId: s.matchId,
+          winnerId,
+          score: [s.wins[a] || 0, s.wins[b] || 0],
+          note: reason,
+        }),
+      });
+    } catch (err) {
+      console.error('[multiplayer] series result not delivered:', err);
+    }
+    await this.cancelAlarmsForRoom(room.id, 'room-dispose');
+    await this.scheduleAlarm(TOURNAMENT_KEEP_MS, { kind: 'room-dispose', roomId: room.id });
+  }
+
+  /** Next game of the series: new text, the normal duel countdown. */
+  private async seriesNextGame(roomId: string) {
+    const room = this.rooms.get(roomId);
+    const s = room?.series;
+    if (!room || !s || s.done || room.state !== 'finished') return;
+    await this.cancelAlarmsForRoom(room.id, 'tmatch-next');
+    await this.cancelAlarmsForRoom(room.id, 'room-dispose');
+    room.state = 'waiting';
+    room.prompt = await createPrompt(this.env.PUBLIC_SITE_URL || 'https://dev.usertypo.com', room.config);
+    room.startsAt = null;
+    room.countdownEndsAt = null;
+    room.opponentLeft = false;
+    room.lastResults = null;
+    room.finishReason = '';
+    room.rematchVotes = [];
+    s.game += 1;
+    s.nextGameAt = null;
+    for (const player of Object.values(room.players)) {
+      this.resetPlayerForLobby(player);
+      player.joined = true;
+    }
+    this.emitRoom(room, 'race:rematch-start', { roomId: room.id, reason: 'tmatch', config: room.config });
+    this.emitSeries(room);
+    await this.startCountdown(room);
+    await this.persist();
+  }
+
+  /** "Next game": both players pressing it skips the wait. */
+  private async seriesNextGameVote(room: Room, userId: string): Promise<{
+    userIds: string[];
+    rematchState: [string, number, number, string[]];
+  }> {
+    const s = room.series;
+    const player = room.players[userId];
+    if (!s || s.done || room.state !== 'finished' || !player || player.status === 'left') {
+      throw new Error('rematch_unavailable');
+    }
+    if (!room.rematchVotes.includes(userId)) room.rematchVotes.push(userId);
+    this.emitRematchState(room);
+    const votes = room.rematchVotes.slice();
+    const rematchState: [string, number, number, string[]] = [room.id, votes.length, 2, votes];
+    if (votes.length >= 2) await this.seriesNextGame(room.id);
+    else await this.persist();
+    return { userIds: room.allowedUserIds.slice(), rematchState };
+  }
+
+  /** Leaving (or disconnecting) during a series forfeits it. After the series it changes nothing. */
+  private async seriesPlayerLeft(room: Room, userId: string) {
+    const s = room.series!;
+    const player = room.players[userId];
+    if (!player || s.done) return;
+    const [a, b] = this.seriesPair(room);
+    const other = userId === a ? b : a;
+    const priorState = room.state;
+    player.status = 'left';
+    player.joined = false;
+    player.leftMidGame = priorState === 'racing';
+    room.opponentLeft = true;
+    this.userToRoom.delete(userId);
+    this.emitRoom(room, 'race:player-left', [room.id, player.index, 'left']);
+    if (priorState === 'racing') {
+      await this.cancelAlarmsForRoom(room.id, 'race-end');
+      await this.finishRoomById(room.id, 'opponent-left');
+      return;
+    }
+    await this.cancelAlarmsForRoom(room.id, 'countdown-tick');
+    await this.cancelAlarmsForRoom(room.id, 'tmatch-next');
+    room.state = 'finished';
+    room.countdownEndsAt = null;
+    await this.endSeries(room, other, 'forfeit');
+  }
+
+  /** The series opened but someone never came: they forfeit (nobody came = random). */
+  private async seriesJoinExpired(room: Room) {
+    const s = room.series;
+    if (!s || s.done || room.state !== 'waiting' || s.game > 1) return;
+    const [a, b] = this.seriesPair(room);
+    const aIn = !!room.players[a]?.joined && room.players[a].status !== 'left';
+    const bIn = !!room.players[b]?.joined && room.players[b].status !== 'left';
+    if (aIn && bIn) return;
+    const winner = aIn ? a : (bIn ? b : randomPick([a, b]));
+    const loser = winner === a ? b : a;
+    if (room.players[loser]) {
+      room.players[loser].status = 'left';
+      room.players[loser].joined = false;
+    }
+    room.state = 'finished';
+    await this.endSeries(room, winner, aIn || bIn ? 'no_show' : 'random');
+    await this.persist();
+  }
+
+
   private async handleRequest(ws: WebSocket, userId: string, event: string, payload: unknown, reqId: string) {
     try {
       const lobbyRoomEvents = new Set([
@@ -2401,7 +3293,7 @@ export class MultiplayerHub implements DurableObject {
       const isRaceEvent = event.startsWith('match:')
         || event.startsWith('race:')
         || raceRoomEvents.has(event);
-      const isLobbyEvent = event.startsWith('duel:') || lobbyRoomEvents.has(event);
+      const isLobbyEvent = event.startsWith('duel:') || event.startsWith('tournament:') || lobbyRoomEvents.has(event);
       // Rematch must work from the lobby socket after idle tabs lose the race DO connection.
       if (this.role === 'lobby' && event === 'race:rematch') {
         const roomId = String(payload || this.userToRoom.get(userId) || '');
@@ -2581,6 +3473,12 @@ export class MultiplayerHub implements DurableObject {
         if (!room || !room.allowedUserIds.includes(userId)) throw new Error('room_unavailable');
         const player = room.players[userId];
         if (!player || player.status === 'left') throw new Error('room_unavailable');
+        if (room.type === 'tournament') {
+          // Reconnect resync for the tournament page (it is not a race).
+          player.joined = true;
+          safeAck(ws, reqId, { ok: true, tournament: this.tournamentPayload(room), state: room.state });
+          return;
+        }
         player.joined = true;
         player.status = player.status === 'left' ? 'waiting' : player.status;
         if (
@@ -2663,6 +3561,14 @@ export class MultiplayerHub implements DurableObject {
         const roomId = String(payload || '');
         const rid = roomId || this.userToRoom.get(userId) || '';
         const room = this.rooms.get(rid);
+        if (room && room.type === 'tournament') {
+          // Leaving the page only leaves a waiting room. After the bracket is set,
+          // forfeiting is its own action (tournament:forfeit).
+          if (room.tournament?.phase === 'waiting') await this.tournamentLeave(room, userId, 'left');
+          safeAck(ws, reqId, { ok: true });
+          await this.persist();
+          return;
+        }
         if (room && room.type === 'custom') {
           await this.handleCustomRaceLeave(userId, room, true);
           safeAck(ws, reqId, { ok: true });
@@ -2902,6 +3808,108 @@ export class MultiplayerHub implements DurableObject {
         safeAck(ws, reqId, { ok: true });
         return;
       }
+      if (event === 'tournament:list') {
+        safeAck(ws, reqId, { ok: true, tournaments: this.serializePublicRooms('tournament') });
+        return;
+      }
+      if (event === 'tournament:create') {
+        await this.abandonStuckMembership(userId);
+        const body = (payload && typeof payload === 'object')
+          ? payload as Record<string, unknown>
+          : {};
+        const rawConfig = (body.config && typeof body.config === 'object') ? body.config as Record<string, unknown> : {};
+        const config: RaceConfig = { ...normalizeConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
+        await this.assertCanStake(userId, config.stake);
+        const size = normalizeTournamentSize(body.size);
+        const bestOf = normalizeBestOf(body.bestOf);
+        const roomCode = this.allocateRoomCode();
+        const isPrivate = body.isPrivate === true || body.isPrivate === 1 || body.isPrivate === '1';
+        const roomName = String(body.name || (isPrivate ? 'Private Tournament' : 'Public Tournament')).slice(0, 48);
+        const tournament: TournamentData = {
+          size,
+          bestOf,
+          phase: 'waiting',
+          rounds: [],
+          countdownEndsAt: null,
+          forfeited: [],
+          eliminated: [],
+          payouts: null,
+          places: {},
+          finishedAt: null,
+          locked: [],
+        };
+        const room = await this.createRoom('tournament', config, [userId], {
+          hostUserId: userId,
+          maxPlayers: size,
+          roomCode,
+          roomName,
+          isPublic: !isPrivate,
+          tournament,
+        });
+        // The race DO locks the host's entry (paid tournaments).
+        const profile = this.profiles.get(userId) || await getProfile(this.env, userId);
+        const addRes = await this.raceStub(room.id).fetch('https://race-do/internal/room-add-player', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            userId,
+            profile: {
+              userId,
+              name: profile.name,
+              avatarUrl: profile.avatarUrl,
+              level: profile.level,
+              percentToNext: profile.percentToNext,
+            },
+            mobile: this.mobileUserIds().has(userId),
+            expectType: 'tournament',
+          }),
+        });
+        const addBody = await addRes.json().catch(() => ({})) as { ok?: boolean; error?: string };
+        if (!addRes.ok || !addBody.ok) {
+          try {
+            await this.raceStub(room.id).fetch('https://race-do/internal/tournament-close', { method: 'POST' });
+          } catch { /* best-effort */ }
+          this.userToRoom.delete(userId);
+          this.roomCodes.delete(roomCode);
+          await this.persist();
+          throw new Error(addBody.error || 'tournament_not_found');
+        }
+        safeAck(ws, reqId, {
+          ok: true,
+          roomId: room.id,
+          roomCode,
+          roomName: room.roomName,
+          isPrivate: !room.isPublic,
+        });
+        await this.persist();
+        return;
+      }
+      if (event === 'tournament:get') {
+        const tournamentId = String(payload || '');
+        if (!tournamentId) throw new Error('tournament_not_found');
+        const res = await this.raceStub(tournamentId).fetch(
+          `https://race-do/internal/tournament-state?user=${encodeURIComponent(userId)}`,
+        );
+        const body = await res.json().catch(() => ({})) as { ok?: boolean; tournament?: unknown; error?: string };
+        if (!res.ok || !body.ok) throw new Error(body.error || 'tournament_not_found');
+        safeAck(ws, reqId, { ok: true, tournament: body.tournament });
+        return;
+      }
+      if (event === 'tournament:forfeit') {
+        const tournamentId = String(payload || '');
+        if (!tournamentId) throw new Error('tournament_not_found');
+        try {
+          await this.raceStub(tournamentId).fetch('https://race-do/internal/tournament-forfeit', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ userId }),
+          });
+        } catch { /* best-effort */ }
+        if (this.userToRoom.get(userId) === tournamentId) this.userToRoom.delete(userId);
+        safeAck(ws, reqId, { ok: true });
+        await this.persist();
+        return;
+      }
       if (event === 'room:list') {
         safeAck(ws, reqId, { ok: true, rooms: this.serializePublicRooms() });
         return;
@@ -2950,23 +3958,25 @@ export class MultiplayerHub implements DurableObject {
         await this.persist();
         return;
       }
-      if (event === 'room:join-code') {
+      if (event === 'room:join-code' || event === 'tournament:join-code') {
+        const expectType = event === 'tournament:join-code' ? 'tournament' : 'custom';
+        const notFound = expectType === 'tournament' ? 'tournament_not_found' : 'room_not_found';
         const roomCodeValue = String(payload || '').trim();
         const existingRoomId = this.userToRoom.get(userId);
         if (existingRoomId) {
           const meta = await this.fetchRaceMeta(existingRoomId);
           if (
             meta
-            && meta.type === 'custom'
+            && meta.type === expectType
             && meta.roomCode === roomCodeValue
           ) {
-            safeAck(ws, reqId, { ok: true, roomId: existingRoomId });
+            safeAck(ws, reqId, { ok: true, roomId: existingRoomId, type: expectType });
             return;
           }
           await this.abandonStuckMembership(userId);
         }
         const roomId = this.roomCodes.get(roomCodeValue);
-        if (!roomId) throw new Error('room_not_found');
+        if (!roomId) throw new Error(notFound);
         const profile = await getProfile(this.env, userId);
         this.profiles.set(userId, profile);
         const addRes = await this.raceStub(roomId).fetch('https://race-do/internal/room-add-player', {
@@ -2982,14 +3992,15 @@ export class MultiplayerHub implements DurableObject {
               percentToNext: profile.percentToNext,
             },
             mobile: this.mobileUserIds().has(userId),
+            expectType,
           }),
         });
         const addBody = await addRes.json().catch(() => ({})) as { ok?: boolean; error?: string; roomId?: string };
         if (!addRes.ok || !addBody.ok) {
-          throw new Error(addBody.error || (addRes.status === 404 ? 'room_not_found' : 'room_full'));
+          throw new Error(addBody.error || (addRes.status === 404 ? notFound : 'room_full'));
         }
         this.userToRoom.set(userId, roomId);
-        safeAck(ws, reqId, { ok: true, roomId });
+        safeAck(ws, reqId, { ok: true, roomId, type: expectType });
         await this.persist();
         return;
       }
@@ -3000,7 +4011,7 @@ export class MultiplayerHub implements DurableObject {
         const roomId = String(body.roomId || '');
         const toUserId = String(body.toUserId || '');
         const meta = await this.fetchRaceMeta(roomId);
-        if (!meta || meta.type !== 'custom' || meta.state !== 'waiting') {
+        if (!meta || (meta.type !== 'custom' && meta.type !== 'tournament') || meta.state !== 'waiting') {
           throw new Error('room_not_found');
         }
         if (!meta.allowedUserIds.includes(userId)) throw new Error('forbidden');
@@ -3021,6 +4032,7 @@ export class MultiplayerHub implements DurableObject {
           fromUserId: userId,
           fromName: from.name,
           config: meta.config,
+          kind: meta.type === 'tournament' ? 'tournament' : 'room',
         });
         safeAck(ws, reqId, { ok: true });
         return;
@@ -3029,7 +4041,12 @@ export class MultiplayerHub implements DurableObject {
       if (event === 'race:chat-history' || event === 'race:chat-send' || event === 'race:chat-typing') {
         const p = (payload && typeof payload === 'object' ? payload : {}) as { roomId?: unknown; body?: unknown };
         const room = this.rooms.get(String(p.roomId || '') || this.userToRoom.get(userId) || '');
-        if (!room || room.type !== 'custom' || room.state === 'disposed' || !room.allowedUserIds.includes(userId)) {
+        if (
+          !room
+          || (room.type !== 'custom' && room.type !== 'tournament')
+          || room.state === 'disposed'
+          || !room.allowedUserIds.includes(userId)
+        ) {
           throw new Error('room_not_found');
         }
         const list = await this.loadRoomChat(room.id);
@@ -3077,6 +4094,26 @@ export class MultiplayerHub implements DurableObject {
           for (const sock of own) if (sock !== ws) { try { sock.send(msg); } catch { /* ignore */ } }
         }
         await this.ctx.storage.put(`chat:${room.id}`, list);
+        return;
+      }
+      if (event === 'race:tournament-sync') {
+        const p = (payload && typeof payload === 'object' ? payload : {}) as { roomId?: unknown };
+        const room = this.rooms.get(String(p.roomId || '') || this.boundRoomId);
+        if (!room || room.type !== 'tournament' || !room.tournament) throw new Error('tournament_not_found');
+        const player = room.players[userId];
+        if (!player) throw new Error('tournament_not_found');
+        if (player.status !== 'left') player.joined = true;
+        safeAck(ws, reqId, { ok: true, tournament: this.tournamentPayload(room) });
+        await this.persist();
+        return;
+      }
+      if (event === 'race:tournament-config') {
+        const body = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+        const room = this.rooms.get(String(body.roomId || ''));
+        if (!room || room.type !== 'tournament' || !room.tournament) throw new Error('tournament_not_found');
+        const result = await this.updateTournamentConfig(room, userId, body);
+        safeAck(ws, reqId, { ok: true, ...result });
+        await this.persist();
         return;
       }
       if (event === 'room:ready') {
@@ -3162,6 +4199,18 @@ export class MultiplayerHub implements DurableObject {
           ? payload as { roomId?: string; targetUserId?: string }
           : {};
         const room = this.rooms.get(String(body.roomId || ''));
+        if (room && room.type === 'tournament') {
+          if (room.tournament?.phase !== 'waiting') throw new Error('tournament_locked');
+          if (room.hostUserId !== userId) throw new Error('forbidden');
+          const target = String(body.targetUserId || '');
+          if (!target || target === userId || !room.players[target]) throw new Error('player_not_found');
+          this.emitToUser(target, 'room:kicked', { roomId: room.id, roomCode: room.roomCode || '', byUserId: userId, kind: 'tournament' });
+          await this.relayViaLobby('room:kicked', [target], { roomId: room.id, roomCode: room.roomCode || '', byUserId: userId, kind: 'tournament' });
+          await this.tournamentLeave(room, target, 'kicked');
+          safeAck(ws, reqId, { ok: true });
+          await this.persist();
+          return;
+        }
         if (!room || room.type !== 'custom' || room.state !== 'waiting') {
           throw new Error('room_not_found');
         }

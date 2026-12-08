@@ -12,6 +12,9 @@
     var readyState = null;
     var listings = [];
     var roomListings = [];
+    var tournamentListings = [];
+    /** Series already announced (match-ready arrives on both sockets). */
+    var handledSeriesIds = {};
     var handledClosedRoomId = '';
     var pendingMatches = {};
     var activeRoomId = '';
@@ -228,6 +231,29 @@
         window.location.href = url;
     }
 
+    function navigateToTournament(tournamentId, code) {
+        if (!tournamentId) return;
+        var params = { t: tournamentId };
+        if (code) params.code = String(code);
+        var url = '/tournament?' + new URLSearchParams(params).toString();
+        if (typeof window.navigateTo === 'function') {
+            window.navigateTo(url);
+            return;
+        }
+        window.location.href = url;
+    }
+
+    /** A tournament series is a duel on its own server; the page knows it belongs to tournament `tournamentId`. */
+    function navigateToSeries(roomId, tournamentId) {
+        if (!roomId) return;
+        var url = '/dual?' + new URLSearchParams({ room: roomId, tournament: String(tournamentId || '') }).toString();
+        if (typeof window.navigateTo === 'function') {
+            window.navigateTo(url);
+            return;
+        }
+        window.location.href = url;
+    }
+
     function navigateToMatch(roomId) {
         if (!roomId) return;
         var url = '/dual?' + new URLSearchParams({ room: roomId }).toString();
@@ -281,6 +307,10 @@
             chat_rate_limited: 'Slow down — you can send 5 messages every 10 seconds.',
             chat_too_long: 'Messages can be up to 500 characters.',
             chat_empty: 'Type a message first.',
+            tournament_not_found: 'Tournament not found. Check the code and try again.',
+            tournament_started: 'This tournament has already started.',
+            tournament_locked: 'Settings are locked once the bracket is set.',
+            tournament_too_small: 'More players have joined than that size allows.',
             not_in_room: 'You’re no longer in this room.',
         };
         return messages[code] || String(code || 'Multiplayer request failed.');
@@ -418,9 +448,11 @@
             }
             listings = Array.isArray(state.listings) ? state.listings : [];
             roomListings = Array.isArray(state.roomListings) ? state.roomListings : [];
+            tournamentListings = Array.isArray(state.tournamentListings) ? state.tournamentListings : tournamentListings;
             dispatch('ready', state);
             dispatch('listings', listings.slice());
             dispatch('roomListings', roomListings.slice());
+            dispatch('tournamentListings', tournamentListings.slice());
             if (activeRoomId) {
                 resumeActiveRoom(activeSocket);
                 if (pendingLeaveRoomId) {
@@ -447,6 +479,31 @@
         activeSocket.on('room:listings', function (rows) {
             roomListings = Array.isArray(rows) ? rows : [];
             dispatch('roomListings', roomListings.slice());
+        });
+        activeSocket.on('tournament:listings', function (rows) {
+            tournamentListings = Array.isArray(rows) ? rows : [];
+            dispatch('tournamentListings', tournamentListings.slice());
+        });
+        // Your next series is ready. Pages in this tournament handle it themselves;
+        // anywhere else on the site you get a notification with a Join button.
+        activeSocket.on('tournament:match-ready', function (payload) {
+            if (!payload || !payload.roomId) return;
+            if (handledSeriesIds[payload.roomId]) return;
+            handledSeriesIds[payload.roomId] = true;
+            dispatch('tournament-match-ready', payload);
+            if (window.usertypoTournamentFocus === payload.tournamentId) return;
+            notify({
+                id: 'tournament-series:' + payload.roomId,
+                type: 'room_invite',
+                title: 'Your tournament match is ready',
+                body: 'Against ' + (payload.opponentName || 'your opponent') + '. Join within 30 seconds or it is forfeited.',
+                data: { roomId: payload.roomId },
+                _actions: [{
+                    label: 'Join',
+                    resolve: false,
+                    run: function () { navigateToSeries(payload.roomId, payload.tournamentId); },
+                }],
+            });
         });
         activeSocket.on('duel:incoming', function (invite) {
             notify({
@@ -536,6 +593,26 @@
         });
         activeSocket.on('room:invite', function (invite) {
             if (!invite || !invite.roomId) return;
+            if (invite.kind === 'tournament') {
+                notify({
+                    id: 'tournament-invite:' + invite.roomId + ':' + (invite.fromUserId || ''),
+                    type: 'room_invite',
+                    title: (invite.fromName || 'A friend') + ' invited you to a tournament',
+                    body: (invite.roomName || 'Tournament') + ' · Code ' + (invite.roomCode || ''),
+                    data: { roomId: invite.roomId, roomCode: invite.roomCode },
+                    _actions: [{
+                        label: 'Join',
+                        resolve: false,
+                        run: function () {
+                            return joinTournamentCode(invite.roomCode).then(function (response) {
+                                navigateToTournament(response.roomId, invite.roomCode);
+                            });
+                        },
+                    }],
+                });
+                dispatch('room-invite', invite);
+                return;
+            }
             notify({
                 id: 'room-invite:' + invite.roomId + ':' + (invite.fromUserId || ''),
                 type: 'room_invite',
@@ -577,7 +654,11 @@
             if (roomId && handledClosedRoomId === String(roomId)) return;
             if (roomId) handledClosedRoomId = String(roomId);
             if (activeRoomId && roomId && activeRoomId === String(roomId)) activeRoomId = '';
-            var titles = {
+            var isTournament = Array.isArray(payload) && payload[3] === 'tournament';
+            var titles = isTournament ? {
+                inactivity: 'Tournament closed due to inactivity',
+                closed: 'Tournament closed',
+            } : {
                 'host-left': 'The host left — room closed',
                 inactivity: 'Room closed due to inactivity',
                 empty: 'Room closed',
@@ -611,13 +692,15 @@
             'race:finished', 'race:player-left', 'race:invalid', 'race:rematch-state',
             'race:rematch-start', 'race:chat', 'race:chat-typing', 'room:state',
             'room:return-lobby-state', 'room:returned-to-lobby',
-            'race:pot', 'race:payout', 'race:stake-failed',
+            'race:pot', 'race:payout', 'race:stake-failed', 'race:series',
+            'tournament:state', 'tournament:countdown', 'tournament:finished', 'tournament:removed',
         ].forEach(function (eventName) {
             activeSocket.on(eventName, function (payload) {
                 if (eventName === 'race:finished') {
                     var finishedType = Array.isArray(payload) ? payload[4] : '';
                     // Keep dual room membership for rematch; rooms stay for return-to-lobby.
                     if (finishedType !== 'custom'
+                        && finishedType !== 'tmatch'
                         && finishedType !== 'friend'
                         && finishedType !== 'public'
                         && finishedType !== 'bot') {
@@ -1024,6 +1107,64 @@
         });
     }
 
+    // ---- Tournaments ----
+    function loadTournamentListings() {
+        return emitAck('tournament:list', null).then(function (response) {
+            tournamentListings = Array.isArray(response && response.tournaments) ? response.tournaments : [];
+            return tournamentListings.slice();
+        });
+    }
+
+    function createTournament(options) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
+        return emitAck('tournament:create', options, 12000);
+    }
+
+    function joinTournamentCode(code) {
+        var blocked = blockedByDockedRoom();
+        if (blocked) return blocked;
+        return emitAck('tournament:join-code', String(code || ''), 10000);
+    }
+
+    /** Tournament page: connect to the tournament's server and get its state. */
+    function syncTournament(tournamentId) {
+        var target = String(tournamentId || '');
+        var ready = Promise.resolve();
+        if (socket && typeof socket.ensureRaceConnected === 'function' && target) {
+            ready = socket.ensureRaceConnected(target);
+        }
+        return ready.then(function () {
+            return emitAck('race:tournament-sync', { roomId: target });
+        }).then(function (response) {
+            activeRoomId = target;
+            activeRoomIsBot = false;
+            return response;
+        });
+    }
+
+    function updateTournamentConfig(tournamentId, body) {
+        return emitAck('race:tournament-config', Object.assign({ roomId: tournamentId }, body || {}), 10000);
+    }
+
+    /** Tournament state over the lobby socket (duel page in a tournament). */
+    function getTournament(tournamentId) {
+        return emitAck('tournament:get', String(tournamentId || ''));
+    }
+
+    /** Leave a tournament whose bracket is set: forfeits the series. */
+    function forfeitTournament(tournamentId) {
+        return emitAck('tournament:forfeit', String(tournamentId || '')).catch(function () { return { ok: true }; });
+    }
+
+    /** Close the tournament page's race socket without leaving (bracket set, off to a series). */
+    function releaseTournamentSocket(tournamentId) {
+        if (activeRoomId === String(tournamentId || '')) activeRoomId = '';
+        if (socket && typeof socket.closeRace === 'function') {
+            try { socket.closeRace(); } catch (_) { /* ignore */ }
+        }
+    }
+
     function setRoomReady(roomId) {
         return emitAck('room:ready', roomId);
     }
@@ -1150,6 +1291,17 @@
         sendRoomChat: sendRoomChat,
         navigateToRoom: navigateToRoom,
         navigateToMatch: navigateToMatch,
+        navigateToTournament: navigateToTournament,
+        navigateToSeries: navigateToSeries,
+        loadTournamentListings: loadTournamentListings,
+        getTournamentListings: function () { return tournamentListings.slice(); },
+        createTournament: createTournament,
+        joinTournamentCode: joinTournamentCode,
+        syncTournament: syncTournament,
+        updateTournamentConfig: updateTournamentConfig,
+        forfeitTournament: forfeitTournament,
+        getTournament: getTournament,
+        releaseTournamentSocket: releaseTournamentSocket,
         ensureRaceConnected: function (roomId) {
             return ensureConnected().then(function (activeSocket) {
                 if (!activeSocket || typeof activeSocket.ensureRaceConnected !== 'function') {

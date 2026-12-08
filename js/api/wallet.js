@@ -7,7 +7,7 @@
  * Event: window 'usertypo:wallet-updated' { detail: { balance, award } }
  */
 (function () {
-    var cached = null; // { coins, lifetimeEarned }
+    var cached = null; // { coins, lifetimeEarned, locked } (locked = tournament entries waiting to start)
     var inFlight = null;
 
     function toInt(v) {
@@ -29,7 +29,7 @@
      */
     function setBalance(balance) {
         var n = toInt(balance);
-        cached = { coins: n, lifetimeEarned: cached ? cached.lifetimeEarned : 0 };
+        cached = { coins: n, lifetimeEarned: cached ? cached.lifetimeEarned : 0, locked: cached ? cached.locked || 0 : 0 };
         notify(null, true);
     }
 
@@ -52,7 +52,7 @@
         var rpc = await auth.client.rpc('get_my_wallet');
         if (rpc.error) throw rpc.error;
         var data = rpc.data || {};
-        cached = { coins: toInt(data.coins), lifetimeEarned: toInt(data.lifetimeEarned) };
+        cached = { coins: toInt(data.coins), lifetimeEarned: toInt(data.lifetimeEarned), locked: toInt(data.locked) };
         notify(null, !!animate);
         return cached;
     }
@@ -91,7 +91,7 @@
             balance: toInt(data.balance),
             lifetimeEarned: toInt(data.lifetimeEarned),
         };
-        cached = { coins: award.balance, lifetimeEarned: award.lifetimeEarned };
+        cached = { coins: award.balance, lifetimeEarned: award.lifetimeEarned, locked: cached ? cached.locked || 0 : 0 };
         notify(award);
         return award;
     }
