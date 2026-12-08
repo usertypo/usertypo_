@@ -242,9 +242,10 @@
             btn.type = 'button';
             btn.className = 'theme-bg-default-card';
             btn.setAttribute('data-theme-bg-default', item.id);
-            var preview = item.preview || item.id + '-preview.jpg';
+            var preview = '/assets/theme-bgs/' + (item.preview || item.id + '-preview.jpg');
+            if (window.usertypoThemeAssets) preview = window.usertypoThemeAssets.normalizeDurableUrl(preview);
             btn.innerHTML =
-                '<img src="/assets/theme-bgs/' + preview + '" alt="" loading="lazy" decoding="async" />' +
+                '<img src="' + preview + '" alt="" loading="lazy" decoding="async" />' +
                 '<span class="theme-bg-default-name">' + item.name + '</span>' +
                 '<span class="material-symbols-outlined theme-bg-default-check" aria-hidden="true">check</span>';
             btn.addEventListener('click', function () {

@@ -37,6 +37,7 @@
             var path = '/' + match[1];
             // These paths briefly served different images. Bypass that cached version.
             if (/^\/assets\/theme-bgs\/(aurora|dusk|ocean|geometry)\.png$/.test(path)) return path + '?v=classic';
+            if (/^\/assets\/theme-bgs\/(forest|dunes|skyline|sakura|topo|ember|snowpeaks|circuit)(-preview)?\.jpg$/.test(path)) return path + '?v=2';
             return path;
         }
         if (raw.charAt(0) === '/') return raw;

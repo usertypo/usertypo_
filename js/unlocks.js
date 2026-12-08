@@ -79,30 +79,32 @@
     // (what it is, where to find it, how to use it) and where "Open in Settings" goes.
 
     var WALLPAPERS = {
-        forest: { name: 'Misty Forest', file: 'forest.jpg', blurb: 'Pine ridges fading into morning fog.' },
-        snowpeaks: { name: 'Snow Peaks', file: 'snowpeaks.jpg', blurb: 'Snow-covered mountains at first light.' },
-        dunes: { name: 'Dunes', file: 'dunes.jpg', blurb: 'Warm desert dunes under a low sun.' },
+        forest: { name: 'Misty Forest', file: 'forest.jpg', blurb: 'A shaded cedar forest with a mossy stream.' },
+        snowpeaks: { name: 'Snow Peaks', file: 'snowpeaks.jpg', blurb: 'Snow-covered alpine ridges at first light.' },
+        dunes: { name: 'Dunes', file: 'dunes.jpg', blurb: 'Layered sandstone mesas at dusk.' },
         ocean: { name: 'Ocean', file: 'ocean.png', blurb: 'Light rays falling through deep blue water.' },
-        topo: { name: 'Topographic', file: 'topo.jpg', blurb: 'Glowing contour lines of an imaginary map.' },
+        topo: { name: 'Topographic', file: 'topo.jpg', blurb: 'Engraved elevation contours over a dark map.' },
         geometry: { name: 'Geometry', file: 'geometry.png', blurb: 'Dark angular shapes with a neon edge.' },
-        sakura: { name: 'Sakura', file: 'sakura.jpg', blurb: 'Cherry blossom petals drifting on pink.' },
+        sakura: { name: 'Sakura', file: 'sakura.jpg', blurb: 'Pale cherry blossoms framing a plum evening sky.' },
         dusk: { name: 'Dusk', file: 'dusk.png', blurb: 'Mountains under a fading evening sky.' },
-        skyline: { name: 'Night City', file: 'skyline.jpg', blurb: 'A city skyline lit up at night.' },
+        skyline: { name: 'Night City', file: 'skyline.jpg', blurb: 'A rain-washed skyline with teal and amber lights.' },
         aurora: { name: 'Aurora', file: 'aurora.png', blurb: 'Northern lights rippling over the horizon.' },
         synthwave: { name: 'Synthwave', file: 'synthwave.jpg', blurb: 'A retro neon sun over an endless grid.' },
         nebula: { name: 'Nebula', file: 'nebula.jpg', blurb: 'Glowing clouds of gas drifting through deep space.' },
         ember: { name: 'Ember', file: 'ember.jpg', blurb: 'Hot sparks and embers rising out of the dark.' },
-        circuit: { name: 'Circuit', file: 'circuit.jpg', blurb: 'Glowing traces of a circuit board.' },
+        circuit: { name: 'Circuit', file: 'circuit.jpg', blurb: 'Copper and teal traces on a matte black circuit board.' },
     };
 
     function wallpaper(id) {
         var w = WALLPAPERS[id];
+        var url = '/assets/theme-bgs/' + w.file;
+        if (window.usertypoThemeAssets) url = window.usertypoThemeAssets.normalizeDurableUrl(url);
         return {
             kind: 'bgImage',
             icon: 'wallpaper',
             label: 'Background',
             name: w.name,
-            images: [{ id: id, name: w.name, url: '/assets/theme-bgs/' + w.file }],
+            images: [{ id: id, name: w.name, url: url }],
             about: w.blurb + ' Backgrounds sit behind the whole site and follow your theme.',
             where: 'Settings → Look & Feel → Background Image.',
             how: 'Click Set to open the editor, then drag to position the image and adjust the opacity and zoom before saving.',
