@@ -171,6 +171,42 @@
         .tt-lives { display: flex; gap: 3px; }
         .tt-lives img { display: block; image-rendering: pixelated; }
         .tt-lives img.is-lost { opacity: 0.2; }
+        .tt-inf { margin-left: 0.15rem; font-size: 1.1rem; font-weight: 700; line-height: 1; color: var(--theme-error, #ff4444); }
+        .tt-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0;
+            border: 0;
+            background: none;
+            cursor: pointer;
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: var(--theme-text-muted, #94a3b8);
+            transition: color 0.2s ease;
+        }
+        .tt-toggle:hover, .tt-toggle:focus-visible { color: var(--theme-text, #cbd5e1); outline: none; }
+        .tt-toggle-track {
+            position: relative;
+            width: 1.7rem;
+            height: 0.95rem;
+            border-radius: 9999px;
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            transition: background 0.2s ease;
+        }
+        .tt-toggle-track span {
+            position: absolute;
+            top: 0.15rem;
+            left: 0.15rem;
+            width: 0.65rem;
+            height: 0.65rem;
+            border-radius: 50%;
+            background: var(--theme-text-muted, #94a3b8);
+            transition: transform 0.2s ease, background 0.2s ease;
+        }
+        .tt-toggle[aria-pressed="true"] { color: var(--theme-primary, #fff); }
+        .tt-toggle[aria-pressed="true"] .tt-toggle-track { background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.45); }
+        .tt-toggle[aria-pressed="true"] .tt-toggle-track span { transform: translateX(0.75rem); background: var(--theme-primary, #fff); }
         .tt-score {
             font-size: 2.1rem;
             font-weight: 800;
@@ -209,7 +245,7 @@
             position: relative;
             flex: 1;
             min-height: 10rem;
-            width: 100%; /* tiles travel right to left across the whole panel */
+            width: min(46rem, 88%);
         }
         .tt-field canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
@@ -249,7 +285,8 @@
         .tt-tape {
             position: relative;
             width: 100%;
-            height: 3.2rem;
+            flex-shrink: 0;
+            height: 3.4rem;
             margin-top: 0.9rem;
             overflow: hidden;
             -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
@@ -260,7 +297,7 @@
             left: 0;
             top: 50%;
             white-space: pre;
-            font-size: 1.65rem;
+            font-size: 1.85rem;
             line-height: 1;
             transform: translate3d(0, -50%, 0);
             /* Same motion as the home page's letter tape (duration follows caret smoothness). */
@@ -279,7 +316,7 @@
             left: 50%;
             top: 50%;
             height: 1.2em;
-            font-size: 1.65rem;
+            font-size: 1.85rem;
             pointer-events: none;
             transform: translate(-50%, -50%);
             transition: width var(--tt-caret-dur, 200ms) cubic-bezier(0.2, 0, 0.2, 1), opacity 0.5s ease-in-out;
@@ -311,7 +348,12 @@
             box-shadow: 0 0 6px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.5);
         }
         .tt-hint {
-            min-height: 1rem;
+            /* Fixed height: the hint coming and going must never move the tape. */
+            flex-shrink: 0;
+            height: 1.1rem;
+            line-height: 1.1rem;
+            overflow: hidden;
+            white-space: nowrap;
             margin: 0.35rem 0 0;
             font-size: 0.75rem;
             color: var(--theme-text-muted, #94a3b8);
@@ -449,6 +491,9 @@
             <div class="tt-hud">
                 <div class="tt-hud-left">
                     <div id="tt-lives" class="tt-lives" aria-label="Lives"></div>
+                    <button type="button" id="tt-invincible" class="tt-toggle" aria-pressed="false" title="Unlimited hearts">
+                        <span class="tt-toggle-track" aria-hidden="true"><span></span></span>Invincible
+                    </button>
                 </div>
                 <div id="tt-score" class="tt-score">0</div>
                 <div class="tt-hud-right">

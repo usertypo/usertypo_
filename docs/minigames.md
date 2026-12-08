@@ -36,11 +36,17 @@ right (70%), results in place of the game.
 - Songs are public-domain melodies written out for this game. Add one by
   appending to `songs.js` (format is documented at the top of that file).
   `minSpeed` is the song's slowest speed in rows per second.
-- Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns. The
-  HUD shows stars until the bonus ends, then crowns.
-- Layout trial: tiles travel right to left in 6 lanes (`HORIZONTAL` in
-  game.js). Set it to `false` for the original top-to-bottom field with 4 lanes.
-- Tab restarts the current song.
+- Laps 1-3 give stars. One second later the bonus round's columns slide in;
+  inside each column the letters go to the lanes in random order. Its 5 s
+  timer starts once they arrive. Then laps 4-6 give crowns. The HUD and the
+  results show stars or crowns, never both.
+- Layout trial: tiles travel right to left in 4 lanes, each 1/6 of the field's
+  height (`HORIZONTAL`, `LANE_FIT` in game.js). Set `HORIZONTAL` to `false` for
+  the original top-to-bottom field.
+- Tiles for the word being typed are lit; the rest are dimmed.
+- Tab rewinds the run: the tape and tiles slide back to the start, same words.
+- Invincible (toggle in the HUD, saved in localStorage) gives unlimited hearts;
+  a mistake still stops the tiles until the right letter is typed.
 - Each tile is one unit (the song's most common note length). A longer note
   or a rest (`R:2` in `songs.js`) adds one silent tile per extra unit, so pauses
   in the melody last as long as they do in the song.

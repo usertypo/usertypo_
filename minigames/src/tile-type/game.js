@@ -31,7 +31,8 @@
     // Layout trial: tiles travel right to left in 6 lanes. Set HORIZONTAL to
     // false for the original top-to-bottom field with 4 lanes.
     var HORIZONTAL = true;
-    var LANES = HORIZONTAL ? 6 : 4;
+    var LANES = 4;
+    var LANE_FIT = 6;       // right to left: a lane is 1/6 of the field's height (tile size)
     var VISIBLE_ROWS = 4;   // top-to-bottom only: rows that fit in the field
     var LIVES = 3;
     var BONUS_MS = 5000;
@@ -39,6 +40,10 @@
     var CATCH_UP_LEAD = 1.25; // rows: when the next tile is higher than this, the field catches up
     var CATCH_UP_RATE = 14;   // how quickly it catches up (per second; ~70 ms to close the gap)
     var FALL_SPEED = 5;       // rows per second while the tiles run down after a lost heart
+    var BONUS_DELAY_MS = 1000; // pause between the third star and the bonus round
+    var BONUS_SLIDE = 9;      // cells per second while bonus tiles slide in
+    var REWIND_MS = 450;      // Tab: tape and tiles slide back to the start
+    var INVINCIBLE_KEY = 'usertypo_mg_tile_type_invincible';
     var SMOOTHNESS_MS = { off: 0, slow: 300, medium: 200, fast: 80 }; // same as settings.js
     var PROGRESS_SEGMENTS = 24;
     var STORE_KEY = 'usertypo_mg_tile_type';
@@ -318,7 +323,7 @@
     // ── Game state ──
     var song = null;
     var view = 'intro';     // intro | game | stats
-    var state = 'idle';     // ready | run | fall | hold | bonus | paused | over | done
+    var state = 'idle';     // ready | run | fall | hold | gap | bonus | rewind | paused | over | done
     var pausedFrom = null;
     var chars = [];         // tape: { ch, el, st: todo|done }
     var cur = 0;            // next char to type
@@ -350,6 +355,12 @@
     var secPerRow = 0.5;
     var failTile = null;    // the tile that cost the last heart
     var idleTimer = 0;
+    var hlEnd = 0;          // tiles for chars cur..hlEnd-1 (the current word) are highlighted
+    var bonusAt = 0;
+    var rewindFrom = 0;
+    var rewindStart = 0;
+    var invincible = false;
+    try { invincible = localStorage.getItem(INVINCIBLE_KEY) === '1'; } catch (e) { /* ignore */ }
 
     // ── Tape ──
     function addChar(ch) {
@@ -381,6 +392,13 @@
         paintChar(from);
         paintChar(cur);
         centerTape();
+        hlEnd = wordEnd(cur);
+    }
+    // End (exclusive) of the word the caret is in; on a space, the space and the next word.
+    function wordEnd(i) {
+        if (chars[i] && chars[i].ch === ' ') i++;
+        while (chars[i] && chars[i].ch !== ' ') i++;
+        return i;
     }
     function centerTape(instant) {
         if (!el) return;
@@ -497,14 +515,14 @@
     // Lose a heart: the tiles run down until this tile sits on the line, then
     // wait there until the right letter is typed.
     function loseLife(t, now) {
-        lives--;
+        if (!invincible) lives--;
         streak = 0;
         playThud();
         renderLives();
         t.st = 'held';
         t.t = now;
         failTile = t;
-        if (lives <= 0) {
+        if (lives <= 0 && !invincible) {
             gameOver();
             return;
         }
@@ -531,7 +549,9 @@
         awards = Math.max(awards, lap);
         renderAwards();
         if (lap === 3) {
-            startBonus();
+            state = 'gap';
+            bonusAt = performance.now() + BONUS_DELAY_MS;
+            banner(rowHtml('star', 3, 2) + '<span>All three stars!</span>');
         } else if (lap >= 6) {
             finish();
         } else {
@@ -542,24 +562,35 @@
     }
 
     // ── Bonus round: the field fills with tiles; type as fast as you can ──
+    // Columns slide in from the far side like normal tiles. Inside a column the
+    // letters go to the lanes in a random order, so tiles vanish at random.
     function bonusRow() {
-        var row = [];
-        for (var lane = 0; lane < LANES; lane++) {
-            row.push({ ci: takeChar(), lane: lane, st: 'live', t: 0, shake: 0 });
+        var lanes = [];
+        for (var l = 0; l < LANES; l++) lanes.push(l);
+        for (var i = lanes.length - 1; i > 0; i--) {
+            var j = (Math.random() * (i + 1)) | 0;
+            var tmp = lanes[i]; lanes[i] = lanes[j]; lanes[j] = tmp;
         }
-        return row;
+        return lanes.map(function (lane) {
+            return { ci: takeChar(), lane: lane, st: 'live', t: 0, shake: 0 };
+        });
     }
     function startBonus() {
         state = 'bonus';
-        bonus = { end: performance.now() + BONUS_MS, rows: [], note: 0, drop: 0, shown: -1 };
-        for (var r = 0; r < Math.max(1, Math.floor(visible)); r++) bonus.rows.push(bonusRow());
-        banner(rowHtml('star', 3, 2) + '<span>Bonus! Type fast</span>');
+        var cols = Math.max(1, Math.floor(visible));
+        bonus = { end: 0, left: 0, rows: [], note: 0, offset: visible + 0.5, shown: -1 };
+        for (var r = 0; r < cols; r++) bonus.rows.push(bonusRow());
+        moveCaret(cur); // the highlight moves to the first bonus word
+        banner('<span>Bonus! Type fast</span>');
         setHint('Bonus round: no hearts lost');
     }
-    function bonusKey(k, now) {
+    function bonusTarget() {
         var row = bonus.rows[0];
-        var t = null;
-        for (var i = 0; i < row.length; i++) if (row[i].st === 'live') { t = row[i]; break; }
+        for (var i = 0; i < row.length; i++) if (row[i].st === 'live') return row[i];
+        return null;
+    }
+    function bonusKey(k, now) {
+        var t = bonusTarget();
         if (!t) return;
         if (k !== chars[t.ci].ch) {
             t.shake = now;
@@ -580,13 +611,19 @@
         playNote(n.midi, 0.15);
         chars[t.ci].st = 'done';
         moveCaret(t.ci + 1);
-        if (t.lane === LANES - 1) {
+        if (!bonusTarget()) {
+            // Column cleared: the rest slide forward one cell, a new one comes in behind.
             bonus.rows.shift();
             bonus.rows.push(bonusRow());
-            bonus.drop = now;
+            bonus.offset += 1;
         }
     }
-    function updateBonus(now) {
+    function updateBonus(now, dt) {
+        if (bonus.offset > 0) bonus.offset = Math.max(0, bonus.offset - Math.max(BONUS_SLIDE, bonus.offset * 6) * dt);
+        if (!bonus.end) {
+            if (bonus.offset > 0.5) return; // the timer starts once the tiles have arrived
+            bonus.end = now + BONUS_MS;
+        }
         var left = Math.max(0, bonus.end - now);
         var segs = Math.ceil(left / BONUS_MS * PROGRESS_SEGMENTS);
         if (segs !== bonus.shown) {
@@ -618,24 +655,25 @@
     // ── Pause / end ──
     // Esc or leaving the tab: the tiles freeze; the next letter (or Esc) goes on.
     function pause() {
-        if (state !== 'run' && state !== 'bonus' && state !== 'fall') return;
+        if (state !== 'run' && state !== 'bonus' && state !== 'fall' && state !== 'gap') return;
         pausedFrom = state;
-        if (bonus) bonus.left = bonus.end - performance.now();
+        if (bonus) bonus.left = bonus.end ? bonus.end - performance.now() : 0;
         state = 'paused';
         setHint('Paused · type "' + keyName(expectedChar()) + '" or press Esc to go on', false);
     }
     function resume() {
         if (state !== 'paused') return;
         state = pausedFrom;
-        if (bonus) bonus.end = performance.now() + bonus.left;
+        if (bonus && bonus.end) bonus.end = performance.now() + bonus.left;
+        if (state === 'gap') bonusAt = performance.now() + 300;
         if (state === 'fall') setHint('Type "' + keyName(chars[failTile.ci].ch) + '" to keep going', true);
         else setHint(state === 'bonus' ? 'Bonus round: no hearts lost' : '');
         lastFrame = performance.now();
     }
     function expectedChar() {
         if (bonus) {
-            var row = bonus.rows[0];
-            for (var i = 0; i < row.length; i++) if (row[i].st === 'live') return chars[row[i].ci].ch;
+            var bt = bonusTarget();
+            return bt ? chars[bt.ci].ch : '';
         }
         var t = tiles[next];
         return t ? chars[t.ci].ch : '';
@@ -709,12 +747,24 @@
         el.xp.innerHTML = '<span class="tt-xp-tag">XP</span><span>' + xp + '</span>';
     }
     function renderLives() {
-        var html = '';
-        for (var i = 0; i < LIVES; i++) {
-            html += '<img class="' + (i >= lives ? 'is-lost' : '') + '" alt="" src="' + iconUrl('heart', errorRgb) + '" width="22" height="20">';
+        var heart = '<img alt="" src="' + iconUrl('heart', errorRgb) + '" width="22" height="20">';
+        if (invincible) {
+            el.lives.innerHTML = heart + '<span class="tt-inf">∞</span>';
+            el.lives.setAttribute('aria-label', 'Unlimited hearts');
+        } else {
+            var html = '';
+            for (var i = 0; i < LIVES; i++) html += heart.replace('<img ', '<img class="' + (i >= lives ? 'is-lost' : '') + '" ');
+            el.lives.innerHTML = html;
+            el.lives.setAttribute('aria-label', lives + ' of ' + LIVES + ' hearts');
         }
-        el.lives.innerHTML = html;
-        el.lives.setAttribute('aria-label', lives + ' of ' + LIVES + ' hearts');
+        el.invincible.setAttribute('aria-pressed', invincible ? 'true' : 'false');
+    }
+    function toggleInvincible() {
+        invincible = !invincible;
+        try { localStorage.setItem(INVINCIBLE_KEY, invincible ? '1' : '0'); } catch (e) { /* ignore */ }
+        if (!invincible && lives < 1) lives = 1;
+        renderLives();
+        blurActive(); // keep Space from pressing the toggle again
     }
     function renderAwards() {
         // Stars first; the crowns only show once all three stars are won.
@@ -777,10 +827,11 @@
         el.rules.innerHTML =
             rule('', 'Type the letter on each tile before it reaches the tape.') +
             rule('', 'Type faster and the song speeds up with you.') +
-            rule(iconHtml('heart', 1, false, errorRgb), 'Three hearts. A wrong key or a missed tile costs one.') +
+            rule(iconHtml('heart', 1, false, errorRgb), 'Three hearts. A wrong key or a missed tile costs one (or turn on Invincible).') +
             rule(iconHtml('star', 1), 'Finish the song for a star. Three stars open a bonus round,') +
             rule(iconHtml('crown', 1), 'then go for crowns.') +
-            rule(coinHtml(14), '1 coin for every tile. Crown laps also give 1 XP a tile.');
+            rule(coinHtml(14), '1 coin for every tile. Crown laps also give 1 XP a tile.') +
+            rule('', 'Tab restarts the song.');
     }
 
     // ── Start ──
@@ -821,6 +872,83 @@
         });
     }
 
+    // ── Tab: the tape and the tiles slide back to the start of the same run ──
+    function rewind() {
+        if (!tiles.length || state === 'rewind') return;
+        settleRun(); // what was earned so far is kept
+        runId = uuid();
+        claimed = false;
+        if (view !== 'game') show('game');
+
+        // Keep the first three laps (same letters, same lanes); the bonus and
+        // crown laps are made again when they are reached.
+        var keep = 0;
+        while (keep < tiles.length && tiles[keep].lap <= 3) keep++;
+        tiles.length = keep;
+        for (var i = 0; i < tiles.length; i++) {
+            tiles[i].st = 'live';
+            tiles[i].shake = 0;
+        }
+        nextCi = tiles[keep - 1].ci + 1;
+        genRow = tiles[keep - 1].row + 1;
+        lapTileCount = { 1: lapTileCount[1], 2: lapTileCount[2], 3: lapTileCount[3] };
+        lapResolved = { 1: 0, 2: 0, 3: 0 };
+
+        // Put back tape letters that scrolled out, without a visible jump.
+        if (pruned > 0) {
+            var first = el.track.firstChild;
+            for (var c = 0; c < pruned; c++) {
+                var span = document.createElement('span');
+                span.textContent = chars[c].ch;
+                el.track.insertBefore(span, first);
+                chars[c].el = span;
+            }
+            pruned = 0;
+            var at = chars[Math.min(cur, chars.length - 1)].el;
+            el.track.style.transition = 'none';
+            el.track.style.transform = 'translate3d(' + Math.round(el.tape.clientWidth / 2 - at.offsetLeft - at.offsetWidth / 2) + 'px,-50%,0)';
+            void el.track.offsetWidth;
+        }
+        for (var k = 0; k < chars.length; k++) {
+            chars[k].st = 'todo';
+            if (chars[k].el) chars[k].el.className = '';
+        }
+        cur = 0;
+        paintChar(0);
+        hlEnd = wordEnd(0);
+        var target = chars[0].el;
+        el.caret.style.width = target.offsetWidth + 'px';
+        el.track.style.transition = 'transform ' + REWIND_MS + 'ms cubic-bezier(0.2, 0, 0.2, 1)';
+        el.track.style.transform = 'translate3d(' + Math.round(el.tape.clientWidth / 2 - target.offsetLeft - target.offsetWidth / 2) + 'px,-50%,0)';
+        later(function () { if (el) el.track.style.transition = ''; }, REWIND_MS);
+
+        next = 0;
+        rate = 0;
+        bonus = null; crownsPhase = false; awards = 0; lives = LIVES;
+        score = 0; coins = 0; xp = 0; correct = 0; wrongKeys = 0; missed = 0;
+        streak = 0; bestStreak = 0; playMs = 0;
+        failTile = null;
+        rewindFrom = scroll;
+        rewindStart = performance.now();
+        state = 'rewind';
+        el.banner.className = 'tt-banner';
+        setHint('');
+        renderScore();
+        renderLives();
+        renderAwards();
+        renderProgress();
+    }
+    function updateRewind(now) {
+        var t = Math.min(1, (now - rewindStart) / REWIND_MS);
+        var ease = 1 - Math.pow(1 - t, 3);
+        scroll = rewindFrom * (1 - ease);
+        if (t >= 1) {
+            scroll = 0;
+            state = 'ready';
+            setHint('Type the first letter to start · Esc to pause · Tab to restart');
+        }
+    }
+
     // ── Results (in place of the game) ──
     function showStats(complete) {
         if (!el || view !== 'game') return;
@@ -832,7 +960,7 @@
         var time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
         var best = saveBest(song.id, score, awards);
         var bestText = best.isNew ? 'New best! Previous ' + best.prev : best.prev >= score && best.prev ? 'Best ' + best.prev : '';
-        var awardIcons = rowHtml('star', Math.min(awards, 3), 3) + (crownsPhase ? rowHtml('crown', awards - 3, 3) : '');
+        var awardIcons = crownsPhase ? rowHtml('crown', awards - 3, 3) : rowHtml('star', awards, 3);
         var stat = function (v, label) { return '<div class="tt-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
         var earned = coins;
         var earnedXp = xp;
@@ -841,7 +969,7 @@
             '<div class="tt-stats-song">' + esc(song.name) + '</div>' +
             '<div class="tt-stats-score">' + score + '</div>' +
             '<div class="tt-stats-best' + (best.isNew ? ' is-new' : '') + '">' + esc(bestText) + '</div>' +
-            '<div class="tt-awards" aria-label="' + awards + ' of ' + (crownsPhase ? 6 : 3) + '">' + awardIcons + '</div>' +
+            '<div class="tt-awards" aria-label="' + (crownsPhase ? (awards - 3) + ' of 3 crowns' : awards + ' of 3 stars') + '">' + awardIcons + '</div>' +
             '<div class="tt-stats-rewards" id="tt-rewards">' + rewardsHtml(earned, earnedXp, 'Saving…') + '</div>' +
             '<div class="tt-stats-row">' +
                 stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
@@ -879,7 +1007,7 @@
         if (e.key === 'Tab' && song && (view === 'game' || view === 'stats')) {
             e.preventDefault();
             e.stopPropagation(); // keep the site's own Tab handling out of it
-            startSong(song);
+            rewind();
             return;
         }
         if (view === 'stats') {
@@ -933,8 +1061,13 @@
     function resize() {
         if (!el) return;
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
-        W = Math.max(1, Math.round(el.field.clientWidth * dpr));
-        H = Math.max(1, Math.round(el.field.clientHeight * dpr));
+        var fw = el.field.clientWidth;
+        var fh = el.field.clientHeight;
+        var ch = HORIZONTAL ? Math.round(fh * LANES / LANE_FIT) : fh;
+        el.canvas.style.height = ch + 'px';
+        el.canvas.style.top = Math.round((fh - ch) / 2) + 'px';
+        W = Math.max(1, Math.round(fw * dpr));
+        H = Math.max(1, Math.round(ch * dpr));
         el.canvas.width = W;
         el.canvas.height = H;
         if (HORIZONTAL) {
@@ -998,8 +1131,10 @@
         var y = r.y + (HORIZONTAL ? d : 0);
         var w = r.w, h = r.h;
         if (t.st === 'live') {
+            if (t.ci >= hlEnd) ctx.globalAlpha = 0.35; // not in the word being typed
             drawTile(x, y, w, h, C.tile, C.tileHi, C.tileLo);
             drawLetter(chars[t.ci].ch, x + w / 2, y + h / 2, w);
+            ctx.globalAlpha = 1;
         } else if (t.st === 'held') {
             ctx.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin((now - t.t) / 160));
             drawTile(x, y, w, h, C.err, C.errHi, C.errLo);
@@ -1028,15 +1163,15 @@
         else for (d = 0; d < W; d += P * 4) ctx.fillRect(d, H - P, P * 2, P);
 
         if (bonus) {
-            var since = now - bonus.drop;
-            var drop = since < 140 ? (1 - since / 140) : 0;
             for (var r = 0; r < bonus.rows.length; r++) {
+                var pos0 = r + bonus.offset;
+                if (pos0 >= visible) break;
                 var row = bonus.rows[r];
-                for (var i = 0; i < row.length; i++) drawOne(row[i], place(row[i].lane, r + drop, 1), now);
+                for (var i = 0; i < row.length; i++) drawOne(row[i], place(row[i].lane, pos0, 1), now);
             }
             return;
         }
-        for (var k = Math.max(0, next - 8); k < tiles.length; k++) {
+        for (var k = state === 'rewind' ? 0 : Math.max(0, next - 8); k < tiles.length; k++) {
             var t = tiles[k];
             var pos = t.row - scroll;
             if (pos >= visible) break;
@@ -1063,9 +1198,14 @@
             playMs += dt * 1000;
         } else if (state === 'hold') {
             playMs += dt * 1000;
+        } else if (state === 'gap') {
+            playMs += dt * 1000;
+            if (now >= bonusAt) startBonus();
         } else if (state === 'bonus') {
             playMs += dt * 1000;
-            updateBonus(now);
+            updateBonus(now, dt);
+        } else if (state === 'rewind') {
+            updateRewind(now);
         }
         draw(now);
     }
@@ -1102,6 +1242,7 @@
             xp: q('tt-xp'),
             awards: q('tt-hud-awards'),
             progress: q('tt-progress'),
+            invincible: q('tt-invincible'),
         };
         el.tape = el.track.parentNode;
         ctx = el.canvas.getContext('2d', { alpha: true });
@@ -1123,6 +1264,7 @@
             if (btn.dataset.act === 'retry') startSong(song);
             else startSong(SONGS[(SONGS.indexOf(song) + 1) % SONGS.length]);
         }, { signal: signal });
+        el.invincible.addEventListener('click', toggleInvincible, { signal: signal });
         // Window + capture: runs before the site's own Enter handling.
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });
         document.addEventListener('visibilitychange', function () {
