@@ -13,7 +13,7 @@ export const MAX_TOURNAMENT_STAKE = 10_000;
 /** Global countdown when the bracket is set. */
 export const TOURNAMENT_START_SECONDS = 5;
 /** Stats screen between games of a series before the next game starts. */
-export const SERIES_NEXT_GAME_MS = 10_000;
+export const SERIES_NEXT_GAME_MS = 30_000;
 /** After this many ties in a row, a random player goes through. */
 export const SERIES_MAX_TIES = 3;
 /** A player who doesn't open their series match within this long forfeits it. */

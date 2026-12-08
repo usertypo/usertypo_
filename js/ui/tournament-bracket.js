@@ -74,10 +74,19 @@
             avatar(p, 'md') + '</span></div>';
     }
 
+    /** Your current match (not decided yet): highlighted so you can still see everyone else's. */
+    function isMine(match, selfId) {
+        return !!(selfId && match && !match.winner && match.status !== 'done'
+            && (match.a === selfId || match.b === selfId));
+    }
+
+    var MINE_MARK = '<span class="utb__mine" aria-hidden="true"></span>';
+
     function columnHtml(state, matches, round, map, selfId, side) {
         var html = '<div class="utb__col utb__col--' + side + '">';
         matches.forEach(function (match) {
-            html += '<div class="utb__match">' +
+            html += '<div class="utb__match' + (isMine(match, selfId) ? ' is-mine' : '') + '">' +
+                (isMine(match, selfId) ? MINE_MARK : '') +
                 slotHtml(state, match, 'a', map, selfId, round) +
                 slotHtml(state, match, 'b', map, selfId, round) +
                 '</div>';
@@ -122,7 +131,8 @@
                     ? '<span class="utb__slot is-champion' + (champ === selfId ? ' is-self' : '') + '" data-utb-uid="' + esc(champ) + '" data-utb-round="' + (last + 1) + '" title="' + esc((champP.name || 'Player') + ' · Champion') + '">' + avatar(champP, 'lg') + '</span>'
                     : '<span class="utb__slot is-empty is-champion"></span>') +
             '</div>' +
-            '<div class="utb__final">' +
+            '<div class="utb__final' + (isMine(final, selfId) ? ' is-mine' : '') + '">' +
+                (isMine(final, selfId) ? MINE_MARK : '') +
                 slotHtml(state, final, 'a', map, selfId, last) +
                 '<span class="utb__vs">VS</span>' +
                 slotHtml(state, final, 'b', map, selfId, last) +

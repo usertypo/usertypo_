@@ -124,7 +124,8 @@
         var forming = false;       // orbs flying into the bracket
         var bracketShown = false;
         var previewing = '';       // roomId whose "next match" countdown is showing
-        var countdownKind = '';
+        var countdownKind = '';        // 'start' while the bracket is set and the first matches are opening
+        var NEXT_MATCH_DELAY_MS = 2200; // the slide (~1.75 s) plays first
 
         function orbPx() {
             var any = Object.keys(orbs)[0];
@@ -468,59 +469,17 @@
             if (state.phase === 'countdown') startCountdown();
             if (prevPhase === 'waiting' && !waiting) closeEditModal();
             if (state.phase === 'running') maybePreviewNextMatch();
-            if (state.phase === 'finished' && countdownKind) { clearTimeout(countdownTimer); previewing = ''; hideMatchup(); }
+            if (state.phase === 'finished') { clearTimeout(countdownTimer); previewing = ''; hideMatchup(); }
         }
 
-        // ---- Matchup card: who you play next. The match itself has the duel countdown, so
-        // nothing here counts down: one countdown per game, on the duel page.
+        // ---- Going to your match. The bracket highlights your match (see the bracket
+        // module), and the duel page has the only countdown: nothing here counts down.
 
-        function vsHtml(match) {
-            if (!match) return '';
-            var a = playerById(match.a);
-            var b = playerById(match.b);
-            if (!a || !b) return '';
-            if (b.userId === selfId) { var t = a; a = b; b = t; }
-            function side(p) {
-                return '<div class="tn-countdown__player' + (p.userId === selfId ? ' is-self' : '') + '">' +
-                    avatarHtml(p, 'lg') + '<span>' + esc(p.userId === selfId ? 'You' : p.name) + '</span></div>';
-            }
-            return side(a) + '<span class="tn-countdown__vs-word">VS</span>' + side(b);
-        }
+        function hideMatchup() { countdownKind = ''; }
 
-        function showMatchup(opts) {
-            countdownKind = opts.kind;
-            var overlay = $('tn-countdown');
-            $('tn-countdown-title').textContent = opts.title || '';
-            $('tn-countdown-sub').textContent = opts.sub || '';
-            $('tn-countdown-vs').innerHTML = opts.vs || '';
-            $('tn-countdown-num').textContent = '';
-            // Let the orbs land in the bracket first, then fade the bracket back.
-            (function reveal() {
-                if (countdownKind !== opts.kind || signal.aborted) return;
-                if (forming) { setTimeout(reveal, 100); return; }
-                overlay.classList.add('is-visible');
-                $('tn-bracket').classList.add('is-counting');
-            })();
-        }
-
-        function hideMatchup() {
-            countdownKind = '';
-            var overlay = $('tn-countdown');
-            if (overlay) overlay.classList.remove('is-visible');
-            var box = $('tn-bracket');
-            if (box) box.classList.remove('is-counting');
-        }
-
-        /** Bracket set: show your first opponent until the server opens the match (~5 s). */
+        /** Bracket set: the server opens the first matches a few seconds later. */
         function startCountdown() {
-            if (countdownKind === 'start') return;
-            var match = myMatch();
-            showMatchup({
-                kind: 'start',
-                title: 'The bracket is set',
-                vs: vsHtml(match),
-                sub: match ? 'Your first match starts in a moment' : 'Get ready',
-            });
+            countdownKind = 'start';
         }
 
         /** Open a match once the orbs have landed (the duel page runs its countdown). */
@@ -530,7 +489,7 @@
             goToSeries(roomId);
         }
 
-        /** Back on the bracket with a match ready: show who it is against, then go. */
+        /** Back on the bracket with a match ready: a moment to see your slide and your match, then go. */
         function maybePreviewNextMatch() {
             var match = myMatch();
             if (!match || match.status !== 'live' || !match.roomId || seriesOpened[match.roomId]) return;
@@ -544,24 +503,14 @@
             if (previewing) return;
             previewing = match.roomId;
             paintStatus();
-            // A moment to see the bracket (and your slide), then the matchup, then the match.
             countdownTimer = setTimeout(function () {
                 if (signal.aborted) return;
+                var target = previewing;
+                previewing = '';
                 var fresh = myMatch();
-                if (!fresh || fresh.roomId !== previewing) { previewing = ''; paintStatus(); return; }
-                showMatchup({
-                    kind: 'next',
-                    title: 'Next match',
-                    vs: vsHtml(fresh),
-                    sub: bracketApi() ? bracketApi().roundName(fresh.round, (state.rounds || []).length) : '',
-                });
-                countdownTimer = setTimeout(function () {
-                    if (signal.aborted) return;
-                    var target = previewing;
-                    previewing = '';
-                    goToSeries(target);
-                }, 3000);
-            }, 1600);
+                if (!fresh || fresh.roomId !== target) { paintStatus(); return; }
+                goWhenFormed(target);
+            }, NEXT_MATCH_DELAY_MS);
         }
 
         function goToSeries(roomId) {

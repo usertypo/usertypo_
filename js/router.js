@@ -49,6 +49,8 @@ window.usertypoFirstBarVisit = (function () {
             };
             script.onerror = function () {
                 delete scriptLoadCache[src];
+                // Drop the failed tag too, or the next try would wait on it forever.
+                if (script.parentNode) script.parentNode.removeChild(script);
                 reject(new Error('Failed to load ' + src));
             };
             document.body.appendChild(script);
@@ -64,8 +66,10 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/tournament') {
             jobs.push(loadScriptOnce('js/ui/room-chat.js?v=5'));
-            jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=3'));
-            jobs.push(loadScriptOnce('js/pages/tournament.js?v=4'));
+            jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=4'));
+            jobs.push(loadScriptOnce('js/pages/tournament.js?v=5'));
+            // Every match opens the duel page: load it now (not waited on) so matches open at once.
+            loadScriptOnce('js/pages/dual-race.js?v=121').catch(function () { /* loads again on /dual */ });
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
@@ -73,7 +77,7 @@ window.usertypoFirstBarVisit = (function () {
                 jobs.push(loadScriptOnce('js/multiplayer/local-prompt.js?v=5'));
             }
             if (dualParams.get('tournament')) {
-                jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=3'));
+                jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=4'));
             }
             jobs.push(loadScriptOnce('js/pages/dual-race.js?v=121'));
         }

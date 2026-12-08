@@ -1717,7 +1717,10 @@ window.__spaPageInit = function() {
                     e.preventDefault();
                     joinTournamentByCode(tJoinInput?.value || '');
                 } else if (isModalVisible(tCreateModal)) {
-                    if (e.target.closest && e.target.closest('button, .ut-stake')) return;
+                    // Enter creates from anywhere in the form, even after an option button was clicked.
+                    // (The stake picker's custom amount box handles its own Enter and stops it here.)
+                    if (e.target.closest && e.target.closest('#close-create-tournament-btn')) return;
+                    if (e.repeat || tCreateSubmit?.disabled) return;
                     e.preventDefault();
                     tCreateSubmit?.click();
                 }
