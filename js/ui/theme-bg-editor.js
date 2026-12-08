@@ -27,6 +27,7 @@
     };
 
     var DEFAULT_IMAGES = [
+        { id: 'graphite-facets', name: 'Graphite Facets', url: '/assets/theme-bgs/graphite-facets.jpg' },
         { id: 'aurora', name: 'Aurora', url: '/assets/theme-bgs/aurora.png', preview: 'aurora-classic-preview.jpg' },
         { id: 'dusk', name: 'Dusk', url: '/assets/theme-bgs/dusk.png', preview: 'dusk-classic-preview.jpg' },
         { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png', preview: 'ocean-classic-preview.jpg' },

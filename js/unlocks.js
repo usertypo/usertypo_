@@ -45,11 +45,13 @@
         // Wallpapers get cooler the higher the level. "upload" = your own image.
         bgImage: {
             label: 'Background images', level: LATER, values: {
+                'graphite-facets': 1,
                 forest: 2, snowpeaks: 2, moss: 2, lunar: 2,
-                'arctic-lights': 2, 'canyon-dusk': 2, 'tidal-break': 2, 'violet-folds': 2,
+                'arctic-lights': 2, 'canyon-dusk': 2,
                 dunes: 3, ocean: 4, topo: 5, geometry: 6, sakura: 7,
                 dusk: 8, skyline: 9, aurora: 10, synthwave: 11,
                 nebula: 12, ember: 13, circuit: 14,
+                'tidal-break': 14, 'violet-folds': 14,
                 upload: 10,
             },
         },
@@ -93,6 +95,8 @@
         nebula: { name: 'Nebula', file: 'nebula.jpg', blurb: 'Glowing clouds of gas drifting through deep space.' },
         ember: { name: 'Ember', file: 'ember.jpg', blurb: 'Hot sparks and embers rising out of the dark.' },
         circuit: { name: 'Circuit', file: 'circuit.jpg', blurb: 'Copper and teal traces on a matte black circuit board.' },
+        'tidal-break': { name: 'Tidal Break', file: 'tidal-break.png', blurb: 'A breaking wave traced in white foam over dark blue water.' },
+        'violet-folds': { name: 'Violet Folds', file: 'violet-folds.png', blurb: 'Layered violet and graphite planes in soft side light.' },
     };
 
     function wallpaper(id) {
@@ -237,7 +241,7 @@
         ] },
         12: { unlocks: [wallpaper('nebula')] },
         13: { unlocks: [wallpaper('ember')] },
-        14: { unlocks: [wallpaper('circuit')] },
+        14: { unlocks: [wallpaper('circuit'), wallpaper('tidal-break'), wallpaper('violet-folds')] },
     };
 
     // Details for the coin tile on the level-up screen.
