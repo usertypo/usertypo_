@@ -62,8 +62,6 @@
         var invitedIds = {};
         var closeChatPanel = null;
         var countdownTimer = null;
-        var countdownEndsAt = 0;
-        var pendingSeries = null;
         var seriesOpened = {};
         var orbs = {};
         var rafId = 0;
@@ -197,8 +195,9 @@
                     orb.key = key;
                     orb.el.classList.toggle('is-self', p.userId === selfId);
                     orb.el.setAttribute('data-orb-name', (p.name || 'Player') + (hostMark ? ' · Host' : '') + (p.userId === selfId ? ' (you)' : ''));
-                    orb.el.innerHTML = '<div class="tn-orb__float">' + avatarHtml(p, 'xl') + '</div>' +
+                    orb.el.innerHTML = '<div class="tn-orb__float">' + avatarHtml(p, 'xl') +
                         (hostMark ? '<span class="tn-orb__host material-symbols-outlined" aria-hidden="true">workspace_premium</span>' : '') +
+                        '</div>' +
                         (canKick ? '<button type="button" class="tn-orb__kick" data-kick="' + esc(p.userId) + '" title="Remove ' + esc(p.name) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' : '');
                 }
             });
@@ -421,12 +420,12 @@
                 setStatus(winnerId === selfId ? 'You won the tournament!' : esc(winner ? winner.name : 'The winner') + ' wins!',
                     mine > 0 ? 'You won ' + coinText(mine) + '.' : 'The tournament is over.');
             } else if (state.phase === 'countdown') {
-                setStatus(esc(currentRoundName() || 'Bracket'), 'The bracket is set.');
+                setStatus(esc(currentRoundName() || 'Bracket'), 'The bracket is set. The first matches start in a moment.');
             } else if (self && (self.out || self.forfeited)) {
                 setStatus(esc(currentRoundName()), self.forfeited ? 'You left this tournament.' : 'You are out. You can keep watching or leave.');
             } else if (match && match.status === 'live' && match.roomId) {
                 setStatus(esc(currentRoundName()), 'Your match is ready.');
-                showNext = !previewing && !countdownTimer;
+                showNext = !previewing && !countdownKind;
             } else if (match) {
                 setStatus(esc(currentRoundName()), 'You are through. Waiting for your next opponent.');
             } else {
@@ -466,12 +465,14 @@
             paintLeave();
             // Bracket set while the waiting room is minimized: bring it back for the countdown.
             if (!waiting && minimized && window.usertypoRoomDock) window.usertypoRoomDock.expand();
-            if (state.phase === 'countdown' && state.countdownEndsAt) startCountdown(state.countdownEndsAt);
+            if (state.phase === 'countdown') startCountdown();
             if (prevPhase === 'waiting' && !waiting) closeEditModal();
             if (state.phase === 'running') maybePreviewNextMatch();
+            if (state.phase === 'finished' && countdownKind) { clearTimeout(countdownTimer); previewing = ''; hideMatchup(); }
         }
 
-        // ---- Countdowns: the global start, and "next match" ------------------------------
+        // ---- Matchup card: who you play next. The match itself has the duel countdown, so
+        // nothing here counts down: one countdown per game, on the duel page.
 
         function vsHtml(match) {
             if (!match) return '';
@@ -486,89 +487,81 @@
             return side(a) + '<span class="tn-countdown__vs-word">VS</span>' + side(b);
         }
 
-        function runCountdown(endsAt, opts, done) {
-            countdownEndsAt = Number(endsAt) || (Date.now() + 5000);
+        function showMatchup(opts) {
             countdownKind = opts.kind;
             var overlay = $('tn-countdown');
-            var num = $('tn-countdown-num');
             $('tn-countdown-title').textContent = opts.title || '';
             $('tn-countdown-sub').textContent = opts.sub || '';
             $('tn-countdown-vs').innerHTML = opts.vs || '';
-            // Let the orbs land in the bracket first, then fade the bracket back and count.
+            $('tn-countdown-num').textContent = '';
+            // Let the orbs land in the bracket first, then fade the bracket back.
             (function reveal() {
-                if (!countdownKind) return;
+                if (countdownKind !== opts.kind || signal.aborted) return;
                 if (forming) { setTimeout(reveal, 100); return; }
                 overlay.classList.add('is-visible');
                 $('tn-bracket').classList.add('is-counting');
             })();
-            if (countdownTimer) clearInterval(countdownTimer);
-            var shown = '';
-            function step() {
-                var left = Math.ceil((countdownEndsAt - Date.now()) / 1000);
-                if (left > 0) {
-                    if (String(left) !== shown) {
-                        shown = String(left);
-                        num.textContent = shown;
-                        num.classList.remove('is-tick');
-                        void num.offsetWidth;
-                        num.classList.add('is-tick');
-                    }
-                    return;
-                }
-                clearInterval(countdownTimer);
-                countdownTimer = null;
-                countdownKind = '';
-                overlay.classList.remove('is-visible');
-                $('tn-bracket').classList.remove('is-counting');
-                if (done) done();
-            }
-            step();
-            countdownTimer = setInterval(step, 100);
         }
 
-        function startCountdown(endsAt) {
+        function hideMatchup() {
+            countdownKind = '';
+            var overlay = $('tn-countdown');
+            if (overlay) overlay.classList.remove('is-visible');
+            var box = $('tn-bracket');
+            if (box) box.classList.remove('is-counting');
+        }
+
+        /** Bracket set: show your first opponent until the server opens the match (~5 s). */
+        function startCountdown() {
             if (countdownKind === 'start') return;
             var match = myMatch();
-            runCountdown(endsAt, {
+            showMatchup({
                 kind: 'start',
                 title: 'The bracket is set',
                 vs: vsHtml(match),
-                sub: match ? 'Your first match' : 'Get ready',
-            }, function () {
-                if (pendingSeries) {
-                    var target = pendingSeries;
-                    pendingSeries = null;
-                    goToSeries(target);
-                } else {
-                    maybePreviewNextMatch(true);
-                }
+                sub: match ? 'Your first match starts in a moment' : 'Get ready',
             });
         }
 
+        /** Open a match once the orbs have landed (the duel page runs its countdown). */
+        function goWhenFormed(roomId) {
+            if (forming) { setTimeout(function () { goWhenFormed(roomId); }, 100); return; }
+            if (signal.aborted) return;
+            goToSeries(roomId);
+        }
+
         /** Back on the bracket with a match ready: show who it is against, then go. */
-        function maybePreviewNextMatch(now) {
-            if (countdownTimer || previewing) return;
+        function maybePreviewNextMatch() {
             var match = myMatch();
             if (!match || match.status !== 'live' || !match.roomId || seriesOpened[match.roomId]) return;
             var self = me();
             if (!self || self.out || self.forfeited) return;
+            if (countdownKind === 'start') {
+                // First match: the bracket was just set, go straight in.
+                goWhenFormed(match.roomId);
+                return;
+            }
+            if (previewing) return;
             previewing = match.roomId;
             paintStatus();
-            setTimeout(function () {
+            // A moment to see the bracket (and your slide), then the matchup, then the match.
+            countdownTimer = setTimeout(function () {
                 if (signal.aborted) return;
                 var fresh = myMatch();
                 if (!fresh || fresh.roomId !== previewing) { previewing = ''; paintStatus(); return; }
-                runCountdown(Date.now() + (now ? 3000 : 5000), {
+                showMatchup({
                     kind: 'next',
                     title: 'Next match',
                     vs: vsHtml(fresh),
                     sub: bracketApi() ? bracketApi().roundName(fresh.round, (state.rounds || []).length) : '',
-                }, function () {
+                });
+                countdownTimer = setTimeout(function () {
+                    if (signal.aborted) return;
                     var target = previewing;
                     previewing = '';
                     goToSeries(target);
-                });
-            }, now ? 0 : 1600);
+                }, 3000);
+            }, 1600);
         }
 
         function goToSeries(roomId) {
@@ -844,12 +837,12 @@
                 var d = e.detail || {};
                 if (d.tournamentId !== tid) return;
                 if (minimized && window.usertypoRoomDock) window.usertypoRoomDock.expand();
-                startCountdown(d.countdownEndsAt);
+                startCountdown();
             });
             listen('tournament-match-ready', function (e) {
                 var d = e.detail || {};
                 if (d.tournamentId !== tid || !d.roomId) return;
-                if (countdownKind === 'start') { pendingSeries = d.roomId; return; }
+                if (countdownKind === 'start') { goWhenFormed(d.roomId); return; }
                 // The state with this match follows; preview it on the bracket first.
                 if (state && state.phase === 'running') setTimeout(maybePreviewNextMatch, 300);
             });
@@ -954,11 +947,10 @@
         function cleanup() {
             if (rafId) cancelAnimationFrame(rafId);
             rafId = 0;
-            if (countdownTimer) clearInterval(countdownTimer);
+            if (countdownTimer) clearTimeout(countdownTimer);
             countdownTimer = null;
             hideTooltip();
-            var overlay = $('tn-countdown');
-            if (overlay) overlay.classList.remove('is-visible');
+            hideMatchup();
             if (window.usertypoRoomDock) window.usertypoRoomDock.detach(dockApi);
             if (window.usertypoTournamentFocus === tid && !intentionalLeave) window.usertypoTournamentFocus = '';
             if (tid && mp) {

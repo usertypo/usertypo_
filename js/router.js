@@ -65,7 +65,7 @@ window.usertypoFirstBarVisit = (function () {
         if (path === '/tournament') {
             jobs.push(loadScriptOnce('js/ui/room-chat.js?v=5'));
             jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=3'));
-            jobs.push(loadScriptOnce('js/pages/tournament.js?v=3'));
+            jobs.push(loadScriptOnce('js/pages/tournament.js?v=4'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
