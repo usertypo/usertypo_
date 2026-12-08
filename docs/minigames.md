@@ -38,6 +38,9 @@ right (70%), results in place of the game.
   `minSpeed` is the song's slowest speed in rows per second.
 - Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns. The
   HUD shows stars until the bonus ends, then crowns.
+- Layout trial: tiles travel right to left in 6 lanes (`HORIZONTAL` in
+  game.js). Set it to `false` for the original top-to-bottom field with 4 lanes.
+- Tab restarts the current song.
 - Each tile is one unit (the song's most common note length). A longer note
   or a rest (`R:2` in `songs.js`) adds one silent tile per extra unit, so pauses
   in the melody last as long as they do in the song.

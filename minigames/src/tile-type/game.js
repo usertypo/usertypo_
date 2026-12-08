@@ -28,8 +28,11 @@
 
     var SONGS = window.usertypoTileTypeSongs || [];
     var GAME_ID = 'tile-type';
-    var LANES = 4;
-    var VISIBLE_ROWS = 4;
+    // Layout trial: tiles travel right to left in 6 lanes. Set HORIZONTAL to
+    // false for the original top-to-bottom field with 4 lanes.
+    var HORIZONTAL = true;
+    var LANES = HORIZONTAL ? 6 : 4;
+    var VISIBLE_ROWS = 4;   // top-to-bottom only: rows that fit in the field
     var LIVES = 3;
     var BONUS_MS = 5000;
     var LAP_SPEED = [1, 1.2, 1.4, 1.6, 1.8, 2.0]; // floor per lap: stars 1-3, crowns 1-3
@@ -549,7 +552,7 @@
     function startBonus() {
         state = 'bonus';
         bonus = { end: performance.now() + BONUS_MS, rows: [], note: 0, drop: 0, shown: -1 };
-        for (var r = 0; r < VISIBLE_ROWS; r++) bonus.rows.push(bonusRow());
+        for (var r = 0; r < Math.max(1, Math.floor(visible)); r++) bonus.rows.push(bonusRow());
         banner(rowHtml('star', 3, 2) + '<span>Bonus! Type fast</span>');
         setHint('Bonus round: no hearts lost');
     }
@@ -598,7 +601,7 @@
         nextCi = cur;
         bonus = null;
         crownsPhase = true;
-        genRow = Math.max(genRow, scroll + VISIBLE_ROWS);
+        genRow = Math.max(genRow, scroll + visible);
         next = tiles.length;
         genLap(4);
         genLap(5);
@@ -804,7 +807,7 @@
             state = 'ready';
             failTile = null;
             el.banner.className = 'tt-banner';
-            setHint('Type the first letter to start · Esc to pause');
+            setHint('Type the first letter to start · Esc to pause · Tab to restart');
             renderScore();
             renderLives();
             renderAwards();
@@ -873,6 +876,12 @@
     function onKey(e) {
         if (!el || isTypingTarget(e.target)) return;
         if (window.usertypoLevelUp && window.usertypoLevelUp.isOpen && window.usertypoLevelUp.isOpen()) return;
+        if (e.key === 'Tab' && song && (view === 'game' || view === 'stats')) {
+            e.preventDefault();
+            e.stopPropagation(); // keep the site's own Tab handling out of it
+            startSong(song);
+            return;
+        }
         if (view === 'stats') {
             if (e.key === 'Enter') { e.preventDefault(); startSong(song); }
             return;
@@ -916,7 +925,11 @@
     }
 
     // ── Canvas ──
-    var W = 0, H = 0, laneW = 0, rowH = 0, P = 2;
+    // "pos" is how far a tile's near edge is from the line, in cells; a lane
+    // is a column (top to bottom) or a row (right to left).
+    var W = 0, H = 0, laneSize = 0, cell = 0, P = 2;
+    var visible = VISIBLE_ROWS;   // cells that fit along the direction of travel
+    var R = { x: 0, y: 0, w: 0, h: 0 };
     function resize() {
         if (!el) return;
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -924,13 +937,29 @@
         H = Math.max(1, Math.round(el.field.clientHeight * dpr));
         el.canvas.width = W;
         el.canvas.height = H;
-        laneW = W / LANES;
-        rowH = H / VISIBLE_ROWS;
-        P = Math.max(2, Math.round(laneW / 40));
+        if (HORIZONTAL) {
+            laneSize = H / LANES;
+            cell = Math.min(laneSize * 1.15, W / 4);
+            visible = W / cell;
+        } else {
+            laneSize = W / LANES;
+            cell = H / VISIBLE_ROWS;
+            visible = VISIBLE_ROWS;
+        }
+        P = Math.max(2, Math.round(Math.min(laneSize, cell) / 40));
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 ' + Math.round(Math.min(laneW, rowH) * 0.42) + 'px ' + fontStack;
+        ctx.font = '700 ' + Math.round(Math.min(laneSize, cell) * 0.42) + 'px ' + fontStack;
         if (view === 'game') centerTape(true);
+    }
+    function place(lane, pos, len) {
+        if (HORIZONTAL) {
+            R.x = pos * cell; R.y = lane * laneSize; R.w = len * cell; R.h = laneSize;
+        } else {
+            R.x = lane * laneSize; R.y = H - (pos + len) * cell; R.w = laneSize; R.h = len * cell;
+        }
+        R.x += P; R.y += P; R.w -= 2 * P; R.h -= 2 * P;
+        return R;
     }
     function drawTile(x, y, w, h, body, hi, lo) {
         x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
@@ -944,10 +973,10 @@
         ctx.fillRect(x + 2 * P, y + h - 2 * P, w - 3 * P, P); // shadow edge
         ctx.fillRect(x + w - 2 * P, y + 2 * P, P, h - 4 * P);
     }
-    function drawLetter(ch, cx, cy) {
+    function drawLetter(ch, cx, cy, w) {
         ctx.fillStyle = C.letter;
         if (ch === ' ') {
-            var bw = Math.round(laneW * 0.34);
+            var bw = Math.round(w * 0.36);
             var u = P * 2;
             var bh = u * 3;
             var bx = Math.round(cx - bw / 2);
@@ -959,20 +988,23 @@
         }
         ctx.fillText(ch, Math.round(cx), Math.round(cy + P / 2));
     }
-    function shakeX(t, now) {
+    function shake(t, now) {
         var a = now - t.shake;
         return t.shake && a < 240 ? Math.sin(a / 18) * P * 2 * (1 - a / 240) : 0;
     }
-    function drawOne(t, x, y, w, h, now) {
-        var dx = shakeX(t, now);
+    function drawOne(t, r, now) {
+        var d = shake(t, now);
+        var x = r.x + (HORIZONTAL ? 0 : d);
+        var y = r.y + (HORIZONTAL ? d : 0);
+        var w = r.w, h = r.h;
         if (t.st === 'live') {
-            drawTile(x + dx, y, w, h, C.tile, C.tileHi, C.tileLo);
-            drawLetter(chars[t.ci].ch, x + dx + w / 2, y + h / 2);
+            drawTile(x, y, w, h, C.tile, C.tileHi, C.tileLo);
+            drawLetter(chars[t.ci].ch, x + w / 2, y + h / 2, w);
         } else if (t.st === 'held') {
             ctx.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin((now - t.t) / 160));
-            drawTile(x + dx, y, w, h, C.err, C.errHi, C.errLo);
+            drawTile(x, y, w, h, C.err, C.errHi, C.errLo);
             ctx.globalAlpha = 1;
-            drawLetter(chars[t.ci].ch, x + dx + w / 2, y + h / 2);
+            drawLetter(chars[t.ci].ch, x + w / 2, y + h / 2, w);
         } else if (t.st === 'hit') {
             var a = 1 - (now - t.t) / 240;
             if (a <= 0) return;
@@ -986,29 +1018,30 @@
         ctx.clearRect(0, 0, W, H);
         ctx.fillStyle = C.lane;
         var lw = Math.max(1, Math.round(P / 2));
-        for (var l = 1; l < LANES; l++) ctx.fillRect(Math.round(l * laneW - lw / 2), 0, lw, H);
-        ctx.fillStyle = C.base;
-        for (var bx = 0; bx < W; bx += P * 4) ctx.fillRect(bx, H - P, P * 2, P);
+        var l, d;
+        for (l = 1; l < LANES; l++) {
+            var at = Math.round(l * laneSize - lw / 2);
+            if (HORIZONTAL) ctx.fillRect(0, at, W, lw); else ctx.fillRect(at, 0, lw, H);
+        }
+        ctx.fillStyle = C.base; // the line tiles must not cross
+        if (HORIZONTAL) for (d = 0; d < H; d += P * 4) ctx.fillRect(0, d, P, P * 2);
+        else for (d = 0; d < W; d += P * 4) ctx.fillRect(d, H - P, P * 2, P);
 
         if (bonus) {
             var since = now - bonus.drop;
             var drop = since < 140 ? (1 - since / 140) : 0;
             for (var r = 0; r < bonus.rows.length; r++) {
                 var row = bonus.rows[r];
-                var y = H - (r + 1 + drop) * rowH;
-                for (var i = 0; i < row.length; i++) {
-                    drawOne(row[i], row[i].lane * laneW + P, y + P, laneW - 2 * P, rowH - 2 * P, now);
-                }
+                for (var i = 0; i < row.length; i++) drawOne(row[i], place(row[i].lane, r + drop, 1), now);
             }
             return;
         }
         for (var k = Math.max(0, next - 8); k < tiles.length; k++) {
             var t = tiles[k];
-            var bottom = t.row - scroll;
-            if (bottom >= VISIBLE_ROWS) break;
-            var top = bottom + t.len;
-            if (top < -1) continue;
-            drawOne(t, t.lane * laneW + P, H - top * rowH + P, laneW - 2 * P, t.len * rowH - 2 * P, now);
+            var pos = t.row - scroll;
+            if (pos >= visible) break;
+            if (pos + t.len < -1) continue;
+            drawOne(t, place(t.lane, pos, t.len), now);
         }
     }
 

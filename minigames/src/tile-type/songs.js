@@ -27,9 +27,23 @@
                 'E5 D5 C5 D5 E5 E5 E5 E5 D5 D5 E5 D5 C5:4',
         },
         {
+            id: 'dolls-and-bear', name: 'Dolls and Bear Dancing', by: 'Traditional', level: 1, minSpeed: 1.9,
+            notes: 'C5 D5 E5 F5 G5 G5 G5 F5 E5 F5 F5 F5 E5 D5 C5 E5 G5:2 ' +
+                'C5 D5 E5 F5 G5 G5 G5 F5 E5 F5 F5 F5 E5 D5 C5 E5 C5:2 ' +
+                'A5 A5 A5 G5 F5 G5 G5 G5 F5 E5 F5 F5 F5 E5 D5 C5 E5 G5:2 ' +
+                'A5 A5 A5 G5 F5 G5 G5 G5 F5 E5 F5 F5 F5 E5 D5 C5 E5 C5:2',
+        },
+        {
             id: 'frere-jacques', name: 'Frère Jacques', by: 'Traditional', level: 1, minSpeed: 1.8,
             notes: 'C5:2 D5:2 E5:2 C5:2 C5:2 D5:2 E5:2 C5:2 E5:2 F5:2 G5:4 E5:2 F5:2 G5:4 ' +
                 'G5 A5 G5 F5 E5:2 C5:2 G5 A5 G5 F5 E5:2 C5:2 C5:2 G4:2 C5:4 C5:2 G4:2 C5:4',
+        },
+        {
+            id: 'clementine', name: 'Oh My Darling, Clementine', by: 'Traditional', level: 1, minSpeed: 1.8,
+            notes: 'C5 C5 C5 G4:2 E5 E5 E5 C5:2 C5 E5 G5 G5 F5 E5 D5:3 ' +
+                'D5 E5 F5 F5 E5 D5 E5 C5:2 C5 E5 D5 G4 B4 D5 C5:3 ' +
+                'C5 C5 C5 G4:2 E5 E5 E5 C5:2 C5 E5 G5 G5 F5 E5 D5:3 ' +
+                'D5 E5 F5 F5 E5 D5 E5 C5:2 C5 E5 D5 G4 B4 D5 C5:3',
         },
         {
             id: 'ode-to-joy', name: 'Ode to Joy', by: 'Beethoven', level: 1, minSpeed: 1.9,
@@ -37,6 +51,20 @@
                 'E5:2 E5:2 F5:2 G5:2 G5:2 F5:2 E5:2 D5:2 C5:2 C5:2 D5:2 E5:2 D5:3 C5 C5:4 ' +
                 'D5:2 D5:2 E5:2 C5:2 D5:2 E5 F5 E5:2 C5:2 D5:2 E5 F5 E5:2 D5:2 C5:2 D5:2 G4:4 ' +
                 'E5:2 E5:2 F5:2 G5:2 G5:2 F5:2 E5:2 D5:2 C5:2 C5:2 D5:2 E5:2 D5:3 C5 C5:4',
+        },
+        {
+            id: 'jasmine', name: 'Jasmine Flower', by: 'Traditional (China)', level: 2, minSpeed: 2.0,
+            notes: 'E5 E5 G5 A5 C6 C6 A5 G5 G5 A5 G5:2 ' +
+                'E5 E5 G5 A5 C6 C6 A5 G5 G5 A5 G5:2 ' +
+                'G5 G5 G5 E5 G5 A5 A5 G5:2 ' +
+                'E5 D5 E5 G5 E5 D5 C5 C5 D5 C5:2',
+        },
+        {
+            id: 'oh-susanna', name: 'Oh! Susanna', by: 'Stephen Foster', level: 2, minSpeed: 2.2,
+            notes: 'C5 D5 E5 G5 G5 A5 G5 E5 C5 D5 E5 E5 D5 C5 D5:2 ' +
+                'C5 D5 E5 G5 G5 A5 G5 E5 C5 D5 E5 E5 D5 D5 C5:2 ' +
+                'F5:2 A5:2 A5:2 G5 G5 E5 C5 D5:2 ' +
+                'C5 D5 E5 G5 G5 A5 G5 E5 C5 D5 E5 E5 D5 D5 C5:2',
         },
         {
             id: 'jingle-bells', name: 'Jingle Bells', by: 'James Lord Pierpont', level: 2, minSpeed: 2.1,
