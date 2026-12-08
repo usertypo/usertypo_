@@ -32,7 +32,6 @@
     // false for the original top-to-bottom field with 4 lanes.
     var HORIZONTAL = true;
     var LANES = 4;
-    var LANE_FIT = 6;       // right to left: a lane is 1/6 of the field's height (tile size)
     var VISIBLE_ROWS = 4;   // top-to-bottom only: rows that fit in the field
     var LIVES = 3;
     var BONUS_MS = 5000;
@@ -40,8 +39,8 @@
     var CATCH_UP_LEAD = 1.25; // rows: when the next tile is higher than this, the field catches up
     var CATCH_UP_RATE = 14;   // how quickly it catches up (per second; ~70 ms to close the gap)
     var FALL_SPEED = 5;       // rows per second while the tiles run down after a lost heart
-    var BONUS_DELAY_MS = 1000; // pause between the third star and the bonus round
-    var BONUS_SLIDE = 9;      // cells per second while bonus tiles slide in
+    var AFTER_BONUS_MS = 1000; // pause between the bonus round and the crown laps
+    var BONUS_COLS = 12;      // bonus columns made ahead (more than ever fit on screen)
     var REWIND_MS = 450;      // Tab: tape and tiles slide back to the start
     var INVINCIBLE_KEY = 'usertypo_mg_tile_type_invincible';
     var SMOOTHNESS_MS = { off: 0, slow: 300, medium: 200, fast: 80 }; // same as settings.js
@@ -310,6 +309,7 @@
     var el = null;          // DOM references, null when unmounted
     var abort = null;
     var resizeObs = null;
+    var caretObs = null;
     var timers = [];
     var ctx = null;
     var fontStack = 'monospace';
@@ -356,8 +356,12 @@
     var failTile = null;    // the tile that cost the last heart
     var idleTimer = 0;
     var hlEnd = 0;          // tiles for chars cur..hlEnd-1 (the current word) are highlighted
-    var bonusAt = 0;
+    var gapUntil = 0;
+    var bonusCols = null;   // bonus columns, queued right behind the third lap
+    var bonusStartRow = 0;  // row where the first bonus column sits
+    var armed = false;      // the player typed ahead: let the field catch up
     var rewindFrom = 0;
+    var gapLeft = 0;
     var rewindStart = 0;
     var invincible = false;
     var unrewarded = false; // this run had Invincible on at some point: no coins or XP
@@ -395,10 +399,12 @@
         centerTape();
         hlEnd = wordEnd(cur);
     }
-    // End (exclusive) of the word the caret is in; on a space, the space and the next word.
+    // End (exclusive) of the word the caret is in, including the space after it;
+    // on a space, that space, the next word and its space.
     function wordEnd(i) {
         if (chars[i] && chars[i].ch === ' ') i++;
         while (chars[i] && chars[i].ch !== ' ') i++;
+        if (chars[i]) i++;
         return i;
     }
     function centerTape(instant) {
@@ -424,12 +430,16 @@
         }
     }
     // Caret look and speed follow the user's caret settings; it breathes when idle.
+    // settings.js writes data-caret-style / data-caret-smoothness on <body> each
+    // time it applies cursor settings; mount() watches them, so changes show live.
     function applyCaretSettings() {
+        if (!el) return;
         var cursor = (window.usertypo_settings && window.usertypo_settings.cursor) || {};
-        var style = String(cursor.caretStyle || 'underscore');
+        var body = document.body;
+        var style = String(body.getAttribute('data-caret-style') || cursor.caretStyle || 'underscore');
         if (!/^(line|block|underscore|outline)$/.test(style)) style = 'underscore';
         el.caret.dataset.style = style;
-        var ms = SMOOTHNESS_MS[cursor.caretSmoothness];
+        var ms = SMOOTHNESS_MS[body.getAttribute('data-caret-smoothness') || cursor.caretSmoothness];
         el.root.style.setProperty('--tt-caret-dur', (ms == null ? 200 : ms) + 'ms');
     }
     function caretActive() {
@@ -486,9 +496,10 @@
     // almost at once, instead of letting the field go empty.
     function catchUp(dt) {
         var t = tiles[next];
-        if (!t) return;
+        if (!t || !armed) return;
         var lead = t.row - scroll;
         if (lead > CATCH_UP_LEAD) scroll += (lead - CATCH_UP_LEAD) * Math.min(1, dt * CATCH_UP_RATE);
+        else armed = false;
     }
 
     function resolve(t, now) {
@@ -510,6 +521,7 @@
         if (streak > bestStreak) bestStreak = streak;
         if (t.midi !== null) playNote(t.midi, t.dur * secPerRow / LAP_SPEED[t.lap - 1]);
         renderScore();
+        armed = true;
         resolve(t, now);
     }
     function keyName(ch) { return ch === ' ' ? 'space' : ch; }
@@ -550,9 +562,7 @@
         awards = Math.max(awards, lap);
         renderAwards();
         if (lap === 3) {
-            state = 'gap';
-            bonusAt = performance.now() + BONUS_DELAY_MS;
-            banner(rowHtml('star', 3, 2) + '<span>All three stars!</span>');
+            startBonus();
         } else if (lap >= 6) {
             finish();
         } else {
@@ -576,12 +586,17 @@
             return { ci: takeChar(), lane: lane, st: 'live', t: 0, shake: 0 };
         });
     }
+    // Made with the first three laps, so the bonus columns ride in right behind
+    // the last star tile and take the letters that follow it on the tape.
+    function queueBonus() {
+        bonusCols = [];
+        for (var c = 0; c < BONUS_COLS; c++) bonusCols.push(bonusRow());
+        bonusStartRow = genRow;
+    }
     function startBonus() {
         state = 'bonus';
-        var cols = Math.max(1, Math.floor(visible));
-        bonus = { end: 0, left: 0, rows: [], note: 0, offset: visible + 0.5, shown: -1 };
-        for (var r = 0; r < cols; r++) bonus.rows.push(bonusRow());
-        moveCaret(cur); // the highlight moves to the first bonus word
+        bonus = { end: performance.now() + BONUS_MS, left: 0, rows: bonusCols, note: 0, offset: bonusStartRow - scroll, shown: -1, done: false };
+        bonusCols = null;
         banner('<span>Bonus! Type fast</span>');
         setHint('Bonus round: no hearts lost');
     }
@@ -612,18 +627,22 @@
         playNote(n.midi, 0.15);
         chars[t.ci].st = 'done';
         moveCaret(t.ci + 1);
+        armed = true;
         if (!bonusTarget()) {
-            // Column cleared: the rest slide forward one cell, a new one comes in behind.
+            // Column cleared: the rest move up one cell, a new one comes in behind.
             bonus.rows.shift();
             bonus.rows.push(bonusRow());
             bonus.offset += 1;
         }
     }
     function updateBonus(now, dt) {
-        if (bonus.offset > 0) bonus.offset = Math.max(0, bonus.offset - Math.max(BONUS_SLIDE, bonus.offset * 6) * dt);
-        if (!bonus.end) {
-            if (bonus.offset > 0.5) return; // the timer starts once the tiles have arrived
-            bonus.end = now + BONUS_MS;
+        // Same motion as the tiles: the lap's speed, plus catch-up after typing ahead.
+        if (bonus.offset > 0) {
+            bonus.offset -= rate * dt;
+            if (armed && bonus.offset > CATCH_UP_LEAD) {
+                bonus.offset -= (bonus.offset - CATCH_UP_LEAD) * Math.min(1, dt * CATCH_UP_RATE);
+            }
+            if (bonus.offset < 0) bonus.offset = 0;
         }
         var left = Math.max(0, bonus.end - now);
         var segs = Math.ceil(left / BONUS_MS * PROGRESS_SEGMENTS);
@@ -634,22 +653,34 @@
         }
         if (left <= 0) endBonus();
     }
+    // Time's up: the untyped bonus tiles fade out, a short pause, then the crown laps.
     function endBonus() {
+        var now = performance.now();
+        bonus.done = true;
+        bonus.rows.forEach(function (row) {
+            row.forEach(function (t) { if (t.st === 'live') { t.st = 'hit'; t.t = now; } });
+        });
+        crownsPhase = true;
+        renderAwards();
+        renderEarnings();
+        setHint('');
+        state = 'gap';
+        gapUntil = now + AFTER_BONUS_MS;
+    }
+    function startCrowns() {
         // Letters given to bonus tiles that were not typed go to the crown laps instead.
         nextCi = cur;
         bonus = null;
-        crownsPhase = true;
-        genRow = Math.max(genRow, scroll + visible);
+        genRow = Math.max(genRow, scroll + visible); // the first crown tile comes in from the far edge
         next = tiles.length;
         genLap(4);
         genLap(5);
         genLap(6);
         state = 'run';
+        armed = false;
         rate = floorRate();
-        renderAwards();
-        renderEarnings();
+        moveCaret(cur);
         renderProgress();
-        setHint('');
         banner(rowHtml('crown', 0, 2) + '<span>Now for crowns · +1 XP a tile</span>');
     }
 
@@ -658,15 +689,16 @@
     function pause() {
         if (state !== 'run' && state !== 'bonus' && state !== 'fall' && state !== 'gap') return;
         pausedFrom = state;
-        if (bonus) bonus.left = bonus.end ? bonus.end - performance.now() : 0;
+        if (bonus) bonus.left = bonus.end - performance.now();
+        if (state === 'gap') gapLeft = gapUntil - performance.now();
         state = 'paused';
         setHint('Paused · type "' + keyName(expectedChar()) + '" or press Esc to go on', false);
     }
     function resume() {
         if (state !== 'paused') return;
         state = pausedFrom;
-        if (bonus && bonus.end) bonus.end = performance.now() + bonus.left;
-        if (state === 'gap') bonusAt = performance.now() + 300;
+        if (bonus) bonus.end = performance.now() + bonus.left;
+        if (state === 'gap') gapUntil = performance.now() + Math.max(0, gapLeft);
         if (state === 'fall') setHint('Type "' + keyName(chars[failTile.ci].ch) + '" to keep going', true);
         else setHint(state === 'bonus' ? 'Bonus round: no hearts lost' : '');
         lastFrame = performance.now();
@@ -864,10 +896,12 @@
             genLap(1);
             genLap(2);
             genLap(3);
+            queueBonus();
+            armed = false;
             state = 'ready';
             failTile = null;
             el.banner.className = 'tt-banner';
-            setHint('Type the first letter to start · Esc to pause · Tab to restart');
+            setHint('Type the first letter to start · Tab to restart');
             renderScore();
             renderLives();
             renderAwards();
@@ -901,6 +935,7 @@
         }
         nextCi = tiles[keep - 1].ci + 1;
         genRow = tiles[keep - 1].row + 1;
+        queueBonus(); // same letters as before: they follow the third lap on the tape
         lapTileCount = { 1: lapTileCount[1], 2: lapTileCount[2], 3: lapTileCount[3] };
         lapResolved = { 1: 0, 2: 0, 3: 0 };
 
@@ -934,6 +969,7 @@
 
         next = 0;
         rate = 0;
+        armed = false;
         bonus = null; crownsPhase = false; awards = 0; lives = LIVES;
         score = 0; coins = 0; xp = 0; correct = 0; wrongKeys = 0; missed = 0;
         streak = 0; bestStreak = 0; playMs = 0;
@@ -955,7 +991,7 @@
         if (t >= 1) {
             scroll = 0;
             state = 'ready';
-            setHint('Type the first letter to start · Esc to pause · Tab to restart');
+            setHint('Type the first letter to start · Tab to restart');
         }
     }
 
@@ -1072,13 +1108,8 @@
     function resize() {
         if (!el) return;
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
-        var fw = el.field.clientWidth;
-        var fh = el.field.clientHeight;
-        var ch = HORIZONTAL ? Math.round(fh * LANES / LANE_FIT) : fh;
-        el.canvas.style.height = ch + 'px';
-        el.canvas.style.top = Math.round((fh - ch) / 2) + 'px';
-        W = Math.max(1, Math.round(fw * dpr));
-        H = Math.max(1, Math.round(ch * dpr));
+        W = Math.max(1, Math.round(el.field.clientWidth * dpr));
+        H = Math.max(1, Math.round(el.field.clientHeight * dpr));
         el.canvas.width = W;
         el.canvas.height = H;
         if (HORIZONTAL) {
@@ -1189,6 +1220,13 @@
             if (pos + t.len < -1) continue;
             drawOne(t, place(t.lane, pos, t.len), now);
         }
+        if (bonusCols) {
+            for (var c = 0; c < bonusCols.length; c++) {
+                var bpos = bonusStartRow + c - scroll;
+                if (bpos >= visible) break;
+                for (var b = 0; b < bonusCols[c].length; b++) drawOne(bonusCols[c][b], place(bonusCols[c][b].lane, bpos, 1), now);
+            }
+        }
     }
 
     // ── Loop ──
@@ -1211,7 +1249,7 @@
             playMs += dt * 1000;
         } else if (state === 'gap') {
             playMs += dt * 1000;
-            if (now >= bonusAt) startBonus();
+            if (now >= gapUntil) startCrowns();
         } else if (state === 'bonus') {
             playMs += dt * 1000;
             updateBonus(now, dt);
@@ -1282,6 +1320,12 @@
             if (document.hidden) pause();
         }, { signal: signal });
 
+        caretObs = new MutationObserver(applyCaretSettings);
+        caretObs.observe(document.body, { attributes: true, attributeFilter: ['data-caret-style', 'data-caret-smoothness'] });
+        window.addEventListener('storage', function (e) {
+            if (e.key && /settings/i.test(e.key)) applyCaretSettings();
+        }, { signal: signal });
+
         if (window.ResizeObserver) {
             resizeObs = new ResizeObserver(resize);
             resizeObs.observe(el.field);
@@ -1308,6 +1352,8 @@
         abort = null;
         if (resizeObs) resizeObs.disconnect();
         resizeObs = null;
+        if (caretObs) caretObs.disconnect();
+        caretObs = null;
         timers.forEach(clearTimeout);
         timers = [];
         state = 'idle';

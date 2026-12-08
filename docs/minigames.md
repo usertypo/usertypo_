@@ -36,14 +36,16 @@ right (70%), results in place of the game.
 - Songs are public-domain melodies written out for this game. Add one by
   appending to `songs.js` (format is documented at the top of that file).
   `minSpeed` is the song's slowest speed in rows per second.
-- Laps 1-3 give stars. One second later the bonus round's columns slide in;
-  inside each column the letters go to the lanes in random order. Its 5 s
-  timer starts once they arrive. Then laps 4-6 give crowns. The HUD and the
-  results show stars or crowns, never both.
-- Layout trial: tiles travel right to left in 4 lanes, each 1/6 of the field's
-  height (`HORIZONTAL`, `LANE_FIT` in game.js). Set `HORIZONTAL` to `false` for
-  the original top-to-bottom field.
-- Tiles for the word being typed are lit; the rest are dimmed.
+- Laps 1-3 give stars. The bonus round's columns are queued right behind the
+  third lap and arrive at the same speed as the tiles; inside each column the
+  letters go to the lanes in random order. After its 5 s, a 1 s pause, then
+  laps 4-6 give crowns. The HUD and the results show stars or crowns, never both.
+- Layout trial: tiles travel right to left in 4 lanes (`HORIZONTAL` in
+  game.js). The field's CSS height sets the tile size. Set `HORIZONTAL` to
+  `false` for the original top-to-bottom field.
+- Tiles for the word being typed (and the space after it) are lit; the rest are dimmed.
+- The caret follows the user's caret style and smoothness live (settings.js
+  mirrors them onto `<body data-caret-style data-caret-smoothness>`).
 - Tab rewinds the run: the tape and tiles slide back to the start, same words.
 - Invincible (toggle in the HUD, saved in localStorage) gives unlimited hearts;
   a mistake still stops the tiles until the right letter is typed. A run that
