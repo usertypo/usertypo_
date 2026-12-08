@@ -45,7 +45,7 @@
         // Wallpapers get cooler the higher the level. "upload" = your own image.
         bgImage: {
             label: 'Background images', level: LATER, values: {
-                forest: 2, snowpeaks: 2,
+                forest: 2, snowpeaks: 2, moss: 2, lunar: 2,
                 dunes: 3, ocean: 4, topo: 5, geometry: 6, sakura: 7,
                 dusk: 8, skyline: 9, aurora: 10, synthwave: 11,
                 nebula: 12, ember: 13, circuit: 14,

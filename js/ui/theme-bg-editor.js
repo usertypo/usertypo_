@@ -31,6 +31,8 @@
         { id: 'dusk', name: 'Dusk', url: '/assets/theme-bgs/dusk.png' },
         { id: 'ocean', name: 'Ocean', url: '/assets/theme-bgs/ocean.png' },
         { id: 'geometry', name: 'Geometry', url: '/assets/theme-bgs/geometry.png' },
+        { id: 'moss', name: 'Mosswood', url: '/assets/theme-bgs/moss.jpg' },
+        { id: 'lunar', name: 'Lunar', url: '/assets/theme-bgs/lunar.jpg' },
         { id: 'synthwave', name: 'Synthwave', url: '/assets/theme-bgs/synthwave.jpg' },
         { id: 'nebula', name: 'Nebula', url: '/assets/theme-bgs/nebula.jpg' },
         { id: 'forest', name: 'Misty Forest', url: '/assets/theme-bgs/forest.jpg' },
@@ -196,10 +198,9 @@
                             '<span class="material-symbols-outlined text-[1.066rem]">wallpaper</span>' +
                             '<span>Choose background</span>' +
                         '</div>' +
-                        '<p class="text-xs text-slate-400 leading-relaxed">Pick a default or import an image from your computer.</p>' +
-                        '<div id="theme-bg-default-grid" class="grid grid-cols-2 gap-2.5 mt-1" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0.55rem;max-height:min(46vh,22rem);overflow-y:auto;padding:2px 6px 2px 2px;"></div>' +
+                        '<div id="theme-bg-default-grid"></div>' +
                         '<button type="button" id="theme-bg-import" class="w-full flex items-center justify-center gap-2 px-4 py-3 mt-1 rounded-xl bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 text-sm font-bold transition-colors">' +
-                            '<span class="material-symbols-outlined text-[1.066rem]">upload</span><span>Import image from PC</span>' +
+                                '<span class="material-symbols-outlined text-[1.066rem]" aria-hidden="true">upload</span><span>Upload an image</span>' +
                         '</button>' +
                     '</div>' +
                     '<input id="theme-bg-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />' +
@@ -237,29 +238,10 @@
             btn.type = 'button';
             btn.className = 'theme-bg-default-card';
             btn.setAttribute('data-theme-bg-default', item.id);
-            btn.setAttribute('aria-label', item.name);
-            btn.style.cssText = [
-                'position:relative',
-                'display:block',
-                'width:100%',
-                'aspect-ratio:16/9',
-                'overflow:hidden',
-                'padding:0',
-                'margin:0',
-                'border-radius:var(--theme-box-radius, 0.75rem)',
-                'border:1px solid rgba(255,255,255,0.12)',
-                'background-color:rgba(0,0,0,0.35)',
-                'background-image:url("' + item.url + '")',
-                'background-size:cover',
-                'background-position:center',
-                'cursor:pointer',
-                'text-align:left',
-            ].join(';');
             btn.innerHTML =
-                '<img src="' + item.url + '" alt="" decoding="async" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;" />' +
-                '<span style="position:absolute;left:0;right:0;bottom:0;padding:0.4rem 0.55rem;font-size:0.65rem;font-weight:700;letter-spacing:0.04em;color:#fff;background:linear-gradient(to top,rgba(0,0,0,0.75),transparent);">' +
-                item.name +
-                '</span>';
+                '<img src="/assets/theme-bgs/' + item.id + '-preview.jpg" alt="" loading="lazy" decoding="async" />' +
+                '<span class="theme-bg-default-name">' + item.name + '</span>' +
+                '<span class="material-symbols-outlined theme-bg-default-check" aria-hidden="true">check</span>';
             btn.addEventListener('click', function () {
                 openEditorFromSource({ id: 'default:' + item.id, url: item.url });
             });
@@ -272,6 +254,7 @@
             closeBtn: root.querySelector('#theme-bg-close'),
             menuView: root.querySelector('#theme-bg-menu-view'),
             pickerView: root.querySelector('#theme-bg-picker-view'),
+            defaultGrid: grid,
             changeBtn: root.querySelector('#theme-bg-opt-change'),
             editBtn: root.querySelector('#theme-bg-opt-edit'),
             removeBtn: root.querySelector('#theme-bg-opt-remove'),
@@ -405,6 +388,7 @@
         mode = 'menu';
         els.menuView.classList.remove('hidden');
         els.pickerView.classList.add('hidden');
+        els.box.classList.remove('is-wallpaper-picker');
         setModalOpen(true);
     }
 
@@ -413,6 +397,13 @@
         mode = 'picker';
         els.menuView.classList.add('hidden');
         els.pickerView.classList.remove('hidden');
+        els.box.classList.add('is-wallpaper-picker');
+        var current = currentBgImage();
+        els.defaultGrid.querySelectorAll('[data-theme-bg-default]').forEach(function (card) {
+            var selected = current && current.id === 'default:' + card.dataset.themeBgDefault;
+            if (selected) card.setAttribute('aria-current', 'true');
+            else card.removeAttribute('aria-current');
+        });
         setModalOpen(true);
     }
 

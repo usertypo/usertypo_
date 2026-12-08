@@ -267,6 +267,11 @@
             background-color: var(--theme-bg, #000);
         }
         #app-bg-image.is-active { opacity: 1; }
+        #app-bg-image,
+        #app-bg-image img,
+        #theme-bg-edit-img {
+            filter: none !important;
+        }
         #app-bg-image img {
             position: absolute;
             max-width: none;
@@ -317,6 +322,73 @@
         #theme-bg-box,
         #theme-bg-edit-controls {
             border-radius: var(--theme-box-radius, 1.375rem) !important;
+        }
+        #theme-bg-box.is-wallpaper-picker {
+            width: min(94vw, 42rem);
+            max-height: 92vh;
+            max-height: 92dvh;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+        }
+        #theme-bg-default-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.75rem;
+            max-height: min(58dvh, 27rem);
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            padding: 4px;
+        }
+        .theme-bg-default-card {
+            position: relative;
+            aspect-ratio: 16 / 10;
+            overflow: hidden;
+            border-radius: 0.875rem;
+            background: #191b25;
+            color: #fff;
+            box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+            text-align: left;
+        }
+        .theme-bg-default-card img {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        .theme-bg-default-name {
+            position: absolute;
+            inset: auto 0 0;
+            padding: 1.1rem 0.65rem 0.45rem;
+            background: linear-gradient(transparent, rgb(0 0 0 / 86%));
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .theme-bg-default-card:hover,
+        .theme-bg-default-card:focus-visible,
+        .theme-bg-default-card[aria-current="true"] {
+            outline: 2px solid var(--theme-primary, #fff);
+            outline-offset: 2px;
+        }
+        .theme-bg-default-card .theme-bg-default-check {
+            display: none;
+            position: absolute;
+            top: 0.45rem;
+            right: 0.45rem;
+            place-items: center;
+            width: 1.35rem;
+            height: 1.35rem;
+            border-radius: 50%;
+            background: rgb(0 0 0 / 78%);
+            font-size: 0.9rem;
+        }
+        .theme-bg-default-card[aria-current="true"] .theme-bg-default-check {
+            display: grid;
+        }
+        @media (max-width: 520px) {
+            #theme-bg-default-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
         }
         .theme-bg-trigger-btn.has-bg-image {
             color: var(--theme-primary, #fff);
@@ -2421,7 +2493,7 @@
     <script src="js/api/profiles.js?v=17"></script>
     <script src="js/api/theme-assets.js?v=6"></script>
     <script src="js/api/look-feel.js?v=7"></script>
-    <script src="js/ui/theme-bg-editor.js?v=15"></script>
+    <script src="js/ui/theme-bg-editor.js?v=16"></script>
     <script src="js/api/sessions.js?v=26"></script>
     <script src="js/api/account.js?v=16"></script>
     <script src="js/api/progression.js?v=16"></script>
@@ -2451,7 +2523,7 @@
     <script src="js/api/friend-online-notify.js?v=5"></script>
     <script src="js/api/chat.js?v=8"></script>
     <script src="js/api/admin.js?v=16"></script>
-    <script src="js/unlocks.js?v=6"></script>
+    <script src="js/unlocks.js?v=7"></script>
     <script src="js/ui/emoji-picker.js?v=1"></script>
     <script src="js/ui/chat-box.js?v=8"></script>
     <script src="js/ui/player-actions.js?v=1"></script>
