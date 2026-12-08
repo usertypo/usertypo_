@@ -341,7 +341,7 @@
 
 <script>
 window.__spaPageInit = function () {
-    var HOVER_DELAY_MS = 300;
+    var HOVER_DELAY_MS = 100;
     var SCROLL_SETTLE_MS = 150;
 
     // The catalog is static data only. Each game lives on its own page
@@ -420,6 +420,14 @@ window.__spaPageInit = function () {
     function render() {
         var list = GAMES.filter(matches);
         grid.innerHTML = list.map(cardHtml).join('');
+        // The entry animation's end frame would otherwise keep holding the
+        // card's transform, so the whole-card lift could never apply.
+        grid.querySelectorAll('.minigame-card.is-entering').forEach(function (card) {
+            card.addEventListener('animationend', function () {
+                card.classList.remove('is-entering');
+                card.style.animationDelay = '';
+            }, { once: true });
+        });
         firstRender = false;
         hovered = null;
         clearTimeout(hoverTimer);

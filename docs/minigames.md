@@ -16,6 +16,31 @@ Cards are plain links (no `data-spa-link`), so the router ignores them and the
 browser does a full page load. Cloudflare Pages serves `/minigames/<slug>` from
 `minigames/<slug>.html`; `server.js` has a matching route for local dev.
 
+## Theme on game pages
+
+Game pages never load `settings.js`. Whenever the site applies a theme,
+`settings.js` saves a small snapshot to localStorage (`usertypo_mg_theme`):
+palette, font and background image. `minigames/shared/theme.js` reads it and
+sets the same `--theme-*` CSS variables, loads the font and lays out the
+background image, so games float on the user's own background. Uploaded
+(data:) backgrounds are not copied; theme.js reads them from `usertypo_settings`.
+
+## Tile Type
+
+Code in `minigames/src/tile-type/`: `songs.js` (melodies), `game.js`, `tile-type.css`.
+
+- Songs are public-domain melodies written out for this game. Add one by
+  appending to `songs.js` (format is documented at the top of that file).
+- Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns.
+  Each lap is faster (`LAP_SPEED` in game.js).
+- 3 lives. A wrong key or a tile reaching the tape costs one.
+- Words come from `/lang/english.json` (the home page's default list).
+- Sound is synthesized with Web Audio; there are no audio files.
+- Bests are saved per song in localStorage (`usertypo_mg_tile_type`).
+- Plain canvas, no engine: it only draws rectangles and letters, so Phaser's
+  ~350 KB would buy nothing here. Phaser is still the plan for the shooter and
+  fighting games.
+
 ## Keeping the games and the site smooth
 
 1. **Isolation.** A game page is a separate document. While it is open, none of

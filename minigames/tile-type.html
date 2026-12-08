@@ -4,22 +4,70 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tile Type | usertypo_ Minigames</title>
+    <meta name="description" content="Tile Type: type the letters on the falling tiles to play the song." />
     <meta name="robots" content="noindex, follow" />
-    <link rel="stylesheet" href="/minigames/shared/game-shell.css?v=1" />
+    <link rel="icon" href="/logo-assets/favicon-abyss.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Standalone page, outside the SPA. Only this game's files load here. -->
+    <script src="/js/fonts.js?v=1"></script>
+    <script src="/minigames/shared/theme.js?v=1"></script>
+    <link rel="stylesheet" href="/minigames/shared/game-shell.css?v=2" />
+    <link rel="stylesheet" href="/minigames/src/tile-type/tile-type.css?v=1" />
 </head>
 <body>
-    <!-- Standalone page, outside the SPA. Only this game's files load here. -->
     <div class="mg-shell">
         <header class="mg-bar">
-            <a class="mg-back" href="/minigames">&larr; Minigames</a>
+            <a class="mg-btn" href="/minigames" id="tt-exit">&larr; Minigames</a>
             <span class="mg-title">Tile Type</span>
+            <span style="flex:1"></span>
+            <button type="button" class="mg-btn" id="tt-mute" aria-pressed="false">Sound on</button>
         </header>
-        <main class="mg-stage" id="mg-stage">
-            <div class="mg-placeholder">
-                <h1>Tile Type</h1>
-                <p>Coming soon.</p>
-            </div>
+
+        <main class="mg-stage">
+            <!-- Song list -->
+            <section id="tt-songs" class="tt-screen tt-songs" aria-labelledby="tt-songs-title">
+                <div class="tt-head">
+                    <h1 id="tt-songs-title">Pick a song</h1>
+                    <p>Type the letter on each tile before it reaches the tape. Finish the song for a star,
+                        three stars for a bonus round, then go for crowns.</p>
+                </div>
+                <div id="tt-song-list" class="tt-song-list"></div>
+            </section>
+
+            <!-- Game -->
+            <section id="tt-game" class="tt-screen tt-game" hidden>
+                <div class="tt-hud">
+                    <div id="tt-lives" class="tt-lives" aria-label="Lives"></div>
+                    <div id="tt-score" class="tt-score" aria-live="off">0</div>
+                    <div id="tt-hud-awards" class="tt-awards" aria-label="Stars and crowns"></div>
+                </div>
+                <div id="tt-progress" class="tt-progress" aria-hidden="true"></div>
+                <div id="tt-field" class="tt-field">
+                    <canvas id="tt-canvas" aria-label="Tiles"></canvas>
+                    <div id="tt-banner" class="tt-banner" aria-live="polite"></div>
+                    <div id="tt-pause" class="tt-pause" hidden>
+                        <div class="tt-pause-card">
+                            <h2>Paused</h2>
+                            <div>
+                                <button type="button" class="mg-btn is-primary" id="tt-resume">Resume</button>
+                                <button type="button" class="mg-btn" id="tt-quit">Songs</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="tt-tape" aria-hidden="true">
+                    <div id="tt-tape-track" class="tt-tape-track"></div>
+                </div>
+                <p id="tt-hint" class="tt-hint">Type the first letter to start · Esc to pause</p>
+            </section>
+
+            <!-- Results -->
+            <section id="tt-stats" class="tt-screen tt-stats" hidden aria-live="polite"></section>
         </main>
     </div>
+
+    <script src="/minigames/src/tile-type/songs.js?v=1"></script>
+    <script src="/minigames/src/tile-type/game.js?v=1"></script>
 </body>
 </html>
