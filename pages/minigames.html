@@ -344,9 +344,9 @@ window.__spaPageInit = function () {
     var HOVER_DELAY_MS = 100;
     var SCROLL_SETTLE_MS = 150;
 
-    // The catalog is static data only. Each game lives on its own page
-    // (minigames/<slug>.html, served at /minigames/<slug>), outside the SPA,
-    // so no game code or art is downloaded until a game is opened.
+    // The catalog is static data only. Each game is its own route
+    // (/minigames/<slug>); the router loads that game's code only when it is
+    // opened (ensureRouteScripts in js/router.js), never with the site.
     var GAMES = [
         { slug: 'tile-type', name: 'Tile Type', icon: 'keyboard',
           desc: 'Type the falling tiles before they reach the bottom.',
@@ -396,9 +396,7 @@ window.__spaPageInit = function () {
 
     function cardHtml(game, index) {
         var delay = firstRender ? ' style="animation-delay:' + (index * 60) + 'ms"' : '';
-        // Plain link (no data-spa-link): the router leaves it alone, so the
-        // browser does a full page load and the SPA is unloaded while playing.
-        return '<a class="minigame-card' + (firstRender ? ' is-entering' : '') + '"' + delay +
+        return '<a data-spa-link class="minigame-card' + (firstRender ? ' is-entering' : '') + '"' + delay +
             ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">' +
             '<div class="minigame-thumb" aria-hidden="true">' +
                 '<span class="material-symbols-outlined">' + esc(game.icon) + '</span>' +

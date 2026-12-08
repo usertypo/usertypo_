@@ -1,163 +1,204 @@
 /**
  * Tile Type: a typing game in the falling-tiles style.
+ * Loaded by the router only on /minigames/tile-type (ensureRouteScripts);
+ * pages/minigames/tile-type.html calls mount() / unmount().
  *
- * Four lanes of tiles scroll down at a steady speed set by the song. Each tile
- * carries one letter of a word on the tape below the field; typing the letter
- * presses the tile and plays the next note of the melody. Letters whose tiles
- * have not come into view yet are disabled. Three lives: a wrong key or a tile
- * that reaches the tape costs one.
+ * Four lanes of tiles scroll down. Each tile carries one letter of the word
+ * tape below the field; typing it presses the tile and plays the next note.
+ * The tiles never go slower than the song's minimum speed for the current
+ * lap, and speed up when the player types ahead of them, so the song plays
+ * as fast as the player can type.
  *
- * Each pass through the song (a lap) is faster. Laps 1-3 give stars, then a
- * 5 second bonus round, then laps 4-6 give crowns. After the third crown (or
- * the last life) the results screen shows.
+ * Three hearts. A wrong key, or a tile reaching the tape, costs one and stops
+ * the tiles until the right letter is typed.
  *
- * Performance: one canvas, redrawn each frame with a handful of rectangles and
- * letters; no per-frame allocations or DOM writes. The tape and HUD are DOM
- * and only change on key presses and when a tile comes into view.
+ * Laps 1-3 give stars, then a 5 second bonus round, then laps 4-6 give crowns.
+ * Every tile typed pays 1 coin; tiles in the crown laps also pay 1 XP. The
+ * server (claim_minigame_rewards) caps and records the claim.
+ *
+ * Performance: one canvas redrawn each frame (a few rectangles and letters,
+ * no allocations); the tape and HUD are DOM and change only on key presses.
  */
 (function () {
     'use strict';
 
-    var theme = window.usertypoGameTheme || {};
-    var SONGS = window.usertypoTileTypeSongs || [];
+    if (window.usertypoTileType) return;
 
+    var SONGS = window.usertypoTileTypeSongs || [];
+    var GAME_ID = 'tile-type';
     var LANES = 4;
     var VISIBLE_ROWS = 4;
     var LIVES = 3;
     var BONUS_MS = 5000;
-    var LAP_SPEED = [1, 1.15, 1.3, 1.5, 1.7, 1.9]; // laps 1-3 stars, 4-6 crowns
+    var LAP_SPEED = [1, 1.2, 1.4, 1.6, 1.8, 2.0]; // floor per lap: stars 1-3, crowns 1-3
+    var LEAD_COMFORT = 1.5;   // rows of lead before typing ahead starts to speed the song up
+    var BOOST_PER_ROW = 0.6;  // extra speed per row of lead beyond that
+    var MAX_BOOST = 3.5;      // never more than this times the floor
+    var PROGRESS_SEGMENTS = 24;
     var STORE_KEY = 'usertypo_mg_tile_type';
-    var MUTE_KEY = 'usertypo_mg_muted';
     var FALLBACK_WORDS = ['the', 'and', 'you', 'that', 'what', 'this', 'for', 'have', 'your', 'state',
         'year', 'use', 'may', 'such', 'most', 'also', 'many', 'own', 'each', 'high', 'world', 'hand'];
 
-    function $(id) { return document.getElementById(id); }
+    // ── Words (the home page's default list) ──
+    var words = null;
+    var wordsReady = null;
+    function loadWords() {
+        if (!wordsReady) {
+            wordsReady = fetch('/lang/english.json')
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (list) {
+                    words = Array.isArray(list) ? list.filter(function (w) { return /^[a-z]+$/.test(w); }) : null;
+                    if (!words || words.length < 10) words = FALLBACK_WORDS;
+                })
+                .catch(function () { words = FALLBACK_WORDS; });
+        }
+        return wordsReady;
+    }
 
-    var screens = { songs: $('tt-songs'), game: $('tt-game'), stats: $('tt-stats') };
-    var songListEl = $('tt-song-list');
-    var field = $('tt-field');
-    var canvas = $('tt-canvas');
-    var ctx = canvas.getContext('2d', { alpha: true });
-    var bannerEl = $('tt-banner');
-    var hintEl = $('tt-hint');
-    var pauseEl = $('tt-pause');
-    var trackEl = $('tt-tape-track');
-    var tapeEl = trackEl.parentNode;
-    var livesEl = $('tt-lives');
-    var scoreEl = $('tt-score');
-    var hudAwardsEl = $('tt-hud-awards');
-    var progressEl = $('tt-progress');
-    var muteBtn = $('tt-mute');
-
-    // ── Colors ──
-    function hexRgb(hex) {
-        var h = String(hex || '#ffffff').replace('#', '');
-        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    // ── Colors (the live theme's CSS variables) ──
+    function parseColor(value, fallback) {
+        var v = String(value || '').trim();
+        var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
+        if (m) {
+            var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+            return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v);
+        if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+        return fallback ? parseColor(fallback) : [255, 255, 255];
+    }
+    function css(c, a) {
+        return a == null ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
     }
     function mix(a, b, t) {
-        var x = hexRgb(a);
-        var y = hexRgb(b);
-        return 'rgb(' + Math.round(x[0] + (y[0] - x[0]) * t) + ',' +
-            Math.round(x[1] + (y[1] - x[1]) * t) + ',' + Math.round(x[2] + (y[2] - x[2]) * t) + ')';
+        return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
     }
-    function rgba(hex, a) {
-        var c = hexRgb(hex);
-        return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+    var WHITE = [255, 255, 255];
+    var BLACK = [0, 0, 0];
+    var C = {};
+    var accentRgb = WHITE;
+    var errorRgb = [255, 68, 68];
+    function readTheme() {
+        var cs = getComputedStyle(document.documentElement);
+        accentRgb = parseColor(cs.getPropertyValue('--theme-primary'), '#ffffff');
+        errorRgb = parseColor(cs.getPropertyValue('--theme-error'), '#ff4444');
+        var text = parseColor(cs.getPropertyValue('--theme-text'), '#cccccc');
+        C = {
+            tile: css(accentRgb),
+            tileHi: css(mix(accentRgb, WHITE, 0.35)),
+            tileLo: css(mix(accentRgb, BLACK, 0.3)),
+            letter: css(parseColor(cs.getPropertyValue('--theme-on-primary'), '#000000')),
+            err: css(errorRgb),
+            errHi: css(mix(errorRgb, WHITE, 0.3)),
+            errLo: css(mix(errorRgb, BLACK, 0.3)),
+            lane: css(text, 0.07),
+            base: css(accentRgb, 0.25),
+        };
     }
 
-    var accent = theme.accentPrimary || '#ffffff';
-    var errorColor = theme.error || '#ff4444';
-    var C = {
-        tile: accent,
-        tileHi: mix(accent, '#ffffff', 0.35),
-        tileLo: mix(accent, '#000000', 0.3),
-        letter: theme.onPrimary || '#000000',
-        err: errorColor,
-        errHi: mix(errorColor, '#ffffff', 0.3),
-        errLo: mix(errorColor, '#000000', 0.3),
-        lane: rgba(theme.textPrimary || '#cccccc', 0.07),
-        base: rgba(accent, 0.25),
-    };
-    var fontName = String(theme.font || 'JetBrains Mono').replace(/'/g, '');
-
-    // ── Pixel icons (stars, crowns, hearts) ──
+    // ── Pixel icons ('#' color, '+' highlight) ──
     var BITMAPS = {
         star: [
-            '....#....',
-            '...###...',
-            '...###...',
-            '#########',
-            '.#######.',
-            '..#####..',
-            '..#####..',
-            '.###.###.',
-            '.##...##.',
+            '......#......',
+            '.....###.....',
+            '.....#+#.....',
+            '....##+##....',
+            '#####+#######',
+            '.#####+#####.',
+            '..#########..',
+            '...#######...',
+            '...#######...',
+            '..####.####..',
+            '..###...###..',
+            '.###.....###.',
+            '.##.......##.',
         ],
         crown: [
-            '#...#...#',
-            '#..###..#',
-            '##.###.##',
-            '#########',
-            '#########',
-            '.........',
-            '#########',
+            '#.....#.....#',
+            '##...###...##',
+            '###.##+##.###',
+            '#############',
+            '#+###########',
+            '#############',
+            '#############',
+            '.............',
+            '#############',
+            '#############',
         ],
         heart: [
-            '.##.##.',
-            '#######',
-            '#######',
-            '.#####.',
-            '..###..',
-            '...#...',
+            '.###...###.',
+            '#++##.#####',
+            '#+#########',
+            '###########',
+            '###########',
+            '.#########.',
+            '..#######..',
+            '...#####...',
+            '....###....',
+            '.....#.....',
         ],
     };
     var iconCache = {};
-    function iconUrl(name, color) {
-        var key = name + color;
+    function iconUrl(name, rgb) {
+        var key = name + rgb.join(',');
         if (iconCache[key]) return iconCache[key];
         var rows = BITMAPS[name];
         var c = document.createElement('canvas');
         c.width = rows[0].length;
         c.height = rows.length;
         var g = c.getContext('2d');
-        g.fillStyle = color;
+        var main = css(rgb);
+        var hi = css(mix(rgb, WHITE, 0.5));
         rows.forEach(function (row, y) {
-            for (var x = 0; x < row.length; x++) if (row[x] === '#') g.fillRect(x, y, 1, 1);
+            for (var x = 0; x < row.length; x++) {
+                if (row[x] === '.') continue;
+                g.fillStyle = row[x] === '+' ? hi : main;
+                g.fillRect(x, y, 1, 1);
+            }
         });
         iconCache[key] = c.toDataURL();
         return iconCache[key];
     }
-    function iconHtml(name, scale, off, color) {
+    function iconHtml(name, scale, off, rgb) {
         var rows = BITMAPS[name];
-        return '<img class="mg-pixel' + (off ? ' is-off' : '') + '" alt="" src="' +
-            iconUrl(name, color || accent) + '" width="' + rows[0].length * scale +
-            '" height="' + rows.length * scale + '">';
+        return '<img class="' + (off ? 'is-off' : '') + '" alt="" src="' + iconUrl(name, rgb || accentRgb) +
+            '" width="' + rows[0].length * scale + '" height="' + rows.length * scale + '">';
     }
-    function awardsHtml(count, scale) {
+    function rowHtml(name, filled, scale) {
         var html = '';
-        for (var i = 0; i < 6; i++) html += iconHtml(i < 3 ? 'star' : 'crown', scale, i >= count);
+        for (var i = 0; i < 3; i++) html += iconHtml(name, scale, i >= filled);
         return html;
     }
+    function coinHtml(size) {
+        var ci = window.usertypoCoinIcon;
+        return ci && typeof ci.render === 'function' ? ci.render({ size: size }) : '';
+    }
 
-    // ── Sound: a small piano-like synth (no audio files) ──
-    var muted = localStorage.getItem(MUTE_KEY) === '1';
+    // ── Sound: follows the site's click-sound switch (footer volume icon) ──
     var audio = null;
     var master = null;
+    function soundscape() {
+        var s = window.usertypo_settings;
+        return (s && s.soundscape) || {};
+    }
+    function soundOn() { return !!soundscape().clickSounds; }
     function ensureAudio() {
-        if (audio) {
-            if (audio.state === 'suspended') audio.resume();
-            return;
+        if (!soundOn()) return false;
+        if (!audio) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return false;
+            audio = new AC();
+            master = audio.createGain();
+            master.connect(audio.destination);
         }
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        audio = new AC();
-        master = audio.createGain();
-        master.gain.value = muted ? 0 : 0.3;
-        master.connect(audio.destination);
+        if (audio.state === 'suspended') audio.resume();
+        var vol = Number(soundscape().masterVolume);
+        master.gain.value = 0.45 * (isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 50) / 100;
+        return true;
     }
     var PARTIALS = [[1, 0.6, 'triangle'], [2, 0.2, 'sine'], [3, 0.07, 'sine'], [0.5, 0.12, 'sine']];
     function playNote(midi, seconds) {
-        if (!audio || muted) return;
+        if (!ensureAudio()) return;
         var t = audio.currentTime;
         var f = 440 * Math.pow(2, (midi - 69) / 12);
         var decay = Math.min(2.2, 0.45 + seconds * 1.2);
@@ -184,7 +225,7 @@
         }
     }
     function playThud() {
-        if (!audio || muted) return;
+        if (!ensureAudio()) return;
         var t = audio.currentTime;
         var osc = audio.createOscillator();
         var g = audio.createGain();
@@ -198,18 +239,6 @@
         osc.start(t);
         osc.stop(t + 0.22);
     }
-    function syncMute() {
-        muteBtn.textContent = muted ? 'Sound off' : 'Sound on';
-        muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-        if (master) master.gain.value = muted ? 0 : 0.3;
-    }
-    muteBtn.addEventListener('click', function () {
-        muted = !muted;
-        try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) { /* ignore */ }
-        syncMute();
-        muteBtn.blur();
-    });
-    syncMute();
 
     // ── Songs ──
     var NOTE_BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -224,16 +253,6 @@
         return song.parsed;
     }
 
-    // ── Words ──
-    var words = null;
-    var wordsReady = fetch('/lang/english.json')
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (list) {
-            words = Array.isArray(list) ? list.filter(function (w) { return /^[a-z]+$/.test(w); }) : null;
-            if (!words || words.length < 10) words = FALLBACK_WORDS;
-        })
-        .catch(function () { words = FALLBACK_WORDS; });
-
     // ── Bests ──
     function loadBests() {
         try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -241,81 +260,76 @@
     function saveBest(songId, score, awards) {
         var all = loadBests();
         var prev = all[songId] || { score: 0, awards: 0 };
-        var isNew = score > prev.score;
         all[songId] = { score: Math.max(prev.score, score), awards: Math.max(prev.awards || 0, awards) };
         try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); } catch (e) { /* ignore */ }
-        return { isNew: isNew && prev.score > 0, prev: prev.score };
+        return { isNew: score > prev.score && prev.score > 0, prev: prev.score };
     }
 
     function esc(s) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-
-    // ── Screens ──
-    var screen = 'songs';
-    function show(name) {
-        screen = name;
-        Object.keys(screens).forEach(function (k) { screens[k].hidden = k !== name; });
-        if (name !== 'game') stopLoop();
+    function uuid() {
+        if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (ch) {
+            var r = Math.random() * 16 | 0;
+            return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+        });
     }
 
-    function renderSongList() {
-        var bests = loadBests();
-        songListEl.innerHTML = SONGS.map(function (song, i) {
-            var best = bests[song.id];
-            var dots = '';
-            for (var d = 1; d <= 3; d++) dots += '<i class="' + (d <= song.level ? 'is-on' : '') + '"></i>';
-            return '<button type="button" class="tt-song" data-index="' + i + '">' +
-                '<span><div class="tt-song-name">' + esc(song.name) + '</div>' +
-                '<div class="tt-song-by">' + esc(song.by) + '</div></span>' +
-                '<span class="tt-song-level" title="Difficulty">' + dots + '</span>' +
-                '<span class="tt-song-best">' +
-                    '<span class="tt-awards">' + awardsHtml(best ? best.awards : 0, 2) + '</span>' +
-                    '<span>' + (best ? best.score : '—') + '</span>' +
-                '</span>' +
-            '</button>';
-        }).join('');
+    // ── Mounted page ──
+    var el = null;          // DOM references, null when unmounted
+    var abort = null;
+    var resizeObs = null;
+    var timers = [];
+    var ctx = null;
+    var fontStack = 'monospace';
+
+    function later(fn, ms) {
+        var id = setTimeout(fn, ms);
+        timers.push(id);
+        return id;
     }
-    songListEl.addEventListener('click', function (e) {
-        var btn = e.target.closest('.tt-song');
-        if (btn) startSong(SONGS[Number(btn.dataset.index)]);
-    });
 
     // ── Game state ──
     var song = null;
-    var state = 'idle';     // ready | run | bonus | paused | over | done
+    var view = 'intro';     // intro | game | stats
+    var state = 'idle';     // ready | run | hold | bonus | paused | over | done
     var pausedFrom = null;
-    var chars = [];         // tape: { ch, el, st: pending|ready|done|missed }
+    var chars = [];         // tape: { ch, el, st: todo|done }
     var cur = 0;            // next char to type
-    var nextCi = 0;         // next char to give to a new tile
-    var pruned = 0;         // chars before this have no element any more
+    var nextCi = 0;         // next char to give a new tile
+    var pruned = 0;
     var lastWord = '';
-    var tiles = [];         // { ci, lane, row, len, lap, midi, dur, st, t, shake, last }
+    var tiles = [];         // { ci, lane, row, len, lap, midi, dur, st: live|hit|held, t, shake, last }
     var next = 0;           // index of the next tile to type
-    var readyPtr = 0;       // tiles before this index are in view (letters enabled)
     var genRow = 0;
-    var scroll = 0;         // rows scrolled
+    var scroll = 0;
+    var rate = 0;
     var lapTileCount = {};
     var lapResolved = {};
     var bonus = null;
+    var crownsPhase = false;
     var awards = 0;
     var lives = LIVES;
     var score = 0;
+    var coins = 0;
+    var xp = 0;
     var correct = 0;
     var wrongKeys = 0;
     var missed = 0;
     var streak = 0;
     var bestStreak = 0;
-    var elapsed = 0;        // seconds of play
-    var secPerUnit = 0.3;
+    var playMs = 0;
+    var runId = null;
+    var claimed = true;
+    var secPerRow = 0.5;
 
     // ── Tape ──
     function addChar(ch) {
-        var el = document.createElement('span');
-        el.textContent = ch;
-        el.className = 'is-pending';
-        trackEl.appendChild(el);
-        chars.push({ ch: ch, el: el, st: 'pending' });
+        var span = document.createElement('span');
+        span.textContent = ch;
+        el.track.appendChild(span);
+        chars.push({ ch: ch, el: span, st: 'todo' });
     }
     function pushWord() {
         var w;
@@ -332,12 +346,7 @@
     function paintChar(i) {
         var c = chars[i];
         if (!c || !c.el) return;
-        c.el.className = 'is-' + c.st + (i === cur ? ' is-current' : '');
-    }
-    function setChar(i, st) {
-        if (!chars[i]) return;
-        chars[i].st = st;
-        paintChar(i);
+        c.el.className = (c.st === 'done' ? 'is-done' : '') + (i === cur ? ' is-current' : '');
     }
     function moveCaret(to) {
         var from = cur;
@@ -347,7 +356,7 @@
         centerTape();
     }
     function centerTape(instant) {
-        // Drop old letters so the tape never grows without bound.
+        if (!el) return;
         if (cur - pruned > 120) {
             while (pruned < cur - 60) {
                 if (chars[pruned].el) chars[pruned].el.remove();
@@ -356,27 +365,27 @@
             }
             instant = true;
         }
+        while (chars.length < cur + 40) pushWord(); // always show words ahead
         var c = chars[cur];
         if (!c || !c.el) return;
         var x = c.el.offsetLeft + c.el.offsetWidth / 2;
-        if (instant) trackEl.style.transition = 'none';
-        trackEl.style.transform = 'translate3d(' + Math.round(tapeEl.clientWidth / 2 - x) + 'px,-50%,0)';
+        if (instant) el.track.style.transition = 'none';
+        el.track.style.transform = 'translate3d(' + Math.round(el.tape.clientWidth / 2 - x) + 'px,-50%,0)';
         if (instant) {
-            void trackEl.offsetWidth;
-            trackEl.style.transition = '';
+            void el.track.offsetWidth;
+            el.track.style.transition = '';
         }
     }
     function flashWrong(i) {
         var c = chars[i];
         if (!c || !c.el) return;
         c.el.classList.add('is-wrong');
-        setTimeout(function () { paintChar(i); }, 220);
+        later(function () { paintChar(i); }, 220);
     }
 
     // ── Tiles ──
     function rowsFor(len) {
-        // Long notes get taller tiles, capped so the field never fills with one.
-        return Math.min(2, 1 + (len - 1) * 0.5);
+        return Math.min(2, 1 + (len - 1) * 0.5); // long notes are taller, capped at 2 rows
     }
     function genLap(lap) {
         var notes = parseSong(song);
@@ -400,69 +409,61 @@
         var t = tiles[Math.min(next, tiles.length - 1)];
         return t ? t.lap : 1;
     }
-    function rate() {
-        return song.speed * LAP_SPEED[Math.min(LAP_SPEED.length, currentLap()) - 1];
+    function floorRate() {
+        return song.minSpeed * LAP_SPEED[Math.min(LAP_SPEED.length, currentLap()) - 1];
     }
-    function checkReady() {
-        while (readyPtr < tiles.length && tiles[readyPtr].row - scroll < VISIBLE_ROWS) {
-            var ci = tiles[readyPtr].ci;
-            if (chars[ci].st === 'pending') setChar(ci, 'ready');
-            readyPtr++;
-        }
-    }
-    function checkMiss(now) {
+    function updateSpeed(dt) {
+        var base = floorRate();
         var t = tiles[next];
-        while (t && state === 'run' && t.row + Math.min(t.len, 1) * 0.6 - scroll < 0) {
-            missTile(t, now);
-            t = tiles[next];
-        }
+        var lead = t ? t.row - scroll : VISIBLE_ROWS;
+        var target = base * Math.min(MAX_BOOST, 1 + BOOST_PER_ROW * Math.max(0, lead - LEAD_COMFORT));
+        rate += (target - rate) * Math.min(1, dt * (target > rate ? 3 : 1.5));
+        if (rate < base) rate = base;
     }
 
-    function resolve(t, hit, now) {
-        t.st = hit ? 'hit' : 'missed';
+    function resolve(t, now) {
+        t.st = 'hit';
         t.t = now;
-        setChar(t.ci, hit ? 'done' : 'missed');
+        chars[t.ci].st = 'done';
         next++;
         moveCaret(t.ci + 1);
         lapResolved[t.lap]++;
         renderProgress();
-        if (t.last && state === 'run') lapDone(t.lap);
+        if (t.last) lapDone(t.lap);
     }
     function hitTile(t, now) {
         score++;
         correct++;
+        coins++;
+        if (crownsPhase) xp++;
         streak++;
         if (streak > bestStreak) bestStreak = streak;
-        playNote(t.midi, t.dur * secPerUnit / LAP_SPEED[t.lap - 1]);
-        scoreEl.textContent = String(score);
-        resolve(t, true, now);
+        playNote(t.midi, t.dur * secPerRow / LAP_SPEED[t.lap - 1]);
+        renderScore();
+        resolve(t, now);
     }
-    function loseLife(now) {
+    // Lose a heart and stop the tiles until the right letter is typed.
+    function loseLife(t, now) {
         lives--;
         streak = 0;
         playThud();
         renderLives();
-        return lives <= 0;
-    }
-    function missTile(t, now) {
-        missed++;
-        if (loseLife(now)) {
-            t.st = 'dead';
-            t.t = now;
-            setChar(t.ci, 'missed');
+        t.st = 'held';
+        t.t = now;
+        if (lives <= 0) {
             gameOver();
             return;
         }
-        resolve(t, false, now);
+        state = 'hold';
+        rate = 0;
+        setHint('Type "' + (chars[t.ci].ch === ' ' ? 'space' : chars[t.ci].ch) + '" to keep going', true);
     }
-    function wrongKey(t, now) {
-        wrongKeys++;
-        t.shake = now;
-        flashWrong(t.ci);
-        if (loseLife(now)) {
-            t.st = 'dead';
-            t.t = now;
-            gameOver();
+    function checkMiss(now) {
+        var t = tiles[next];
+        if (t && t.st === 'live' && t.row - scroll <= 0) {
+            scroll = t.row; // the tile stops right on the line
+            missed++;
+            loseLife(t, now);
         }
     }
 
@@ -475,7 +476,7 @@
             finish();
         } else {
             var crown = lap > 3;
-            banner(iconHtml(crown ? 'crown' : 'star', 3) + '<span>' + (crown ? 'Crown ' + (lap - 3) : 'Star ' + lap) +
+            banner(iconHtml(crown ? 'crown' : 'star', 2) + '<span>' + (crown ? 'Crown ' + (lap - 3) : 'Star ' + lap) +
                 ' · faster!</span>');
         }
     }
@@ -484,19 +485,16 @@
     function bonusRow() {
         var row = [];
         for (var lane = 0; lane < LANES; lane++) {
-            var ci = takeChar();
-            setChar(ci, 'ready');
-            row.push({ ci: ci, lane: lane, st: 'live', t: 0, shake: 0 });
+            row.push({ ci: takeChar(), lane: lane, st: 'live', t: 0, shake: 0 });
         }
         return row;
     }
     function startBonus() {
         state = 'bonus';
-        bonus = { end: performance.now() + BONUS_MS, rows: [], note: 0, drop: 0, shown: -1, count: 0 };
+        bonus = { end: performance.now() + BONUS_MS, rows: [], note: 0, drop: 0, shown: -1 };
         for (var r = 0; r < VISIBLE_ROWS; r++) bonus.rows.push(bonusRow());
-        moveCaret(cur);
-        // Short banner; the bar above the field drains as the bonus timer.
-        banner(iconHtml('star', 3) + iconHtml('star', 3) + iconHtml('star', 3) + '<span>Bonus! Type fast</span>');
+        banner(rowHtml('star', 3, 2) + '<span>Bonus! Type fast</span>');
+        setHint('Bonus round: no hearts lost');
     }
     function bonusKey(k, now) {
         var row = bonus.rows[0];
@@ -506,17 +504,17 @@
         if (k !== chars[t.ci].ch) {
             t.shake = now;
             flashWrong(t.ci);
-            return; // no lives lost in the bonus round
+            return;
         }
         t.st = 'hit';
         t.t = now;
         score++;
         correct++;
-        bonus.count++;
-        scoreEl.textContent = String(score);
+        coins++;
+        renderScore();
         var notes = parseSong(song);
         playNote(notes[bonus.note++ % notes.length].midi, 0.15);
-        setChar(t.ci, 'done');
+        chars[t.ci].st = 'done';
         moveCaret(t.ci + 1);
         if (t.lane === LANES - 1) {
             bonus.rows.shift();
@@ -529,178 +527,295 @@
         var segs = Math.ceil(left / BONUS_MS * PROGRESS_SEGMENTS);
         if (segs !== bonus.shown) {
             bonus.shown = segs;
-            var bar = progressEl.children;
+            var bar = el.progress.children;
             for (var i = 0; i < bar.length; i++) bar[i].className = i < segs ? 'is-on' : '';
         }
         if (left <= 0) endBonus();
     }
     function endBonus() {
-        // Letters handed to bonus tiles that were not typed go back to waiting.
-        for (var i = cur; i < nextCi; i++) setChar(i, 'pending');
+        // Letters given to bonus tiles that were not typed go to the crown laps instead.
         nextCi = cur;
         bonus = null;
+        crownsPhase = true;
         genRow = Math.max(genRow, scroll + VISIBLE_ROWS);
         next = tiles.length;
-        readyPtr = tiles.length;
         genLap(4);
         genLap(5);
         genLap(6);
         state = 'run';
-        moveCaret(cur);
+        rate = floorRate();
+        renderAwards();
+        renderEarnings();
         renderProgress();
-        banner(iconHtml('crown', 3) + '<span>Now for crowns</span>');
+        setHint('');
+        banner(rowHtml('crown', 0, 2) + '<span>Now for crowns · +1 XP a tile</span>');
     }
 
     // ── Pause / end ──
     function pause() {
-        if (state !== 'run' && state !== 'bonus' && state !== 'ready') return;
+        if (state !== 'run' && state !== 'bonus' && state !== 'ready' && state !== 'hold') return;
         pausedFrom = state;
         if (bonus) bonus.left = bonus.end - performance.now();
         state = 'paused';
-        pauseEl.hidden = false;
+        el.pause.hidden = false;
     }
     function resume() {
         if (state !== 'paused') return;
         state = pausedFrom;
         if (bonus) bonus.end = performance.now() + bonus.left;
-        pauseEl.hidden = true;
-        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        el.pause.hidden = true;
+        blurActive();
         lastFrame = performance.now();
     }
     function gameOver() {
         state = 'over';
-        setTimeout(function () { showStats(false); }, 1100);
+        setHint('');
+        later(function () { showStats(false); }, 1100);
     }
     function finish() {
         state = 'done';
-        setTimeout(function () { showStats(true); }, 900);
+        later(function () { showStats(true); }, 900);
     }
-    $('tt-resume').addEventListener('click', resume);
-    $('tt-quit').addEventListener('click', openSongs);
-    document.addEventListener('visibilitychange', function () {
-        if (document.hidden) pause();
-    });
+
+    // ── Rewards ──
+    async function claimRewards() {
+        var auth = window.usertypoAuth;
+        if (!auth || !window.usertypoDb) return { guest: true };
+        try { await auth.ready(); } catch (e) { return { guest: true }; } // auth failed to load: treat as signed out
+        var st = auth.getState();
+        if (!st || !st.isSignedIn || !st.user) return { guest: true };
+        var client = await window.usertypoDb.getClient();
+        var res = await client.rpc('claim_minigame_rewards', {
+            p_run_id: runId,
+            p_game: GAME_ID,
+            p_level_id: song.id,
+            p_coin_tiles: coins,
+            p_xp_tiles: xp,
+            p_duration_seconds: Math.round(playMs / 100) / 10,
+        });
+        if (res.error) throw res.error;
+        var data = res.data || {};
+        if (data.coinsAwarded > 0 && window.usertypoWallet && window.usertypoWallet.refreshAnimated) {
+            window.usertypoWallet.refreshAnimated();
+        }
+        var prog = window.usertypoProgression;
+        if ((data.xpGained > 0 || data.leveledUp) && prog && prog.getMine) {
+            prog.getMine({ force: true }).then(function (p) {
+                if (!data.leveledUp || !window.usertypoLevelUp) return;
+                window.usertypoLevelUp.show({
+                    levelBefore: data.levelBefore,
+                    newLevel: data.newLevel,
+                    title: p && p.title,
+                    coins: data.levelRewardCoins || 0,
+                });
+            }).catch(function () { /* ignore */ });
+        }
+        return data;
+    }
+    // Claim what this run earned, once (also when the player quits or leaves).
+    function settleRun() {
+        if (claimed || !song || coins <= 0) {
+            claimed = true;
+            return Promise.resolve(null);
+        }
+        claimed = true;
+        return claimRewards().catch(function (err) {
+            console.warn('[tile-type] rewards', err);
+            return { error: true };
+        });
+    }
 
     // ── HUD ──
+    function renderScore() {
+        el.score.textContent = String(score);
+        renderEarnings();
+    }
+    function renderEarnings() {
+        el.coins.innerHTML = coinHtml(14) + '<span>' + coins + '</span>';
+        el.xp.hidden = !crownsPhase;
+        el.xp.innerHTML = '<span class="tt-xp-tag">XP</span><span>' + xp + '</span>';
+    }
     function renderLives() {
         var html = '';
         for (var i = 0; i < LIVES; i++) {
-            html += '<img class="mg-pixel' + (i >= lives ? ' is-lost' : '') + '" alt="" src="' +
-                iconUrl('heart', errorColor) + '" width="21" height="18">';
+            html += '<img class="' + (i >= lives ? 'is-lost' : '') + '" alt="" src="' + iconUrl('heart', errorRgb) + '" width="22" height="20">';
         }
-        livesEl.innerHTML = html;
-        livesEl.setAttribute('aria-label', lives + ' of ' + LIVES + ' lives');
+        el.lives.innerHTML = html;
+        el.lives.setAttribute('aria-label', lives + ' of ' + LIVES + ' hearts');
     }
     function renderAwards() {
-        hudAwardsEl.innerHTML = awardsHtml(awards, 3);
+        // Stars first; the crowns only show once all three stars are won.
+        el.awards.innerHTML = crownsPhase ? rowHtml('crown', awards - 3, 2) : rowHtml('star', awards, 2);
+        el.awards.setAttribute('aria-label', crownsPhase ? (awards - 3) + ' of 3 crowns' : awards + ' of 3 stars');
     }
-    var PROGRESS_SEGMENTS = 24;
-    for (var s = 0; s < PROGRESS_SEGMENTS; s++) progressEl.appendChild(document.createElement('i'));
     function renderProgress() {
-        var lap = bonus ? 3 : currentLap();
-        var total = lapTileCount[lap] || 1;
-        var done = Math.round((lapResolved[lap] || 0) / total * PROGRESS_SEGMENTS);
         if (bonus) return; // the bonus timer owns the bar
-        var segs = progressEl.children;
+        var lap = currentLap();
+        var done = Math.round((lapResolved[lap] || 0) / (lapTileCount[lap] || 1) * PROGRESS_SEGMENTS);
+        var segs = el.progress.children;
         for (var i = 0; i < segs.length; i++) segs[i].className = i < done ? 'is-on' : '';
     }
     var bannerTimer = null;
-    function banner(html, sticky) {
+    function banner(html) {
         clearTimeout(bannerTimer);
-        bannerEl.innerHTML = html;
-        bannerEl.className = 'tt-banner';
-        void bannerEl.offsetWidth;
-        bannerEl.className = 'tt-banner ' + (sticky ? 'is-sticky' : 'is-on');
-        if (!sticky) bannerTimer = setTimeout(function () { bannerEl.className = 'tt-banner'; }, 1500);
+        el.banner.innerHTML = html;
+        el.banner.className = 'tt-banner';
+        void el.banner.offsetWidth;
+        el.banner.className = 'tt-banner is-on';
+        bannerTimer = later(function () { if (el) el.banner.className = 'tt-banner'; }, 1500);
+    }
+    function setHint(text, alert) {
+        el.hint.textContent = text || '';
+        el.hint.classList.toggle('is-alert', !!alert);
+    }
+
+    // ── Views ──
+    function show(name) {
+        view = name;
+        el.intro.hidden = name !== 'intro';
+        el.game.hidden = name !== 'game';
+        el.stats.hidden = name !== 'stats';
+        if (name === 'game') startLoop(); else stopLoop();
+    }
+    function blurActive() {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+
+    function renderSongList() {
+        var bests = loadBests();
+        el.list.innerHTML = SONGS.map(function (s, i) {
+            var best = bests[s.id];
+            var got = best ? best.awards : 0;
+            var dots = '';
+            for (var d = 1; d <= 3; d++) dots += '<i class="' + (d <= s.level ? 'is-on' : '') + '"></i>';
+            var icons = got > 3 ? rowHtml('crown', got - 3, 1) : rowHtml('star', got, 1);
+            return '<button type="button" role="listitem" class="tt-song' + (song === s ? ' is-active' : '') +
+                '" data-index="' + i + '">' +
+                '<span class="tt-song-name">' + esc(s.name) + '</span>' +
+                '<span class="tt-song-level" title="Difficulty">' + dots + '</span>' +
+                '<span class="tt-song-by">' + esc(s.by) + '</span>' +
+                '<span class="tt-song-best"><span class="tt-awards">' + icons + '</span>' +
+                    '<span>' + (best ? best.score : '—') + '</span></span>' +
+            '</button>';
+        }).join('');
+    }
+    function renderRules() {
+        var rule = function (icon, text) { return '<li>' + icon + '<span>' + text + '</span></li>'; };
+        el.rules.innerHTML =
+            rule('', 'Type the letter on each tile before it reaches the tape.') +
+            rule('', 'Type faster and the song speeds up with you.') +
+            rule(iconHtml('heart', 1, false, errorRgb), 'Three hearts. A wrong key or a missed tile costs one.') +
+            rule(iconHtml('star', 1), 'Finish the song for a star. Three stars open a bonus round,') +
+            rule(iconHtml('crown', 1), 'then go for crowns.') +
+            rule(coinHtml(14), '1 coin for every tile. Crown laps also give 1 XP a tile.');
     }
 
     // ── Start ──
     function startSong(s) {
-        wordsReady.then(function () {
+        settleRun(); // a run that was still going keeps what it earned
+        loadWords().then(function () {
+            if (!el) return;
             song = s;
             parseSong(song);
-            secPerUnit = 1 / song.speed;
+            secPerRow = 1 / song.minSpeed;
             chars = [];
-            trackEl.textContent = '';
+            el.track.textContent = '';
             cur = 0; nextCi = 0; pruned = 0; lastWord = '';
-            tiles = []; next = 0; readyPtr = 0; genRow = 0; scroll = 0;
+            tiles = []; next = 0; genRow = 0; scroll = 0; rate = 0;
             lapTileCount = {}; lapResolved = {};
-            bonus = null; awards = 0; lives = LIVES; score = 0; correct = 0;
-            wrongKeys = 0; missed = 0; streak = 0; bestStreak = 0; elapsed = 0;
+            bonus = null; crownsPhase = false; awards = 0; lives = LIVES;
+            score = 0; coins = 0; xp = 0; correct = 0; wrongKeys = 0; missed = 0;
+            streak = 0; bestStreak = 0; playMs = 0;
+            runId = uuid();
+            claimed = false;
             genLap(1);
             genLap(2);
             genLap(3);
             state = 'ready';
-            pauseEl.hidden = true;
-            hintEl.hidden = false;
-            bannerEl.className = 'tt-banner';
-            scoreEl.textContent = '0';
+            el.pause.hidden = true;
+            el.banner.className = 'tt-banner';
+            setHint('Type the first letter to start · Esc to pause');
+            renderScore();
             renderLives();
             renderAwards();
             renderProgress();
+            renderSongList();
             show('game');
-            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            blurActive();
             resize();
-            checkReady();
             moveCaret(0);
             centerTape(true);
-            startLoop();
         });
     }
-    function openSongs() {
+    function quitToIntro() {
+        settleRun();
         state = 'idle';
         bonus = null;
+        song = null;
         renderSongList();
-        show('songs');
+        show('intro');
     }
 
-    // ── Results ──
+    // ── Results (in place of the game) ──
     function showStats(complete) {
-        if (screen !== 'game') return;
-        var mins = Math.max(elapsed, 1) / 60;
+        if (!el || view !== 'game') return;
+        var mins = Math.max(playMs / 1000, 1) / 60;
         var wpm = Math.round(correct / 5 / mins);
         var attempts = correct + wrongKeys + missed;
         var acc = attempts ? Math.round(correct / attempts * 1000) / 10 : 0;
-        var secs = Math.round(elapsed);
+        var secs = Math.round(playMs / 1000);
         var time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
         var best = saveBest(song.id, score, awards);
-        var bestText = best.isNew ? 'New best! Previous ' + best.prev
-            : best.prev && best.prev >= score ? 'Best ' + best.prev : '';
+        var bestText = best.isNew ? 'New best! Previous ' + best.prev : best.prev >= score && best.prev ? 'Best ' + best.prev : '';
+        var awardIcons = rowHtml('star', Math.min(awards, 3), 3) + (crownsPhase ? rowHtml('crown', awards - 3, 3) : '');
         var stat = function (v, label) { return '<div class="tt-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
-        screens.stats.innerHTML =
-            '<div class="tt-stats-card">' +
-                '<div class="tt-stats-kicker' + (complete ? '' : ' is-fail') + '">' +
-                    (complete ? 'Song complete' : 'Out of lives') + '</div>' +
-                '<div class="tt-stats-song">' + esc(song.name) + '</div>' +
-                '<div class="tt-stats-score">' + score + '</div>' +
-                '<div class="tt-stats-best' + (best.isNew ? ' is-new' : '') + '">' + esc(bestText) + '</div>' +
-                '<div class="tt-awards" aria-label="' + awards + ' of 6 stars and crowns">' + awardsHtml(awards, 4) + '</div>' +
-                '<div class="tt-stats-grid">' +
-                    stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
-                    stat(correct, 'Tiles') + stat(bestStreak, 'Best streak') + stat(wrongKeys + missed, 'Mistakes') +
-                '</div>' +
-                '<div class="tt-stats-actions">' +
-                    '<button type="button" class="mg-btn is-primary" data-act="retry">Play again <kbd>Enter</kbd></button>' +
-                    '<button type="button" class="mg-btn" data-act="songs">Songs <kbd>Esc</kbd></button>' +
-                '</div>' +
+        var earned = coins;
+        var earnedXp = xp;
+        el.stats.innerHTML =
+            '<div class="tt-stats-kicker' + (complete ? '' : ' is-fail') + '">' + (complete ? 'Song complete' : 'Out of hearts') + '</div>' +
+            '<div class="tt-stats-song">' + esc(song.name) + '</div>' +
+            '<div class="tt-stats-score">' + score + '</div>' +
+            '<div class="tt-stats-best' + (best.isNew ? ' is-new' : '') + '">' + esc(bestText) + '</div>' +
+            '<div class="tt-awards" aria-label="' + awards + ' of ' + (crownsPhase ? 6 : 3) + '">' + awardIcons + '</div>' +
+            '<div class="tt-stats-rewards" id="tt-rewards">' + rewardsHtml(earned, earnedXp, 'Saving…') + '</div>' +
+            '<div class="tt-stats-row">' +
+                stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
+                stat(correct, 'Tiles') + stat(bestStreak, 'Best streak') + stat(wrongKeys + missed, 'Mistakes') +
+            '</div>' +
+            '<div class="tt-stats-actions">' +
+                '<button type="button" class="tt-btn is-primary" data-act="retry">Play again <kbd>Enter</kbd></button>' +
+                '<button type="button" class="tt-btn" data-act="next">Next song</button>' +
             '</div>';
+        state = 'idle';
         show('stats');
+        renderSongList();
+        settleRun().then(function (res) {
+            var box = el && el.stats.querySelector('#tt-rewards');
+            if (!box) return;
+            if (!res) box.innerHTML = rewardsHtml(0, 0, '');
+            else if (res.guest) box.innerHTML = rewardsHtml(earned, earnedXp, 'Sign in to keep coins and XP');
+            else if (res.error || res.skipped) box.innerHTML = rewardsHtml(earned, earnedXp, 'Could not save rewards');
+            else box.innerHTML = rewardsHtml(res.coinsAwarded || 0, res.xpGained || 0, '');
+        });
     }
-    screens.stats.addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-act]');
-        if (!btn) return;
-        if (btn.dataset.act === 'retry') startSong(song);
-        else openSongs();
-    });
+    function rewardsHtml(c, x, note) {
+        return '<span>' + coinHtml(18) + '+' + c + '</span>' +
+            (x > 0 ? '<span><span class="tt-xp-tag">XP</span>+' + x + '</span>' : '') +
+            (note ? '<small>' + esc(note) + '</small>' : '');
+    }
 
     // ── Input ──
-    window.addEventListener('keydown', function (e) {
-        if (screen === 'stats') {
+    function isTypingTarget(t) {
+        return !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+    }
+    function onKey(e) {
+        if (!el || isTypingTarget(e.target)) return;
+        if (window.usertypoLevelUp && window.usertypoLevelUp.isOpen && window.usertypoLevelUp.isOpen()) return;
+        if (view === 'stats') {
             if (e.key === 'Enter') { e.preventDefault(); startSong(song); }
-            else if (e.key === 'Escape') { e.preventDefault(); openSongs(); }
             return;
         }
-        if (screen !== 'game') return;
+        if (view !== 'game') return;
         if (e.key === 'Escape') {
             e.preventDefault();
             if (state === 'paused') resume(); else pause();
@@ -708,80 +823,87 @@
         }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
         e.preventDefault();
-        if (state !== 'ready' && state !== 'run' && state !== 'bonus') return;
-        ensureAudio();
+        if (state !== 'ready' && state !== 'run' && state !== 'hold' && state !== 'bonus') return;
         var k = e.key.toLowerCase();
         var now = performance.now();
         if (state === 'bonus') { bonusKey(k, now); return; }
         var t = tiles[next];
-        if (!t || t.row - scroll >= VISIBLE_ROWS) return; // its tile is not in view yet
+        if (!t) return;
         if (k === chars[t.ci].ch) {
-            if (state === 'ready') {
+            if (state === 'ready' || state === 'hold') {
                 state = 'run';
-                hintEl.hidden = true;
+                rate = floorRate();
+                setHint('');
             }
             hitTile(t, now);
         } else if (state === 'run') {
-            wrongKey(t, now);
+            wrongKeys++;
+            t.shake = now;
+            flashWrong(t.ci);
+            loseLife(t, now);
+        } else {
+            t.shake = now; // waiting to start or held: no heart lost
+            flashWrong(t.ci);
         }
-    });
+    }
 
     // ── Canvas ──
-    var W = 0, H = 0, laneW = 0, rowH = 0, P = 2, dpr = 1;
+    var W = 0, H = 0, laneW = 0, rowH = 0, P = 2;
     function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        W = Math.max(1, Math.round(field.clientWidth * dpr));
-        H = Math.max(1, Math.round(field.clientHeight * dpr));
-        canvas.width = W;
-        canvas.height = H;
+        if (!el) return;
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(1, Math.round(el.field.clientWidth * dpr));
+        H = Math.max(1, Math.round(el.field.clientHeight * dpr));
+        el.canvas.width = W;
+        el.canvas.height = H;
         laneW = W / LANES;
         rowH = H / VISIBLE_ROWS;
-        P = Math.max(2, Math.round(laneW / 22));
+        P = Math.max(2, Math.round(laneW / 40));
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 ' + Math.round(Math.min(laneW, rowH) * 0.42) + "px '" + fontName + "', monospace";
-        if (screen === 'game') centerTape(true);
+        ctx.font = '700 ' + Math.round(Math.min(laneW, rowH) * 0.42) + 'px ' + fontStack;
+        if (view === 'game') centerTape(true);
     }
-    if (window.ResizeObserver) new ResizeObserver(resize).observe(field);
-    else window.addEventListener('resize', resize);
-    if (document.fonts && document.fonts.ready) {
-        document.fonts.ready.then(function () { if (screen === 'game') { resize(); } });
-    }
-
     function drawTile(x, y, w, h, body, hi, lo) {
         x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
         ctx.fillStyle = body;
-        ctx.fillRect(x + P, y, w - 2 * P, h);           // pixel-cut corners
+        ctx.fillRect(x + P, y, w - 2 * P, h);          // stepped corners
         ctx.fillRect(x, y + P, w, h - 2 * P);
         ctx.fillStyle = hi;
-        ctx.fillRect(x + P, y + P, w - 3 * P, P);        // top light edge
+        ctx.fillRect(x + P, y + P, w - 3 * P, P);       // light top edge
         ctx.fillRect(x + P, y + 2 * P, P, h - 4 * P);
         ctx.fillStyle = lo;
-        ctx.fillRect(x + 2 * P, y + h - 2 * P, w - 3 * P, P); // bottom shadow edge
+        ctx.fillRect(x + 2 * P, y + h - 2 * P, w - 3 * P, P); // shadow edge
         ctx.fillRect(x + w - 2 * P, y + 2 * P, P, h - 4 * P);
     }
     function drawLetter(ch, cx, cy) {
         ctx.fillStyle = C.letter;
         if (ch === ' ') {
             var bw = Math.round(laneW * 0.34);
-            var bh = P * 3;
+            var u = P * 2;
+            var bh = u * 3;
             var bx = Math.round(cx - bw / 2);
             var by = Math.round(cy + bh / 2);
-            ctx.fillRect(bx, by, bw, P);
-            ctx.fillRect(bx, by - bh + P, P, bh);
-            ctx.fillRect(bx + bw - P, by - bh + P, P, bh);
+            ctx.fillRect(bx, by, bw, u);
+            ctx.fillRect(bx, by - bh + u, u, bh);
+            ctx.fillRect(bx + bw - u, by - bh + u, u, bh);
             return;
         }
         ctx.fillText(ch, Math.round(cx), Math.round(cy + P / 2));
     }
     function shakeX(t, now) {
         var a = now - t.shake;
-        return t.shake && a < 240 ? Math.sin(a / 18) * P * 1.5 * (1 - a / 240) : 0;
+        return t.shake && a < 240 ? Math.sin(a / 18) * P * 2 * (1 - a / 240) : 0;
     }
     function drawOne(t, x, y, w, h, now) {
         var dx = shakeX(t, now);
         if (t.st === 'live') {
             drawTile(x + dx, y, w, h, C.tile, C.tileHi, C.tileLo);
+            drawLetter(chars[t.ci].ch, x + dx + w / 2, y + h / 2);
+        } else if (t.st === 'held') {
+            ctx.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin((now - t.t) / 160));
+            drawTile(x + dx, y, w, h, C.err, C.errHi, C.errLo);
+            ctx.globalAlpha = 1;
             drawLetter(chars[t.ci].ch, x + dx + w / 2, y + h / 2);
         } else if (t.st === 'hit') {
             var a = 1 - (now - t.t) / 240;
@@ -790,23 +912,10 @@
             var grow = (1 - a) * P * 2;
             drawTile(x - grow, y - grow, w + grow * 2, h + grow * 2, C.tile, C.tile, C.tile);
             ctx.globalAlpha = 1;
-        } else if (t.st === 'missed') {
-            var m = 1 - (now - t.t) / 600;
-            if (m <= 0) return;
-            ctx.globalAlpha = m;
-            drawTile(x, y, w, h, C.err, C.errHi, C.errLo);
-            ctx.globalAlpha = 1;
-        } else if (t.st === 'dead') {
-            ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin((now - t.t) / 120));
-            drawTile(x + dx, y, w, h, C.err, C.errHi, C.errLo);
-            drawLetter(chars[t.ci].ch, x + dx + w / 2, y + h / 2);
-            ctx.globalAlpha = 1;
         }
     }
     function draw(now) {
         ctx.clearRect(0, 0, W, H);
-        // Lane guides and the line the tiles must not cross. No fill: the
-        // site background shows through.
         ctx.fillStyle = C.lane;
         var lw = Math.max(1, Math.round(P / 2));
         for (var l = 1; l < LANES; l++) ctx.fillRect(Math.round(l * laneW - lw / 2), 0, lw, H);
@@ -843,12 +952,14 @@
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
         if (state === 'run') {
-            scroll += rate() * dt;
-            elapsed += dt;
-            checkReady();
+            updateSpeed(dt);
+            scroll += rate * dt;
+            playMs += dt * 1000;
             checkMiss(now);
+        } else if (state === 'hold') {
+            playMs += dt * 1000;
         } else if (state === 'bonus') {
-            elapsed += dt;
+            playMs += dt * 1000;
             updateBonus(now);
         }
         draw(now);
@@ -863,6 +974,90 @@
         raf = 0;
     }
 
-    renderSongList();
-    show('songs');
+    // ── Mount / unmount ──
+    function mount(root) {
+        if (el) unmount();
+        var q = function (id) { return root.querySelector('#' + id); };
+        el = {
+            root: root,
+            list: q('tt-song-list'),
+            intro: q('tt-intro'),
+            rules: q('tt-rules'),
+            game: q('tt-game'),
+            stats: q('tt-stats'),
+            field: q('tt-field'),
+            canvas: q('tt-canvas'),
+            banner: q('tt-banner'),
+            hint: q('tt-hint'),
+            pause: q('tt-pause'),
+            track: q('tt-tape-track'),
+            lives: q('tt-lives'),
+            score: q('tt-score'),
+            coins: q('tt-coins'),
+            xp: q('tt-xp'),
+            awards: q('tt-hud-awards'),
+            progress: q('tt-progress'),
+        };
+        el.tape = el.track.parentNode;
+        ctx = el.canvas.getContext('2d', { alpha: true });
+        fontStack = getComputedStyle(el.score).fontFamily || 'monospace';
+        readTheme();
+        abort = new AbortController();
+        var signal = abort.signal;
+
+        for (var s = 0; s < PROGRESS_SEGMENTS; s++) el.progress.appendChild(document.createElement('i'));
+
+        el.list.addEventListener('click', function (e) {
+            var btn = e.target.closest('.tt-song');
+            if (btn) startSong(SONGS[Number(btn.dataset.index)]);
+        }, { signal: signal });
+        el.stats.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-act]');
+            if (!btn) return;
+            if (btn.dataset.act === 'retry') startSong(song);
+            else startSong(SONGS[(SONGS.indexOf(song) + 1) % SONGS.length]);
+        }, { signal: signal });
+        q('tt-resume').addEventListener('click', resume, { signal: signal });
+        q('tt-quit').addEventListener('click', quitToIntro, { signal: signal });
+        // Window + capture: runs before the site's own Enter handling.
+        window.addEventListener('keydown', onKey, { signal: signal, capture: true });
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) pause();
+        }, { signal: signal });
+
+        if (window.ResizeObserver) {
+            resizeObs = new ResizeObserver(resize);
+            resizeObs.observe(el.field);
+        } else {
+            window.addEventListener('resize', resize, { signal: signal });
+        }
+        if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(function () { if (el && view === 'game') resize(); });
+        }
+
+        loadWords();
+        song = null;
+        state = 'idle';
+        renderRules();
+        renderSongList();
+        show('intro');
+    }
+
+    function unmount() {
+        if (!el) return;
+        settleRun();
+        stopLoop();
+        if (abort) abort.abort();
+        abort = null;
+        if (resizeObs) resizeObs.disconnect();
+        resizeObs = null;
+        timers.forEach(clearTimeout);
+        timers = [];
+        state = 'idle';
+        bonus = null;
+        el = null;
+        ctx = null;
+    }
+
+    window.usertypoTileType = { mount: mount, unmount: unmount };
 })();

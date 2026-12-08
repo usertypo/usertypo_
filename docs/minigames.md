@@ -3,39 +3,51 @@
 The catalog is an SPA page (`pages/minigames.html`, route `/minigames`). It is
 static data only: no game code, art or engine loads there.
 
-Each game is its own document, outside the SPA:
+Each game is an SPA route, so it keeps the site's header, footer, theme,
+coins and XP. Its code is not in the main bundle: `ensureRouteScripts` in
+`js/router.js` loads a game's scripts only when its route opens, and the page
+calls `mount()` / `unmount()` on it.
 
-| Game | Page | URL | Modes |
-|------|------|-----|-------|
-| Tile Type | `minigames/tile-type.html` | `/minigames/tile-type` | Solo |
-| Tug of Type | `minigames/tug-of-type.html` | `/minigames/tug-of-type` | vs bot, 2 player |
-| Type Shooter | `minigames/type-shooter.html` | `/minigames/type-shooter` | Solo, 2 player |
-| Type Fighter | `minigames/type-fighter.html` | `/minigames/type-fighter` | Solo, 2 player |
+| Game | Route | Page | Modes |
+|------|-------|------|-------|
+| Tile Type | `/minigames/tile-type` | `pages/minigames/tile-type.html` | Solo |
+| Tug of Type | `/minigames/tug-of-type` | `pages/minigames/coming-soon.html` | vs bot, 2 player online |
+| Type Shooter | `/minigames/type-shooter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
+| Type Fighter | `/minigames/type-fighter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
 
-Cards are plain links (no `data-spa-link`), so the router ignores them and the
-browser does a full page load. Cloudflare Pages serves `/minigames/<slug>` from
-`minigames/<slug>.html`; `server.js` has a matching route for local dev.
+A new game route also goes in `SPA_ROUTES` (`server.js`, local dev) and
+`spaShellRoutes` (`scripts/build-cloudflare.js`).
 
-## Theme on game pages
+## Rewards
 
-Game pages never load `settings.js`. Whenever the site applies a theme,
-`settings.js` saves a small snapshot to localStorage (`usertypo_mg_theme`):
-palette, font and background image. `minigames/shared/theme.js` reads it and
-sets the same `--theme-*` CSS variables, loads the font and lays out the
-background image, so games float on the user's own background. Uploaded
-(data:) backgrounds are not copied; theme.js reads them from `usertypo_settings`.
+`claim_minigame_rewards(p_run_id, p_game, p_level_id, p_coin_tiles, p_xp_tiles,
+p_duration_seconds)` (migration `20261224_minigame_rewards.sql`) pays coins and
+XP for a run and records it in `minigame_runs`. It is idempotent per run id and
+caps the claim by play time (at most 15 tiles a second, and no more time than
+has passed since the user's last claim). Guests get nothing. XP goes through the
+daily soft cap and level rewards like typing tests, but does not count as a test.
 
 ## Tile Type
 
-Code in `minigames/src/tile-type/`: `songs.js` (melodies), `game.js`, `tile-type.css`.
+Code in `minigames/src/tile-type/`: `songs.js` (melodies) and `game.js`. Layout
+and styles are in the page fragment: song list on the left (30%), game on the
+right (70%), results in place of the game.
 
 - Songs are public-domain melodies written out for this game. Add one by
   appending to `songs.js` (format is documented at the top of that file).
-- Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns.
-  Each lap is faster (`LAP_SPEED` in game.js).
-- 3 lives. A wrong key or a tile reaching the tape costs one.
+  `minSpeed` is the song's slowest speed in rows per second.
+- Laps 1-3 give stars, then a 5 s bonus round, then laps 4-6 give crowns. The
+  HUD shows stars until the bonus ends, then crowns.
+- Speed: each lap raises the floor (`LAP_SPEED`). Typing ahead of the tiles
+  speeds the song up (up to `MAX_BOOST` times the floor); it eases back down
+  but never below the floor.
+- 3 hearts. A wrong key or a tile reaching the tape costs one and stops the
+  tiles until the right letter is typed.
+- 1 coin per tile, bonus included. Crown laps also give 1 XP per tile. Rewards
+  are claimed at the end of a run, or when the player quits or leaves mid-run.
 - Words come from `/lang/english.json` (the home page's default list).
-- Sound is synthesized with Web Audio; there are no audio files.
+- Sound is synthesized with Web Audio and follows the site's click-sound switch
+  (footer volume button) and master volume.
 - Bests are saved per song in localStorage (`usertypo_mg_tile_type`).
 - Plain canvas, no engine: it only draws rectangles and letters, so Phaser's
   ~350 KB would buy nothing here. Phaser is still the plan for the shooter and
@@ -43,17 +55,17 @@ Code in `minigames/src/tile-type/`: `songs.js` (melodies), `game.js`, `tile-type
 
 ## Keeping the games and the site smooth
 
-1. **Isolation.** A game page is a separate document. While it is open, none of
-   the site's scripts run (router, chat socket, presence, typing test, 1.9 MB of
-   page fragments). When the player goes back, the game's memory is freed and the
-   SPA reloads from cache. The site never downloads game code.
+1. **Load on demand.** Game code loads only when its route opens and is cached
+   after that. `unmount()` stops the game loop and removes every listener, so
+   nothing keeps running after the player leaves. The rest of the site never
+   downloads game code.
 
 2. **Engine: Phaser, self-hosted, game pages only.** Phaser gives sprite sheets,
    animation, arcade physics and collisions, WebGL batching (canvas fallback),
    scenes, a loader with progress and pooled groups. It is about 1 MB minified
    (roughly 350 KB gzipped), so it goes in `minigames/vendor/` with a `?v=` and
    is cached for a year by the existing `/*.js` immutable rule. All four games
-   share that one cached file. The SPA never references it.
+   share that one cached file, loaded only by game routes.
 
 3. **Low internal resolution, integer scaling.** Render at a small fixed size
    (e.g. 320×180 or 480×270) with `pixelArt: true` and `roundPixels: true`, and

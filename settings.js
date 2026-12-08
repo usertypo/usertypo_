@@ -3977,41 +3977,6 @@ function applyThemeSettings(settings) {
         window.usertypo_themeIsLight = themeIsLight;
     } catch { /* ignore */ }
 
-    // Theme snapshot for minigame pages (minigames/shared/theme.js). They run
-    // outside the SPA and never load this file, so they read this instead.
-    // Uploaded (data:) backgrounds are not copied: the game page looks them up
-    // in the saved settings, so localStorage does not hold them twice.
-    try {
-        const bgImg = isCustomThemeName(themeName)
-            ? getCustomThemeConfig(settings, themeName).bgImage
-            : getThemeBgImage(settings, themeName);
-        const bgUrl = bgImg && bgImg.url ? String(bgImg.url) : '';
-        const inline = /^(data|blob):/i.test(bgUrl);
-        localStorage.setItem('usertypo_mg_theme', JSON.stringify({
-            v: 1,
-            name: themeName,
-            bgMain: p.bgMain,
-            bgSecondary: p.bgSecondary,
-            textPrimary: p.textPrimary,
-            textMuted: p.textMuted,
-            accentPrimary: p.accentPrimary,
-            accentHover: p.accentHover,
-            error: p.error,
-            onPrimary,
-            fgStrong,
-            isLight: themeIsLight,
-            font: fontFamily,
-            bg: bgUrl ? {
-                url: inline ? null : bgUrl,
-                inSettings: inline,
-                zoom: bgImg.zoom,
-                opacity: bgImg.opacity,
-                offsetX: bgImg.offsetX,
-                offsetY: bgImg.offsetY,
-            } : null,
-        }));
-    } catch { /* ignore: storage full or blocked */ }
-
     // Compact theme boot cookie for first-paint (read by js/boot-theme.js)
     try {
         if (window.usertypoCookies && typeof window.usertypoCookies.writeThemeBoot === 'function') {

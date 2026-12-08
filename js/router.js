@@ -88,6 +88,11 @@ window.usertypoFirstBarVisit = (function () {
         if (path === '/settings') {
             jobs.push(loadScriptOnce('js/ui/avatar-editor.js?v=3'));
         }
+        // Minigame code loads only when that game is opened (never with the site).
+        if (path === '/minigames/tile-type') {
+            jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=2'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=2'));
+        }
         return Promise.all(jobs);
     }
 
@@ -188,6 +193,38 @@ window.usertypoFirstBarVisit = (function () {
             robots: 'index, follow',
             navId: 'nav-minigames',
             compact: false,
+        },
+        '/minigames/tile-type': {
+            page: 'pages/minigames/tile-type.html',
+            title: 'Tile Type | usertypo_ Minigames',
+            description: 'Type the letters on the falling tiles to play the song.',
+            robots: 'index, follow',
+            navId: 'nav-minigames',
+            compact: true,
+        },
+        '/minigames/tug-of-type': {
+            page: 'pages/minigames/coming-soon.html',
+            title: 'Tug of Type | usertypo_ Minigames',
+            description: 'Out-type your rival to pull the rope to your side.',
+            robots: 'noindex, follow',
+            navId: 'nav-minigames',
+            compact: true,
+        },
+        '/minigames/type-shooter': {
+            page: 'pages/minigames/coming-soon.html',
+            title: 'Type Shooter | usertypo_ Minigames',
+            description: 'Type words to fire and blast what comes at you.',
+            robots: 'noindex, follow',
+            navId: 'nav-minigames',
+            compact: true,
+        },
+        '/minigames/type-fighter': {
+            page: 'pages/minigames/coming-soon.html',
+            title: 'Type Fighter | usertypo_ Minigames',
+            description: 'Land hits by typing faster than your opponent.',
+            robots: 'noindex, follow',
+            navId: 'nav-minigames',
+            compact: true,
         },
         '/leaderboards': {
             page: 'pages/leaderboards.html',

@@ -95,6 +95,10 @@ function main() {
         'leaderboards',
         'community',
         'minigames',
+        'minigames/tile-type',
+        'minigames/tug-of-type',
+        'minigames/type-shooter',
+        'minigames/type-fighter',
         'friends',
         'multiplayer',
         'userstats',
@@ -107,7 +111,9 @@ function main() {
         'go',
     ];
     for (const route of spaShellRoutes) {
-        fs.copyFileSync(indexHtml, path.join(DIST, route + '.html'));
+        const shell = path.join(DIST, route + '.html');
+        fs.mkdirSync(path.dirname(shell), { recursive: true });
+        fs.copyFileSync(indexHtml, shell);
     }
 
     // Unknown paths still get a real 404 status with the SPA shell body

@@ -1,0 +1,54 @@
+<style type="text/css">
+        .mg-soon {
+            flex: 1;
+            display: grid;
+            place-items: center;
+            padding: 0 1.5rem 2rem;
+        }
+        .mg-soon-panel {
+            width: min(32rem, 100%);
+            padding: 2.4rem 2rem;
+            text-align: center;
+            border-radius: var(--theme-box-radius, 1.375rem);
+        }
+        .mg-soon-panel h1 {
+            margin: 0 0 0.4rem;
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: var(--theme-fg-strong, #fff);
+        }
+        .mg-soon-panel p {
+            margin: 0 0 1.4rem;
+            font-size: 0.85rem;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .mg-soon-back {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.5rem 1.1rem;
+            border-radius: 9999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--theme-on-primary, #000);
+            background: var(--theme-primary, #fff);
+        }
+</style>
+
+<main class="mg-soon">
+    <div class="mg-soon-panel glass-panel">
+        <h1 id="mg-soon-title">Coming soon</h1>
+        <p>This minigame is on its way.</p>
+        <a href="/minigames" data-spa-link class="mg-soon-back">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Minigames</a>
+    </div>
+</main>
+
+<script>
+window.__spaPageInit = function () {
+    var NAMES = { 'tug-of-type': 'Tug of Type', 'type-shooter': 'Type Shooter', 'type-fighter': 'Type Fighter' };
+    var slug = window.location.pathname.split('/').pop();
+    var title = document.getElementById('mg-soon-title');
+    if (title && NAMES[slug]) title.textContent = NAMES[slug];
+};
+</script>
