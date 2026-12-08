@@ -340,6 +340,39 @@
 </style>
 
 <style type="text/css">
+        /* Tournament series: left bar (same as the room's #room-side-bar) */
+        #room-side-bar[hidden] { display: none !important; }
+        #room-side-bar { display: flex; align-items: center; min-height: 10.658rem; transition: opacity 0.4s ease, transform 0.4s ease; }
+        #room-side-bar.is-off { opacity: 0; pointer-events: none; transform: translate(-0.75rem, -50%); }
+        #room-side-bar.is-open > div,
+        #room-side-bar:hover > div { width: 12rem !important; align-items: stretch !important; padding: 1rem !important; min-height: 0 !important; }
+        #room-side-bar.is-open .rsb-inner,
+        #room-side-bar:hover .rsb-inner { opacity: 1 !important; }
+        #room-side-bar.is-open .rsb-inner { pointer-events: auto !important; }
+        #room-side-bar.is-open .opacity-0,
+        #room-side-bar:hover .opacity-0 { opacity: 1 !important; }
+        #room-side-bar .rsb-btn { transition: all 0.3s ease-in-out; overflow: hidden; border: none !important; outline: none !important; background: transparent !important; -webkit-appearance: none; appearance: none; }
+        #room-side-bar:not(:hover):not(.is-open) .rsb-btn { max-height: 0 !important; opacity: 0 !important; margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+        #room-side-bar:hover .rsb-btn,
+        #room-side-bar.is-open .rsb-btn { max-height: 1.705rem !important; opacity: 1 !important; }
+        #room-side-bar:hover .rsb-btn:not(:last-child),
+        #room-side-bar.is-open .rsb-btn:not(:last-child) { margin-bottom: 0.75rem !important; }
+        /* Series score in place of "VS" */
+        #dual-vs-badge { transition: width 0.4s ease, padding 0.4s ease; }
+        #dual-vs-badge.is-score { width: auto !important; min-width: 3.5rem; padding: 0 0.85rem; border-radius: 9999px; }
+        #dual-vs-badge.is-score #dual-vs-text { font-size: 1rem; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        #dual-vs-text.is-bump { animation: dualScoreBump 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+        @keyframes dualScoreBump { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }
+        .dual-vs-caption { font-size: 0.6rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: rgb(100 116 139); white-space: nowrap; margin-bottom: 0.5rem; }
+        .dual-vs-caption[hidden] { display: none; }
+        .tn-player-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.45rem 0.5rem; border-radius: 0.75rem; transition: background 0.2s ease, opacity 0.3s ease; }
+        .tn-player-row:hover { background: rgba(255, 255, 255, 0.04); }
+        .tn-player-row.is-out { opacity: 0.45; }
+        .tn-player-row .tn-player-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; font-weight: 600; color: var(--theme-fg-strong, #f1f5f9); }
+        .tn-player-row.is-self .tn-player-name { color: var(--theme-primary); }
+        .tn-player-row .tn-player-status { font-size: 0.6rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(148 163 184); }
+        .tn-player-row .tn-player-status.is-live { color: var(--theme-primary); }
+        .tn-player-row .tn-player-status.is-champ { color: #facc15; }
 .stats-animate-card { animation: statsCardIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
         .neon-glow-primary-strong { box-shadow: 0 0 25px rgba(108, 218, 255, 0.4); }
 </style>
@@ -529,9 +562,10 @@
                         <!-- VS -->
                         <div class="flex flex-col items-center justify-center shrink-0 self-stretch px-0.5 sm:px-1">
                             <div class="w-px flex-1 min-h-[0.75rem] bg-gradient-to-b from-transparent to-primary/30"></div>
-                            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full glass-panel border border-primary/20 flex items-center justify-center my-2 sm:my-3 shadow-[0_0_15px_rgba(var(--theme-primary-rgb),0.15)]">
-                                <span class="text-primary text-[10px] sm:text-xs font-black">VS</span>
+                            <div id="dual-vs-badge" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full glass-panel border border-primary/20 flex items-center justify-center my-2 sm:my-3 shadow-[0_0_15px_rgba(var(--theme-primary-rgb),0.15)]">
+                                <span id="dual-vs-text" class="text-primary text-[10px] sm:text-xs font-black">VS</span>
                             </div>
+                            <span id="dual-vs-caption" class="dual-vs-caption" hidden></span>
                             <div class="w-px flex-1 min-h-[0.75rem] bg-gradient-to-b from-primary/30 to-transparent"></div>
                         </div>
 
@@ -627,6 +661,58 @@
                 </div>
             </main>
         </div> <!-- End STATS VIEW -->
+
+        <!-- Tournament series only (?tournament=): left bar like the room's, with the live
+             bracket and the player list. js/pages/dual-race.js shows it on the results. -->
+        <aside id="room-side-bar" class="tn-dual-bar fixed left-0 top-1/2 -translate-y-1/2 z-40 group transition-all duration-500" hidden>
+            <div class="border border-l-0 !border-l-0 rounded-r-2xl p-0 flex flex-col w-2 min-h-[10.658rem] justify-center transition-all duration-500 ease-in-out items-center overflow-x-hidden overflow-y-auto max-h-[calc(100vh-8rem)] glass-panel bg-surface/85 !backdrop-blur-sm">
+                <div id="room-side-bar-inner" class="rsb-inner opacity-0 transition-opacity duration-300 w-full flex flex-col min-w-[7.673rem] pointer-events-none">
+                    <button id="tn-bar-bracket" type="button"
+                        class="rsb-btn flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0">emoji_events</span>
+                        <span class="opacity-0 transition-opacity whitespace-nowrap duration-300 delay-75">live bracket</span>
+                    </button>
+                    <button id="tn-bar-players" type="button"
+                        class="rsb-btn flex items-center gap-4 text-xs font-mono text-slate-400 h-8 px-[0.373rem] rounded hover:text-white hover:drop-shadow-[0_0_8px_rgba(255,255,255,0.8)] cursor-pointer w-full shrink-0">
+                        <span class="material-symbols-outlined text-[0.959rem] shrink-0">group</span>
+                        <span class="opacity-0 transition-opacity whitespace-nowrap duration-300 delay-75">player list</span>
+                    </button>
+                </div>
+            </div>
+        </aside>
+
+        <div id="tn-bracket-modal"
+            class="ut-modal-fit fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+            <div id="tn-bracket-backdrop" class="absolute inset-0 cursor-pointer"></div>
+            <div id="tn-bracket-content"
+                class="glass-panel bg-surface/85 !backdrop-blur-sm w-[min(94vw,72rem)] rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 ut-modal-fit__panel">
+                <div class="flex items-center justify-between mb-1">
+                    <h3 class="font-display font-bold text-white text-xl uppercase tracking-widest">Live Bracket</h3>
+                    <button id="tn-bracket-close" type="button"
+                        class="text-slate-400 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10">
+                        <span class="material-symbols-outlined text-[20px]">close</span>
+                    </button>
+                </div>
+                <p id="tn-bracket-sub" class="text-sm text-slate-500"></p>
+                <div id="tn-bracket-body" class="ut-bracket-scroll"></div>
+            </div>
+        </div>
+
+        <div id="tn-players-modal"
+            class="ut-modal-fit fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+            <div id="tn-players-backdrop" class="absolute inset-0 cursor-pointer"></div>
+            <div id="tn-players-content"
+                class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-sm rounded-2xl p-5 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 ut-modal-fit__panel">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="font-display font-bold text-white text-base uppercase tracking-widest">Players</h3>
+                    <button id="tn-players-close" type="button"
+                        class="text-slate-400 hover:text-white transition-colors w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10">
+                        <span class="material-symbols-outlined text-[20px]">close</span>
+                    </button>
+                </div>
+                <div id="tn-players-list" class="flex flex-col gap-1.5"></div>
+            </div>
+        </div>
 
     </div> <!-- End SPA Container -->
 

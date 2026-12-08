@@ -97,8 +97,7 @@
         }
         #tn-invite-toggle-icon { display: inline-flex; transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
         #tn-invite-toggle-icon.is-open { transform: rotate(45deg); }
-        #tn-view-waiting, #tn-view-bracket { min-height: 0; }
-        #tn-view-bracket .tn-bracket-wrap { width: min(96vw, 80rem); }
+        #tn-view { min-height: 0; }
         .tn-cta-bar { position: fixed; bottom: 4rem; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 1.25rem; }
 </style>
 
@@ -109,53 +108,43 @@
 
 <div id="app-views" class="flex-1 flex flex-col relative w-full min-h-0 h-full">
 
-    <!-- Tournament info (top-left): name, code, settings -->
-    <div class="absolute top-0 left-8 z-20 pt-1 max-w-xl">
-        <h1 id="tn-name" class="text-3xl md:text-4xl font-display font-bold text-on-surface tracking-tight leading-tight">Tournament</h1>
-        <div class="flex items-center gap-1 mt-1">
-            <p id="tn-code" class="text-on-surface-variant font-body text-sm">Connecting…</p>
-            <button id="tn-copy-code-btn" type="button" title="Copy tournament code" aria-label="Copy tournament code"
-                class="hidden text-slate-400 hover:text-primary transition-colors flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/5 shrink-0">
-                <span class="material-symbols-outlined text-[16px]" id="tn-copy-code-icon">content_copy</span>
-            </button>
-        </div>
-        <div class="w-full h-px bg-white/10 my-3"></div>
-        <div id="tn-config" class="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant font-body">
-            <span id="tn-config-text" class="text-on-surface/90"></span>
-            <span id="tn-entry" class="ut-pot" style="display:none"></span>
-            <button id="tn-edit-config-btn" type="button"
-                class="hidden ml-1 text-slate-400 hover:text-primary transition-colors p-0.5 rounded-lg hover:bg-white/10 leading-none flex items-center justify-center"
-                title="Edit tournament settings">
-                <span class="material-symbols-outlined text-[16px] leading-none">edit</span>
-            </button>
-        </div>
-    </div>
+    <!-- One view for the whole tournament: the waiting room's floating orbs move into
+         their bracket places when it fills, and the bracket stays here after that.
+         z-10 keeps everything below the site header (its menu opens over this). -->
+    <div id="tn-view" class="flex-1 flex flex-col relative z-10 overflow-hidden">
 
-    <!-- WAITING ROOM: floating player orbs -->
-    <div id="tn-view-waiting" class="flex-1 flex flex-col relative z-10 overflow-hidden">
-        <div id="tn-orbs" class="tn-orbs" aria-label="Players"></div>
-        <div class="absolute left-1/2 -translate-x-1/2 bottom-36 text-center pointer-events-none">
-            <p id="tn-waiting-count" class="text-2xl font-display font-bold text-on-surface">0 / 8</p>
-            <p id="tn-waiting-hint" class="text-sm text-slate-400 mt-1">Waiting for players. The bracket is drawn when the tournament is full.</p>
+        <!-- Tournament info (top-left): name, code, settings -->
+        <div id="tn-info" class="absolute top-0 left-8 z-20 pt-1 max-w-xl">
+            <h1 id="tn-name" class="text-3xl md:text-4xl font-display font-bold text-on-surface tracking-tight leading-tight">Tournament</h1>
+            <div class="flex items-center gap-1 mt-1">
+                <p id="tn-code" class="text-on-surface-variant font-body text-sm">Connecting…</p>
+                <button id="tn-copy-code-btn" type="button" title="Copy tournament code" aria-label="Copy tournament code"
+                    class="hidden text-slate-400 hover:text-primary transition-colors flex items-center justify-center w-7 h-7 rounded-lg hover:bg-white/5 shrink-0">
+                    <span class="material-symbols-outlined text-[16px]" id="tn-copy-code-icon">content_copy</span>
+                </button>
+            </div>
+            <div class="w-full h-px bg-white/10 my-3"></div>
+            <div id="tn-config" class="flex flex-wrap items-center gap-3 text-sm text-on-surface-variant font-body">
+                <span id="tn-config-text" class="text-on-surface/90"></span>
+                <span id="tn-entry" class="ut-pot" style="display:none"></span>
+                <button id="tn-edit-config-btn" type="button"
+                    class="hidden ml-1 text-slate-400 hover:text-primary transition-colors p-0.5 rounded-lg hover:bg-white/10 leading-none flex items-center justify-center"
+                    title="Edit tournament settings">
+                    <span class="material-symbols-outlined text-[16px] leading-none">edit</span>
+                </button>
+            </div>
         </div>
-    </div>
 
-    <!-- BRACKET (bracket set, running, finished) -->
-    <div id="tn-view-bracket" class="hidden flex-1 flex flex-col items-center relative z-10 pt-40 pb-32 overflow-y-auto">
-        <div class="tn-bracket-wrap flex flex-col gap-5">
-            <div id="tn-finished" class="hidden flex-col items-center text-center gap-2 mb-2">
-                <span class="material-symbols-outlined text-[3rem] text-yellow-300">emoji_events</span>
-                <h2 id="tn-winner-name" class="text-3xl font-display font-bold text-white">Winner</h2>
-                <p id="tn-winner-sub" class="text-sm text-slate-400">wins the tournament</p>
+        <div id="tn-arena" class="tn-arena">
+            <div id="tn-bracket-layer" class="tn-bracket-layer" aria-label="Bracket">
+                <div id="tn-bracket" class="tn-bracket"></div>
             </div>
-            <div class="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                    <h2 class="font-display font-bold text-white text-lg uppercase tracking-widest">Bracket</h2>
-                    <p id="tn-status" class="text-sm text-slate-400 mt-1"></p>
-                </div>
-                <div id="tn-prizes" class="min-w-[16rem]"></div>
-            </div>
-            <div id="tn-bracket" class="ut-bracket-scroll"></div>
+            <div id="tn-orbs" class="tn-orbs" aria-label="Players"></div>
+        </div>
+
+        <div id="tn-status-block" class="tn-status-block">
+            <p id="tn-waiting-count" class="tn-status-block__title">0 / 8</p>
+            <p id="tn-waiting-hint" class="tn-status-block__text">Waiting for players. The bracket is drawn when the tournament is full.</p>
         </div>
     </div>
 
@@ -289,12 +278,14 @@
         </div>
     </div>
 
-    <!-- Global 5-second countdown when the bracket is set -->
-    <div id="tn-countdown" class="tn-countdown" hidden>
-        <div class="tn-countdown__label">The bracket is set</div>
+    <!-- Countdown in the middle of the screen: the global start, and each next match -->
+    <div id="tn-countdown" class="tn-countdown" aria-live="polite">
+        <div id="tn-countdown-title" class="tn-countdown__label">The bracket is set</div>
+        <div id="tn-countdown-vs" class="tn-countdown__vs"></div>
         <div id="tn-countdown-num" class="tn-countdown__num">5</div>
-        <div class="tn-countdown__label">Get ready for your first match</div>
+        <div id="tn-countdown-sub" class="tn-countdown__label">Get ready for your first match</div>
     </div>
+    <div id="tn-orb-tooltip" aria-hidden="true"></div>
 </div>
 
 <script>

@@ -89,7 +89,13 @@
      * Two halves meeting in the middle: the first half of every round on the left, the
      * second half on the right (mirrored), the final and the champion in the centre.
      */
-    function render(container, state, selfId) {
+    /**
+     * opts.storageKey: remember what this player last saw (sessionStorage), so coming back
+     *   to the page plays the slide for everyone who moved up since.
+     * opts.animate === false: draw without moving anyone and without updating the memory.
+     */
+    function render(container, state, selfId, opts) {
+        opts = opts || {};
         if (!container) return;
         var rounds = state && Array.isArray(state.rounds) ? state.rounds : [];
         if (!rounds.length) {
@@ -127,11 +133,21 @@
         container.innerHTML = '<div class="utb" style="--utb-rows:' + rows + '">' +
             '<div class="utb__side utb__side--left">' + left + '</div>' + center +
             '<div class="utb__side utb__side--right">' + right + '</div></div>';
-        animateAdvances(container);
+        if (opts.animate !== false) animateAdvances(container, opts.storageKey);
     }
 
     /** A player who moved up a round slides from their old spot to the new one. */
-    function animateAdvances(container) {
+    function readSeen(key) {
+        if (!key) return null;
+        try { return JSON.parse(sessionStorage.getItem(key) || 'null'); } catch (_) { return null; }
+    }
+
+    function writeSeen(key, value) {
+        if (!key) return;
+        try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* ignore */ }
+    }
+
+    function animateAdvances(container, storageKey) {
         var visible = container.offsetParent !== null && container.getBoundingClientRect().width > 0;
         var now = {};
         container.querySelectorAll('[data-utb-uid]').forEach(function (el) {
@@ -139,10 +155,11 @@
             var round = Number(el.getAttribute('data-utb-round')) || 0;
             if (!now[key] || now[key].round < round) now[key] = { round: round, el: el };
         });
-        var prev = container._utbPrev;
+        var prev = container._utbPrev || readSeen(storageKey);
         if (!visible) return; // keep the old snapshot: the move plays when the bracket is shown
         container._utbPrev = {};
         Object.keys(now).forEach(function (uid) { container._utbPrev[uid] = now[uid].round; });
+        writeSeen(storageKey, container._utbPrev);
         if (!prev) return;
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         Object.keys(now).forEach(function (uid) {
@@ -156,9 +173,9 @@
             var dx = (a.left + a.width / 2) - (b.left + b.width / 2);
             var dy = (a.top + a.height / 2) - (b.top + b.height / 2);
             target.el.animate([
-                { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (a.width / Math.max(1, b.width)) + ')', opacity: 0.6 },
+                { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (a.width / Math.max(1, b.width)) + ')', opacity: 0.7 },
                 { transform: 'translate(0,0) scale(1)', opacity: 1 },
-            ], { duration: 900, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            ], { duration: 1100, easing: 'cubic-bezier(0.65, 0, 0.35, 1)', fill: 'backwards' });
         });
     }
 

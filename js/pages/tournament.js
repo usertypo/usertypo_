@@ -4,9 +4,11 @@
  *
  * Waiting room: floating player orbs, invite (no bots), chat, host settings. It can be
  * minimized like a room (js/ui/room-dock.js). When the tournament is full the server
- * sets the bracket, takes the entries and starts a global 5-second countdown; then every
- * player goes to their own series on the duel page (/dual?room=…&tournament=…).
- * Later visits show the live bracket, and the winner screen at the end.
+ * sets the bracket and takes the entries; the orbs glide into their bracket places in this
+ * same view and a global 5-second countdown runs; then every player goes to their own
+ * series on the duel page (/dual?room=…&tournament=…). Players come back here after each
+ * series: winners see themselves slide into the next round, then a short "next match"
+ * countdown shows who they play.
  */
 (function () {
     'use strict';
@@ -116,130 +118,321 @@
             if (minimized && window.usertypoRoomDock) window.usertypoRoomDock.syncTitle();
         }
 
-        // ---- Waiting room: floating orbs ----------------------------------------
+        // ---- Waiting room: floating orbs (room-lobby look) -------------------------
 
-        function arenaSize() {
-            var el = $('tn-orbs');
-            var r = el ? el.getBoundingClientRect() : { width: 800, height: 500 };
-            return { w: Math.max(200, r.width), h: Math.max(200, r.height) };
+        var ORB_GAP = 40;          // px kept between two orbs
+        var tooltipNode = null;
+        var tooltipRaf = 0;
+        var forming = false;       // orbs flying into the bracket
+        var bracketShown = false;
+        var previewing = '';       // roomId whose "next match" countdown is showing
+        var countdownKind = '';
+
+        function orbPx() {
+            var any = Object.keys(orbs)[0];
+            var el = any && orbs[any].el;
+            if (el && el.offsetWidth) return el.offsetWidth;
+            return parseFloat(getComputedStyle(document.documentElement).fontSize || '16') * 4.75;
+        }
+
+        /** Where orbs may float: clear of the edges, the title block and the counter. */
+        function orbBounds() {
+            var arena = $('tn-orbs').getBoundingClientRect();
+            var info = $('tn-info') ? $('tn-info').getBoundingClientRect() : null;
+            var status = $('tn-status-block') ? $('tn-status-block').getBoundingClientRect() : null;
+            var s = orbPx();
+            var padX = Math.max(56, arena.width * 0.09);
+            var minY = Math.max(arena.height * 0.1, info ? info.bottom - arena.top + 36 : 180);
+            var maxY = (status && status.top > arena.top ? status.top - arena.top : arena.height - 220) - 36 - s;
+            var b = { minX: padX, maxX: arena.width - padX - s, minY: minY, maxY: maxY };
+            if (b.maxX < b.minX) b.maxX = b.minX;
+            if (b.maxY < b.minY) b.maxY = b.minY;
+            return b;
+        }
+
+        function spawnPoint(b, s) {
+            var best = null;
+            for (var tries = 0; tries < 24; tries += 1) {
+                var x = b.minX + Math.random() * (b.maxX - b.minX);
+                var y = b.minY + Math.random() * (b.maxY - b.minY);
+                var clear = Object.keys(orbs).every(function (uid) {
+                    var o = orbs[uid];
+                    var dx = o.x - x;
+                    var dy = o.y - y;
+                    return Math.sqrt(dx * dx + dy * dy) > s + ORB_GAP;
+                });
+                best = { x: x, y: y };
+                if (clear) break;
+            }
+            return best;
         }
 
         function syncOrbs() {
             var host = $('tn-orbs');
-            if (!host) return;
+            if (!host || forming || bracketShown) return;
             var list = activePlayers();
             var keep = {};
-            var size = arenaSize();
-            list.forEach(function (p) {
+            var b = orbBounds();
+            var s = orbPx();
+            list.forEach(function (p, i) {
                 keep[p.userId] = true;
                 var orb = orbs[p.userId];
                 if (!orb) {
                     var el = document.createElement('div');
                     el.className = 'tn-orb';
+                    el.setAttribute('data-orb-id', p.userId);
+                    el.style.setProperty('--tn-bob', (-(i * 0.9)) + 's');
                     host.appendChild(el);
+                    var at = spawnPoint(b, s);
                     var angle = Math.random() * Math.PI * 2;
-                    var speed = 18 + Math.random() * 22; // px per second
-                    orb = orbs[p.userId] = {
-                        el: el,
-                        x: 60 + Math.random() * Math.max(10, size.w - 200),
-                        y: 140 + Math.random() * Math.max(10, size.h - 360),
-                        vx: Math.cos(angle) * speed,
-                        vy: Math.sin(angle) * speed,
-                        key: '',
-                    };
+                    var speed = 14 + Math.random() * 14; // px per second
+                    orb = orbs[p.userId] = { el: el, x: at.x, y: at.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, key: '' };
+                    el.style.transform = 'translate(' + at.x.toFixed(1) + 'px,' + at.y.toFixed(1) + 'px)';
+                    requestAnimationFrame(function () { el.classList.add('is-in'); });
                 }
-                var key = [p.name, p.avatarUrl, p.level, state.hostUserId === p.userId, isHost(), p.userId === selfId].join('|');
+                var hostMark = state.hostUserId === p.userId;
+                var canKick = isHost() && p.userId !== selfId && state.phase === 'waiting';
+                var key = [p.name, p.avatarUrl, p.level, hostMark, canKick, p.userId === selfId].join('|');
                 if (orb.key !== key) {
                     orb.key = key;
                     orb.el.classList.toggle('is-self', p.userId === selfId);
-                    var kick = isHost() && p.userId !== selfId && state.phase === 'waiting'
-                        ? '<button type="button" class="tn-orb__kick" data-kick="' + esc(p.userId) + '" title="Remove ' + esc(p.name) + '" aria-label="Remove ' + esc(p.name) + '">×</button>'
-                        : '';
-                    orb.el.innerHTML = '<div class="tn-orb__ring">' + avatarHtml(p, 'md') + kick + '</div>' +
-                        '<div class="tn-orb__name">' + esc(p.name || 'Player') + '</div>' +
-                        (state.hostUserId === p.userId ? '<div class="tn-orb__host">Host</div>' : '');
+                    orb.el.setAttribute('data-orb-name', (p.name || 'Player') + (hostMark ? ' · Host' : '') + (p.userId === selfId ? ' (you)' : ''));
+                    orb.el.innerHTML = '<div class="tn-orb__float">' + avatarHtml(p, 'xl') + '</div>' +
+                        (hostMark ? '<span class="tn-orb__host material-symbols-outlined" aria-hidden="true">workspace_premium</span>' : '') +
+                        (canKick ? '<button type="button" class="tn-orb__kick" data-kick="' + esc(p.userId) + '" title="Remove ' + esc(p.name) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' : '');
                 }
             });
             Object.keys(orbs).forEach(function (uid) {
                 if (keep[uid]) return;
-                orbs[uid].el.remove();
+                var gone = orbs[uid];
                 delete orbs[uid];
+                gone.el.classList.add('is-leaving');
+                setTimeout(function () { gone.el.remove(); }, 400);
             });
-            $('tn-waiting-count').textContent = list.length + ' / ' + (state ? state.size : 0);
             if (!rafId) rafId = requestAnimationFrame(tick);
         }
 
         function tick(now) {
             rafId = 0;
-            if (signal.aborted || !state || state.phase !== 'waiting') return;
+            if (signal.aborted || !state || state.phase !== 'waiting' || forming) { lastFrame = 0; return; }
             var dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0;
             lastFrame = now;
-            var size = arenaSize();
-            var minX = 16;
-            var maxX = size.w - 104;
-            var minY = 150; // keep clear of the title block
-            var maxY = size.h - 250; // and of the counter + bottom bar
-            if (maxY < minY + 40) maxY = minY + 40;
-            Object.keys(orbs).forEach(function (uid) {
+            var b = orbBounds();
+            var s = orbPx();
+            var ids = Object.keys(orbs);
+            ids.forEach(function (uid) {
                 var o = orbs[uid];
-                // Small random drift so paths never repeat.
-                o.vx += (Math.random() - 0.5) * 6 * dt;
-                o.vy += (Math.random() - 0.5) * 6 * dt;
+                o.vx += (Math.random() - 0.5) * 5 * dt;
+                o.vy += (Math.random() - 0.5) * 5 * dt;
                 var speed = Math.sqrt(o.vx * o.vx + o.vy * o.vy) || 1;
-                if (speed > 45) { o.vx *= 45 / speed; o.vy *= 45 / speed; }
-                if (speed < 12) { o.vx *= 12 / speed; o.vy *= 12 / speed; }
+                if (speed > 32) { o.vx *= 32 / speed; o.vy *= 32 / speed; }
+                if (speed < 10) { o.vx *= 10 / speed; o.vy *= 10 / speed; }
                 o.x += o.vx * dt;
                 o.y += o.vy * dt;
-                if (o.x < minX) { o.x = minX; o.vx = Math.abs(o.vx); }
-                if (o.x > maxX) { o.x = maxX; o.vx = -Math.abs(o.vx); }
-                if (o.y < minY) { o.y = minY; o.vy = Math.abs(o.vy); }
-                if (o.y > maxY) { o.y = maxY; o.vy = -Math.abs(o.vy); }
+                if (o.x < b.minX) { o.x += (b.minX - o.x) * 0.2; o.vx = Math.abs(o.vx); }
+                if (o.x > b.maxX) { o.x -= (o.x - b.maxX) * 0.2; o.vx = -Math.abs(o.vx); }
+                if (o.y < b.minY) { o.y += (b.minY - o.y) * 0.2; o.vy = Math.abs(o.vy); }
+                if (o.y > b.maxY) { o.y -= (o.y - b.maxY) * 0.2; o.vy = -Math.abs(o.vy); }
+            });
+            // Keep a gap between orbs: push overlapping pairs apart and bounce them softly.
+            var minDist = s + ORB_GAP;
+            for (var i = 0; i < ids.length; i += 1) {
+                for (var j = i + 1; j < ids.length; j += 1) {
+                    var p = orbs[ids[i]];
+                    var q = orbs[ids[j]];
+                    var dx = q.x - p.x;
+                    var dy = q.y - p.y;
+                    var d = Math.sqrt(dx * dx + dy * dy) || 0.01;
+                    if (d >= minDist) continue;
+                    var nx = dx / d;
+                    var ny = dy / d;
+                    var push = (minDist - d) * 0.08;
+                    p.x -= nx * push; p.y -= ny * push;
+                    q.x += nx * push; q.y += ny * push;
+                    var rel = (q.vx - p.vx) * nx + (q.vy - p.vy) * ny;
+                    if (rel < 0) {
+                        p.vx += rel * nx; p.vy += rel * ny;
+                        q.vx -= rel * nx; q.vy -= rel * ny;
+                    }
+                }
+            }
+            ids.forEach(function (uid) {
+                var o = orbs[uid];
                 o.el.style.transform = 'translate(' + o.x.toFixed(1) + 'px,' + o.y.toFixed(1) + 'px)';
             });
             rafId = requestAnimationFrame(tick);
         }
 
-        // ---- Bracket, status, finish --------------------------------------------
-
-        function myMatch() {
-            return window.usertypoTournamentBracket ? window.usertypoTournamentBracket.findMatchFor(state, selfId) : null;
+        function hideTooltip() {
+            tooltipNode = null;
+            if (tooltipRaf) cancelAnimationFrame(tooltipRaf);
+            tooltipRaf = 0;
+            var tip = $('tn-orb-tooltip');
+            if (tip) tip.classList.remove('visible');
         }
 
-        function paintBracket() {
-            var bracket = window.usertypoTournamentBracket;
-            if (bracket) {
-                bracket.render($('tn-bracket'), state, selfId);
-                $('tn-prizes').innerHTML = bracket.payoutsHtml(state);
+        function showTooltip(node) {
+            var tip = $('tn-orb-tooltip');
+            if (!tip || !node) return;
+            tooltipNode = node;
+            tip.textContent = node.getAttribute('data-orb-name') || '';
+            tip.classList.add('visible');
+            function follow() {
+                if (!tooltipNode || !tooltipNode.isConnected) { hideTooltip(); return; }
+                var r = tooltipNode.getBoundingClientRect();
+                tip.style.left = (r.left + r.width / 2) + 'px';
+                tip.style.top = r.top + 'px';
+                tooltipRaf = requestAnimationFrame(follow);
             }
-            var finished = state.phase === 'finished';
-            var finishedEl = $('tn-finished');
-            finishedEl.classList.toggle('hidden', !finished);
-            finishedEl.classList.toggle('flex', finished);
-            var status = '';
+            if (tooltipRaf) cancelAnimationFrame(tooltipRaf);
+            follow();
+        }
+
+        // ---- Bracket: formed in place from the orbs, then live -------------------------
+
+        function bracketApi() { return window.usertypoTournamentBracket || null; }
+
+        function cssEsc(v) {
+            return window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(String(v)) : String(v);
+        }
+
+        function renderBracket(animate) {
+            var api = bracketApi();
+            if (!api) return;
+            api.render($('tn-bracket'), state, selfId, { storageKey: 'usertypo:tn-bracket:' + tid, animate: animate !== false });
+        }
+
+        /** Orbs glide to their first-round places, then the bracket lines fade in under them. */
+        function formBracketFromOrbs() {
+            var box = $('tn-bracket');
+            var layer = $('tn-bracket-layer');
+            forming = true;
+            hideTooltip();
+            if (rafId) cancelAnimationFrame(rafId);
+            rafId = 0;
+            box.classList.add('is-forming');
+            renderBracket(false);
+            layer.classList.add('is-shown');
+            bracketShown = true;
+            requestAnimationFrame(function () {
+                var arena = $('tn-orbs').getBoundingClientRect();
+                var n = 0;
+                Object.keys(orbs).forEach(function (uid) {
+                    var o = orbs[uid];
+                    var slot = box.querySelector('[data-utb-uid="' + cssEsc(uid) + '"][data-utb-round="0"]');
+                    o.el.classList.add('is-forming');
+                    var kick = o.el.querySelector('.tn-orb__kick');
+                    if (kick) kick.remove();
+                    if (!slot) {
+                        o.el.classList.add('is-leaving');
+                        return;
+                    }
+                    var r = slot.getBoundingClientRect();
+                    var size = o.el.offsetWidth || 1;
+                    var tx = r.left - arena.left + r.width / 2 - size / 2;
+                    var ty = r.top - arena.top + r.height / 2 - size / 2;
+                    o.el.style.transition = 'transform 1.2s cubic-bezier(0.65, 0, 0.35, 1) ' + (n * 80) + 'ms, opacity 0.4s ease';
+                    o.el.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) scale(' + (r.width / size).toFixed(3) + ')';
+                    n += 1;
+                });
+                setTimeout(function () {
+                    if (signal.aborted) return;
+                    box.classList.remove('is-forming');
+                    Object.keys(orbs).forEach(function (uid) { orbs[uid].el.classList.add('is-leaving'); });
+                    setTimeout(function () {
+                        Object.keys(orbs).forEach(function (uid) { orbs[uid].el.remove(); });
+                        orbs = {};
+                        forming = false;
+                        renderBracket(true); // remembers this as what the player has seen
+                    }, 450);
+                }, 1250 + n * 80);
+            });
+        }
+
+        function showBracket() {
+            if (bracketShown) {
+                if (!forming) renderBracket(true);
+                return;
+            }
+            if (Object.keys(orbs).length && state.phase === 'countdown') {
+                formBracketFromOrbs();
+                return;
+            }
+            // Arrived with the bracket already set (back from a match, or a reload):
+            // draw it as it was last seen here, then let winners slide on.
+            Object.keys(orbs).forEach(function (uid) { orbs[uid].el.remove(); });
+            orbs = {};
+            bracketShown = true;
+            renderBracket(false);
+            $('tn-bracket-layer').classList.add('is-shown');
+            setTimeout(function () { if (!signal.aborted && !forming) renderBracket(true); }, 650);
+        }
+
+        function myMatch() {
+            return bracketApi() ? bracketApi().findMatchFor(state, selfId) : null;
+        }
+
+        function playerById(uid) {
+            return players().find(function (p) { return p.userId === uid; }) || null;
+        }
+
+        function currentRoundName() {
+            var rounds = state && state.rounds || [];
+            for (var r = 0; r < rounds.length; r += 1) {
+                if (rounds[r].some(function (m) { return m.status !== 'done'; })) {
+                    return bracketApi() ? bracketApi().roundName(r, rounds.length) : '';
+                }
+            }
+            return '';
+        }
+
+        var statusKey = '';
+        function setStatus(title, html) {
+            var key = title + '\u0000' + html;
+            if (key === statusKey) return;
+            var first = !statusKey;
+            statusKey = key;
+            var block = $('tn-status-block');
+            function write() {
+                $('tn-waiting-count').innerHTML = title;
+                $('tn-waiting-hint').innerHTML = html;
+                block.style.opacity = '1';
+            }
+            if (first) { write(); return; }
+            block.style.opacity = '0';
+            setTimeout(write, 220);
+        }
+
+        function coinText(n) {
+            return window.usertypoStake ? window.usertypoStake.coin(n) : String(n);
+        }
+
+        function paintStatus() {
             var self = me();
             var match = myMatch();
             var nextBtn = $('tn-next-btn');
-            nextBtn.classList.add('hidden');
-            if (finished) {
+            var showNext = false;
+            if (state.phase === 'waiting') {
+                setStatus(activePlayers().length + ' / ' + state.size, 'Waiting for players. The bracket is drawn when the tournament is full.');
+            } else if (state.phase === 'finished') {
                 var winnerId = Object.keys(state.places || {}).find(function (uid) { return state.places[uid] === 1; });
-                var winner = players().find(function (p) { return p.userId === winnerId; });
-                $('tn-winner-name').textContent = winner ? winner.name : 'Winner';
-                var won = state.payouts && winnerId ? Number(state.payouts[winnerId]) || 0 : 0;
-                $('tn-winner-sub').innerHTML = winnerId === selfId
-                    ? 'You won the tournament' + (won && window.usertypoStake ? ' · +' + window.usertypoStake.coin(won) : '')
-                    : 'wins the tournament';
-                status = 'Tournament finished.';
+                var winner = playerById(winnerId);
+                var mine = state.payouts ? Number(state.payouts[selfId]) || 0 : 0;
+                setStatus(winnerId === selfId ? 'You won the tournament!' : esc(winner ? winner.name : 'The winner') + ' wins!',
+                    mine > 0 ? 'You won ' + coinText(mine) + '.' : 'The tournament is over.');
             } else if (state.phase === 'countdown') {
-                status = 'The bracket is set. Your first match starts in a moment.';
+                setStatus(esc(currentRoundName() || 'Bracket'), 'The bracket is set.');
             } else if (self && (self.out || self.forfeited)) {
-                status = self.forfeited ? 'You left this tournament.' : 'You are out. You can keep watching the bracket or leave.';
+                setStatus(esc(currentRoundName()), self.forfeited ? 'You left this tournament.' : 'You are out. You can keep watching or leave.');
             } else if (match && match.status === 'live' && match.roomId) {
-                status = 'Your match is live.';
-                nextBtn.classList.remove('hidden');
+                setStatus(esc(currentRoundName()), 'Your match is ready.');
+                showNext = !previewing && !countdownTimer;
             } else if (match) {
-                status = 'Waiting for your next opponent.';
+                setStatus(esc(currentRoundName()), 'You are through. Waiting for your next opponent.');
+            } else {
+                setStatus(esc(currentRoundName()), '');
             }
-            $('tn-status').textContent = status;
+            nextBtn.classList.toggle('hidden', !showNext);
         }
 
         function paintLeave() {
@@ -250,6 +443,14 @@
             else label.textContent = leaveArmed ? 'Click again to forfeit' : 'Forfeit & Leave';
         }
 
+        function setInviteVisible(visible) {
+            var box = $('tn-invite-container');
+            if (!box) return;
+            box.style.transition = 'opacity 0.4s ease';
+            box.style.opacity = visible ? '' : '0';
+            box.style.visibility = visible ? '' : 'hidden';
+        }
+
         function applyState(next) {
             if (!next || (tid && next.tournamentId && next.tournamentId !== tid)) return;
             var prevPhase = state ? state.phase : '';
@@ -257,53 +458,117 @@
             tid = next.tournamentId || tid;
             paintHeader();
             var waiting = state.phase === 'waiting';
-            $('tn-view-waiting').classList.toggle('hidden', !waiting);
-            $('tn-view-bracket').classList.toggle('hidden', waiting);
-            $('tn-invite-container').classList.toggle('hidden', !waiting);
+            setInviteVisible(waiting);
             if (!waiting) setInvitePanelOpen(false);
             if (waiting) syncOrbs();
-            else paintBracket();
+            else showBracket();
+            paintStatus();
             paintLeave();
             // Bracket set while the waiting room is minimized: bring it back for the countdown.
             if (!waiting && minimized && window.usertypoRoomDock) window.usertypoRoomDock.expand();
-            if (state.phase === 'countdown' && state.countdownEndsAt) showCountdown(state.countdownEndsAt);
+            if (state.phase === 'countdown' && state.countdownEndsAt) startCountdown(state.countdownEndsAt);
             if (prevPhase === 'waiting' && !waiting) closeEditModal();
-            // Running and our series is open (first visit after the countdown, or a reload).
-            if (state.phase === 'running' && !countdownTimer) {
-                var match = myMatch();
-                if (match && match.status === 'live' && match.roomId && !seriesOpened[match.roomId]) {
-                    var opened = Object.keys(seriesOpened).length;
-                    // Auto-open only the first series from this page; later ones open from the duel page.
-                    if (!opened && prevPhase === 'countdown') goToSeries(match.roomId);
-                }
-            }
+            if (state.phase === 'running') maybePreviewNextMatch();
         }
 
-        // ---- Countdown + series ---------------------------------------------------
+        // ---- Countdowns: the global start, and "next match" ------------------------------
 
-        function showCountdown(endsAt) {
+        function vsHtml(match) {
+            if (!match) return '';
+            var a = playerById(match.a);
+            var b = playerById(match.b);
+            if (!a || !b) return '';
+            if (b.userId === selfId) { var t = a; a = b; b = t; }
+            function side(p) {
+                return '<div class="tn-countdown__player' + (p.userId === selfId ? ' is-self' : '') + '">' +
+                    avatarHtml(p, 'lg') + '<span>' + esc(p.userId === selfId ? 'You' : p.name) + '</span></div>';
+            }
+            return side(a) + '<span class="tn-countdown__vs-word">VS</span>' + side(b);
+        }
+
+        function runCountdown(endsAt, opts, done) {
             countdownEndsAt = Number(endsAt) || (Date.now() + 5000);
+            countdownKind = opts.kind;
             var overlay = $('tn-countdown');
             var num = $('tn-countdown-num');
-            overlay.hidden = false;
+            $('tn-countdown-title').textContent = opts.title || '';
+            $('tn-countdown-sub').textContent = opts.sub || '';
+            $('tn-countdown-vs').innerHTML = opts.vs || '';
+            // Let the orbs land in the bracket first, then fade the bracket back and count.
+            (function reveal() {
+                if (!countdownKind) return;
+                if (forming) { setTimeout(reveal, 100); return; }
+                overlay.classList.add('is-visible');
+                $('tn-bracket').classList.add('is-counting');
+            })();
             if (countdownTimer) clearInterval(countdownTimer);
+            var shown = '';
             function step() {
                 var left = Math.ceil((countdownEndsAt - Date.now()) / 1000);
                 if (left > 0) {
-                    num.textContent = String(left);
+                    if (String(left) !== shown) {
+                        shown = String(left);
+                        num.textContent = shown;
+                        num.classList.remove('is-tick');
+                        void num.offsetWidth;
+                        num.classList.add('is-tick');
+                    }
                     return;
                 }
                 clearInterval(countdownTimer);
                 countdownTimer = null;
-                overlay.hidden = true;
+                countdownKind = '';
+                overlay.classList.remove('is-visible');
+                $('tn-bracket').classList.remove('is-counting');
+                if (done) done();
+            }
+            step();
+            countdownTimer = setInterval(step, 100);
+        }
+
+        function startCountdown(endsAt) {
+            if (countdownKind === 'start') return;
+            var match = myMatch();
+            runCountdown(endsAt, {
+                kind: 'start',
+                title: 'The bracket is set',
+                vs: vsHtml(match),
+                sub: match ? 'Your first match' : 'Get ready',
+            }, function () {
                 if (pendingSeries) {
                     var target = pendingSeries;
                     pendingSeries = null;
                     goToSeries(target);
+                } else {
+                    maybePreviewNextMatch(true);
                 }
-            }
-            step();
-            countdownTimer = setInterval(step, 200);
+            });
+        }
+
+        /** Back on the bracket with a match ready: show who it is against, then go. */
+        function maybePreviewNextMatch(now) {
+            if (countdownTimer || previewing) return;
+            var match = myMatch();
+            if (!match || match.status !== 'live' || !match.roomId || seriesOpened[match.roomId]) return;
+            var self = me();
+            if (!self || self.out || self.forfeited) return;
+            previewing = match.roomId;
+            paintStatus();
+            setTimeout(function () {
+                if (signal.aborted) return;
+                var fresh = myMatch();
+                if (!fresh || fresh.roomId !== previewing) { previewing = ''; paintStatus(); return; }
+                runCountdown(Date.now() + (now ? 3000 : 5000), {
+                    kind: 'next',
+                    title: 'Next match',
+                    vs: vsHtml(fresh),
+                    sub: bracketApi() ? bracketApi().roundName(fresh.round, (state.rounds || []).length) : '',
+                }, function () {
+                    var target = previewing;
+                    previewing = '';
+                    goToSeries(target);
+                });
+            }, now ? 0 : 1600);
         }
 
         function goToSeries(roomId) {
@@ -534,6 +799,15 @@
                 var b = e.target.closest('.tn-invite-friend');
                 if (b && !b.disabled) inviteFriend(b.getAttribute('data-friend-id'), b);
             });
+            on($('tn-orbs'), 'mouseover', function (e) {
+                var node = e.target.closest && e.target.closest('.tn-orb');
+                if (node && node !== tooltipNode && !forming) showTooltip(node);
+            });
+            on($('tn-orbs'), 'mouseout', function (e) {
+                var node = e.target.closest && e.target.closest('.tn-orb');
+                if (!node || (e.relatedTarget && node.contains(e.relatedTarget))) return;
+                if (tooltipNode === node) hideTooltip();
+            });
             on($('tn-orbs'), 'click', function (e) {
                 var b = e.target.closest('[data-kick]');
                 if (!b) return;
@@ -570,13 +844,14 @@
                 var d = e.detail || {};
                 if (d.tournamentId !== tid) return;
                 if (minimized && window.usertypoRoomDock) window.usertypoRoomDock.expand();
-                showCountdown(d.countdownEndsAt);
+                startCountdown(d.countdownEndsAt);
             });
             listen('tournament-match-ready', function (e) {
                 var d = e.detail || {};
                 if (d.tournamentId !== tid || !d.roomId) return;
-                if (countdownTimer) pendingSeries = d.roomId;
-                else goToSeries(d.roomId);
+                if (countdownKind === 'start') { pendingSeries = d.roomId; return; }
+                // The state with this match follows; preview it on the bracket first.
+                if (state && state.phase === 'running') setTimeout(maybePreviewNextMatch, 300);
             });
             listen('match-resumed', function (e) {
                 var d = e.detail || {};
@@ -608,6 +883,7 @@
                 exitToMultiplayer();
             });
             on(window, 'resize', function () { if (state && state.phase === 'waiting') syncOrbs(); });
+            on(window, 'scroll', hideTooltip);
 
             if (window.usertypoRoomChat) {
                 window.usertypoRoomChat.mount({
@@ -680,6 +956,9 @@
             rafId = 0;
             if (countdownTimer) clearInterval(countdownTimer);
             countdownTimer = null;
+            hideTooltip();
+            var overlay = $('tn-countdown');
+            if (overlay) overlay.classList.remove('is-visible');
             if (window.usertypoRoomDock) window.usertypoRoomDock.detach(dockApi);
             if (window.usertypoTournamentFocus === tid && !intentionalLeave) window.usertypoTournamentFocus = '';
             if (tid && mp) {
@@ -692,6 +971,7 @@
                 }
             }
             abort.abort();
+            Object.keys(orbs).forEach(function (uid) { orbs[uid].el.remove(); });
             orbs = {};
             minimized = false;
         }
