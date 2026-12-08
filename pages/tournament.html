@@ -235,9 +235,9 @@
 
     <!-- Host: edit settings (waiting room only) -->
     <div id="tn-edit-modal"
-        class="fixed inset-0 z-[210] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+        class="ut-modal-fit fixed inset-0 z-[210] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
         <div id="tn-edit-backdrop" class="absolute inset-0 cursor-pointer bg-black/50"></div>
-        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 max-h-[92vh] overflow-y-auto"
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 ut-modal-fit__panel"
             id="tn-edit-content">
             <div class="flex items-center justify-between mb-6">
                 <h2 class="text-2xl font-bold text-white tracking-tight">Tournament Settings</h2>
@@ -265,7 +265,6 @@
                 <div>
                     <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Test Timer (Seconds)</label>
                     <div class="flex gap-2" data-tn-group="amount">
-                        <button type="button" data-value="15" class="tn-opt flex-1 py-2 rounded-lg text-sm">15</button>
                         <button type="button" data-value="30" class="tn-opt flex-1 py-2 rounded-lg text-sm">30</button>
                         <button type="button" data-value="60" class="tn-opt flex-1 py-2 rounded-lg text-sm">60</button>
                         <button type="button" data-value="120" class="tn-opt flex-1 py-2 rounded-lg text-sm">120</button>

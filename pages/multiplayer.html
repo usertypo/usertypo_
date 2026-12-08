@@ -427,9 +427,9 @@
     </div>
 
     <!-- Create Tournament Modal -->
-    <div id="create-tournament-modal" class="fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
+    <div id="create-tournament-modal" class="ut-modal-fit fixed inset-0 z-[200] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-300">
         <div id="create-tournament-backdrop" class="absolute inset-0 cursor-pointer"></div>
-        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 max-h-[92vh] overflow-y-auto" id="create-tournament-content">
+        <div class="glass-panel bg-surface/85 !backdrop-blur-sm w-full max-w-md rounded-2xl p-6 relative z-10 transform scale-95 transition-transform duration-300 border border-white/10 ut-modal-fit__panel" id="create-tournament-content">
             <div class="flex items-center justify-between mb-6">
                 <h2 class="text-2xl font-bold text-white tracking-tight">Configure Tournament</h2>
                 <button id="close-create-tournament-btn" type="button" class="text-slate-400 hover:text-error transition-colors p-1 rounded-lg hover:bg-white/5">
@@ -461,7 +461,6 @@
                 <div>
                     <label class="block text-slate-400 text-xs font-bold mb-2 uppercase tracking-wide">Test Timer (Seconds)</label>
                     <div class="flex flex-wrap gap-2" id="tournament-amount-container">
-                            <button type="button" data-value="15" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">15</button>
                             <button type="button" data-value="30" class="flex-1 bg-primary text-background-dark py-2 rounded-lg text-sm font-bold transition-all shadow-[0_0_10px_rgba(0,208,255,0.3)]">30</button>
                             <button type="button" data-value="60" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">60</button>
                             <button type="button" data-value="120" class="flex-1 bg-white/10 hover:bg-white/20 text-slate-200 py-2 rounded-lg text-sm font-semibold transition-colors border border-transparent">120</button>

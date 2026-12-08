@@ -64,8 +64,8 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/tournament') {
             jobs.push(loadScriptOnce('js/ui/room-chat.js?v=5'));
-            jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=1'));
-            jobs.push(loadScriptOnce('js/pages/tournament.js?v=1'));
+            jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=2'));
+            jobs.push(loadScriptOnce('js/pages/tournament.js?v=2'));
         }
         if (path === '/dual') {
             var dualParams = new URLSearchParams(window.location.search);
@@ -73,7 +73,7 @@ window.usertypoFirstBarVisit = (function () {
                 jobs.push(loadScriptOnce('js/multiplayer/local-prompt.js?v=5'));
             }
             if (dualParams.get('tournament')) {
-                jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=1'));
+                jobs.push(loadScriptOnce('js/ui/tournament-bracket.js?v=2'));
             }
             jobs.push(loadScriptOnce('js/pages/dual-race.js?v=120'));
         }

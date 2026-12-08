@@ -1,7 +1,7 @@
 /**
  * Tournament bracket — window.usertypoTournamentBracket
  * Used by the tournament page (js/pages/tournament.js) and the duel page in a tournament
- * (js/pages/dual-race.js). Styles: .ut-bracket* in css/global.css.
+ * (js/pages/dual-race.js). Styles: .utb* and .ut-bracket* in css/global.css.
  *
  *   render(container, state, selfId)  draw the live bracket (scrolls when large)
  *   payoutsHtml(state)                 prize list (places and coins)
@@ -28,7 +28,7 @@
         return map;
     }
 
-    function avatar(p) {
+    function avatar(p, size) {
         if (!p || !window.usertypoPlayerAvatar || typeof window.usertypoPlayerAvatar.render !== 'function') return '';
         return window.usertypoPlayerAvatar.render({
             avatarUrl: p.avatarUrl || '',
@@ -37,7 +37,7 @@
             level: p.level || 1,
             percentToNext: p.percentToNext || 0,
             showLevel: !isGuest(p.userId),
-            size: 'xs',
+            size: size || 'md',
             clickable: false,
         });
     }
@@ -58,53 +58,112 @@
         ties: 'Drawn at random after 3 ties',
     };
 
-    function slotRow(state, match, side, map, selfId) {
+    function slotHtml(state, match, side, map, selfId, round) {
         var uid = side === 'a' ? match.a : match.b;
-        var score = Array.isArray(match.score) ? match.score[side === 'a' ? 0 : 1] : 0;
-        if (!uid) {
-            return '<div class="ut-bracket__slot is-empty"><span class="ut-bracket__name">TBD</span></div>';
-        }
+        if (!uid) return '<div class="utb__cell"><span class="utb__slot is-empty"></span></div>';
         var p = map[uid] || { userId: uid, name: 'Player' };
-        var cls = 'ut-bracket__slot';
+        var cls = 'utb__slot';
         if (match.winner === uid) cls += ' is-winner';
         else if (match.winner) cls += ' is-loser';
+        if (match.status === 'live') cls += ' is-live';
         if (uid === selfId) cls += ' is-self';
-        var showScore = match.status !== 'pending' && state.bestOf > 1;
-        return '<div class="' + cls + '">' + avatar(p) +
-            '<span class="ut-bracket__name" title="' + esc(p.name || 'Player') + '">' + esc(p.name || 'Player') + '</span>' +
-            (showScore ? '<span class="ut-bracket__score">' + (Number(score) || 0) + '</span>' : '') +
-            '</div>';
+        var score = Array.isArray(match.score) ? Number(match.score[side === 'a' ? 0 : 1]) || 0 : 0;
+        var title = (p.name || 'Player') + (match.status !== 'pending' && state.bestOf > 1 ? ' · ' + score + ' win' + (score === 1 ? '' : 's') : '');
+        if (match.winner && match.winner !== uid && match.note && NOTES[match.note]) title += ' · ' + NOTES[match.note];
+        return '<div class="utb__cell"><span class="' + cls + '" data-utb-uid="' + esc(uid) + '" data-utb-round="' + round + '" title="' + esc(title) + '">' +
+            avatar(p, 'md') + '</span></div>';
     }
 
+    function columnHtml(state, matches, round, map, selfId, side) {
+        var html = '<div class="utb__col utb__col--' + side + '">';
+        matches.forEach(function (match) {
+            html += '<div class="utb__match">' +
+                slotHtml(state, match, 'a', map, selfId, round) +
+                slotHtml(state, match, 'b', map, selfId, round) +
+                '</div>';
+        });
+        return html + '</div>';
+    }
+
+    /**
+     * Two halves meeting in the middle: the first half of every round on the left, the
+     * second half on the right (mirrored), the final and the champion in the centre.
+     */
     function render(container, state, selfId) {
         if (!container) return;
         var rounds = state && Array.isArray(state.rounds) ? state.rounds : [];
         if (!rounds.length) {
             container.innerHTML = '<p class="ut-bracket__empty">The bracket appears when the tournament is full.</p>';
+            container._utbPrev = null;
             return;
         }
         var map = playersById(state);
-        var html = '<div class="ut-bracket" style="--ut-bracket-rows:' + rounds[0].length + '">';
-        rounds.forEach(function (round, ri) {
-            html += '<div class="ut-bracket__round">' +
-                '<div class="ut-bracket__round-title">' + esc(roundName(ri, rounds.length)) + '</div>' +
-                '<div class="ut-bracket__matches">';
-            round.forEach(function (match) {
-                var mine = match.a === selfId || match.b === selfId;
-                var cls = 'ut-bracket__match is-' + esc(match.status || 'pending') + (mine ? ' is-mine' : '');
-                var badge = match.status === 'live'
-                    ? '<span class="ut-bracket__badge">Live</span>'
-                    : (match.note && NOTES[match.note] ? '<span class="ut-bracket__note">' + esc(NOTES[match.note]) + '</span>' : '');
-                html += '<div class="ut-bracket__cell"><div class="' + cls + '">' +
-                    slotRow(state, match, 'a', map, selfId) +
-                    slotRow(state, match, 'b', map, selfId) +
-                    badge +
-                    '</div></div>';
-            });
-            html += '</div></div>';
+        var last = rounds.length - 1;
+        var left = '';
+        var right = '';
+        for (var r = 0; r < last; r += 1) {
+            var half = rounds[r].length / 2;
+            left += columnHtml(state, rounds[r].slice(0, half), r, map, selfId, 'left');
+            right = columnHtml(state, rounds[r].slice(half), r, map, selfId, 'right') + right;
+        }
+        var final = rounds[last][0] || {};
+        var champ = final.winner || '';
+        var champP = champ ? (map[champ] || { userId: champ, name: 'Player' }) : null;
+        var center = '<div class="utb__center">' +
+            '<div class="utb__champion' + (champ ? ' has-winner' : '') + (champ && champ === selfId ? ' is-self' : '') + '">' +
+                '<span class="material-symbols-outlined utb__trophy">emoji_events</span>' +
+                (champP
+                    ? '<span class="utb__slot is-champion' + (champ === selfId ? ' is-self' : '') + '" data-utb-uid="' + esc(champ) + '" data-utb-round="' + (last + 1) + '" title="' + esc((champP.name || 'Player') + ' · Champion') + '">' + avatar(champP, 'lg') + '</span>'
+                    : '<span class="utb__slot is-empty is-champion"></span>') +
+            '</div>' +
+            '<div class="utb__final">' +
+                slotHtml(state, final, 'a', map, selfId, last) +
+                '<span class="utb__vs">VS</span>' +
+                slotHtml(state, final, 'b', map, selfId, last) +
+            '</div>' +
+            '<div class="utb__final-label">Final</div>' +
+        '</div>';
+        var rows = Math.max(1, rounds[0].length / 2);
+        container.innerHTML = '<div class="utb" style="--utb-rows:' + rows + '">' +
+            '<div class="utb__side utb__side--left">' + left + '</div>' + center +
+            '<div class="utb__side utb__side--right">' + right + '</div></div>';
+        animateAdvances(container);
+    }
+
+    /** A player who moved up a round slides from their old spot to the new one. */
+    function animateAdvances(container) {
+        var visible = container.offsetParent !== null && container.getBoundingClientRect().width > 0;
+        var now = {};
+        container.querySelectorAll('[data-utb-uid]').forEach(function (el) {
+            var key = el.getAttribute('data-utb-uid');
+            var round = Number(el.getAttribute('data-utb-round')) || 0;
+            if (!now[key] || now[key].round < round) now[key] = { round: round, el: el };
         });
-        html += '</div>';
-        container.innerHTML = html;
+        var prev = container._utbPrev;
+        if (!visible) return; // keep the old snapshot: the move plays when the bracket is shown
+        container._utbPrev = {};
+        Object.keys(now).forEach(function (uid) { container._utbPrev[uid] = now[uid].round; });
+        if (!prev) return;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        Object.keys(now).forEach(function (uid) {
+            var before = prev[uid];
+            var target = now[uid];
+            if (before == null || target.round <= before || reduce || typeof target.el.animate !== 'function') return;
+            var from = container.querySelector('[data-utb-uid="' + cssEsc(uid) + '"][data-utb-round="' + before + '"]');
+            if (!from || from === target.el) return;
+            var a = from.getBoundingClientRect();
+            var b = target.el.getBoundingClientRect();
+            var dx = (a.left + a.width / 2) - (b.left + b.width / 2);
+            var dy = (a.top + a.height / 2) - (b.top + b.height / 2);
+            target.el.animate([
+                { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + (a.width / Math.max(1, b.width)) + ')', opacity: 0.6 },
+                { transform: 'translate(0,0) scale(1)', opacity: 1 },
+            ], { duration: 900, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        });
+    }
+
+    function cssEsc(v) {
+        return window.CSS && typeof window.CSS.escape === 'function' ? window.CSS.escape(String(v)) : String(v).replace(/"/g, '\\"');
     }
 
     function coin(n) {

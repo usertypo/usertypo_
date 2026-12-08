@@ -244,6 +244,12 @@ const ROOM_BOT_NAMES = [
   'TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace',
 ];
 
+/** Tournaments have no 15-second games: anything under 30 becomes 30. */
+function tournamentConfig(raw: unknown): RaceConfig {
+  const config = normalizeConfig(raw);
+  return config.amount < 30 ? { ...config, amount: 30 } : config;
+}
+
 const LOBBY_RELAY_EVENTS = new Set([
   'room:match-starting', 'room:closed', 'room:kicked', 'wallet:changed',
   'tournament:state', 'tournament:countdown', 'tournament:match-ready', 'tournament:finished', 'tournament:removed',
@@ -2777,7 +2783,7 @@ export class MultiplayerHub implements DurableObject {
     if (t.phase !== 'waiting') throw new Error('tournament_locked');
     if (room.hostUserId !== userId) throw new Error('forbidden');
     const rawConfig = (body.config && typeof body.config === 'object') ? body.config as Record<string, unknown> : {};
-    const config: RaceConfig = { ...normalizeConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
+    const config: RaceConfig = { ...tournamentConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
     const size = body.size == null ? t.size : normalizeTournamentSize(body.size);
     const bestOf = body.bestOf == null ? t.bestOf : normalizeBestOf(body.bestOf);
     const players = this.tournamentPlayers(room);
@@ -3818,7 +3824,7 @@ export class MultiplayerHub implements DurableObject {
           ? payload as Record<string, unknown>
           : {};
         const rawConfig = (body.config && typeof body.config === 'object') ? body.config as Record<string, unknown> : {};
-        const config: RaceConfig = { ...normalizeConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
+        const config: RaceConfig = { ...tournamentConfig(rawConfig), stake: normalizeTournamentStake(rawConfig.stake) };
         await this.assertCanStake(userId, config.stake);
         const size = normalizeTournamentSize(body.size);
         const bestOf = normalizeBestOf(body.bestOf);
