@@ -17,7 +17,23 @@ import {
   clampInteger,
   type RaceConfig,
 } from './config';
-import { createPrompt, type Prompt } from './prompt';
+import { createPrompt, loadWordList, type Prompt } from './prompt';
+import {
+  SHOOTER_CAP_MS,
+  SHOOTER_COUNTDOWN_MS,
+  SHOOTER_INVITE_TTL_MS,
+  SHOOTER_JOIN_TTL_MS,
+  SHOOTER_LISTING_TTL_MS,
+  applyKey,
+  buildShapes,
+  createShooterRoom,
+  endPayload,
+  finishByTime,
+  finishShooter,
+  normalizeGoal,
+  type ShooterPlayer,
+  type ShooterRoom,
+} from './shooter';
 import {
   MIN_ACTIVE_WORDS,
   SUSPECT_WPM,
@@ -185,7 +201,29 @@ interface Invite {
   expiresAt: number;
 }
 
+/** Lobby: someone waiting for a Type Shooter opponent at a coin goal. */
+interface ShooterListing {
+  id: string;
+  userId: string;
+  name: string;
+  avatarUrl: string;
+  goal: number;
+  createdAt: number;
+}
+
+/** Lobby: a friend invite to a Type Shooter match. */
+interface ShooterInvite {
+  id: string;
+  fromUserId: string;
+  toUserId: string;
+  goal: number;
+  createdAt: number;
+}
+
 interface HubSnapshot {
+  shooterListings?: ShooterListing[];
+  shooterInvites?: ShooterInvite[];
+  shooterRooms?: ShooterRoom[];
   profiles: Record<string, Profile>;
   listings: Listing[];
   invites: Invite[];
@@ -303,6 +341,10 @@ export class MultiplayerHub implements DurableObject {
   private listings = new Map<string, Listing>();
   private invites = new Map<string, Invite>();
   private rooms = new Map<string, Room>();
+  /** Type Shooter: open matches and friend invites (lobby), match state (race DO). */
+  private shooterListings = new Map<string, ShooterListing>();
+  private shooterInvites = new Map<string, ShooterInvite>();
+  private shooterRooms = new Map<string, ShooterRoom>();
   private userToRoom = new Map<string, string>();
   /** Lobby only: join code → roomId for custom rooms. */
   private roomCodes = new Map<string, string>();
@@ -442,8 +484,14 @@ export class MultiplayerHub implements DurableObject {
       for (const [k, v] of Object.entries(snap.userToRoom || {})) this.userToRoom.set(k, v);
       for (const [k, v] of Object.entries(snap.roomCodes || {})) this.roomCodes.set(k, v);
       for (const entry of snap.publicRooms || []) this.publicRooms.set(entry.roomId, entry);
+      for (const l of snap.shooterListings || []) this.shooterListings.set(l.id, l);
+      for (const i of snap.shooterInvites || []) this.shooterInvites.set(i.id, i);
+      for (const r of snap.shooterRooms || []) this.shooterRooms.set(r.id, r);
     }
-    if (this.rooms.size === 1 && this.listings.size === 0) {
+    if (this.shooterRooms.size === 1 && this.rooms.size === 0) {
+      this.role = 'race';
+      this.boundRoomId = [...this.shooterRooms.keys()][0];
+    } else if (this.rooms.size === 1 && this.listings.size === 0) {
       const only = [...this.rooms.values()][0];
       if (only) {
         this.role = 'race';
@@ -528,6 +576,9 @@ export class MultiplayerHub implements DurableObject {
       userToRoom: Object.fromEntries(this.userToRoom),
       roomCodes: Object.fromEntries(this.roomCodes),
       publicRooms: [...this.publicRooms.values()],
+      shooterListings: [...this.shooterListings.values()],
+      shooterInvites: [...this.shooterInvites.values()],
+      shooterRooms: [...this.shooterRooms.values()],
     };
     await this.ctx.storage.put('snapshot', snapshot);
     if (this.role === 'race') {
@@ -773,12 +824,21 @@ export class MultiplayerHub implements DurableObject {
       await this.handleInactivityCheck(payload.roomId);
     } else if (payload.kind === 'player-disconnect' && payload.roomId && payload.userId) {
       await this.handlePlayerDisconnect(payload.roomId, payload.userId);
+    } else if (payload.kind.startsWith('shooter-')) {
+      await this.handleShooterAlarm(payload);
     }
   }
 
   /** Race DO: the player's last socket closed (tab closed, crash, lost network). */
   private schedulePlayerDisconnect(userId: string) {
     if (this.role !== 'race') return;
+    const shooter = this.shooterRooms.get(this.boundRoomId);
+    if (shooter) {
+      if (shooter.state === 'running' || shooter.state === 'waiting') {
+        void this.scheduleAlarm(LIMITS.reconnectGraceMs, { kind: 'shooter-disconnect', roomId: shooter.id, userId });
+      }
+      return;
+    }
     const room = this.rooms.get(this.boundRoomId);
     if (!room || room.state === 'disposed') return;
     const player = room.players[userId];
@@ -834,6 +894,18 @@ export class MultiplayerHub implements DurableObject {
         role: this.role === 'unknown' ? (roomParam ? 'race' : 'lobby') : this.role,
         roomId: this.boundRoomId || null,
       });
+    }
+
+    if (url.pathname === '/internal/init-shooter' && request.method === 'POST') {
+      const room = await request.json() as ShooterRoom;
+      if (!room || !room.id) return Response.json({ ok: false, error: 'invalid_room' }, { status: 400 });
+      this.role = 'race';
+      this.boundRoomId = room.id;
+      this.shooterRooms.clear();
+      this.shooterRooms.set(room.id, room);
+      this.scheduleAlarm(SHOOTER_JOIN_TTL_MS, { kind: 'shooter-join-expire', roomId: room.id });
+      await this.persist();
+      return Response.json({ ok: true, roomId: room.id });
     }
 
     if (url.pathname === '/internal/init-room' && request.method === 'POST') {
@@ -1152,7 +1224,7 @@ export class MultiplayerHub implements DurableObject {
     if (roomParam) {
       this.role = 'race';
       this.boundRoomId = roomParam;
-      if (!this.rooms.has(roomParam)) {
+      if (!this.rooms.has(roomParam) && !this.shooterRooms.has(roomParam)) {
         return Response.json({ ok: false, error: 'room_unavailable' }, { status: 404 });
       }
     } else if (this.role === 'unknown') {
@@ -1208,6 +1280,7 @@ export class MultiplayerHub implements DurableObject {
       if (!set.size) {
         this.userSockets.delete(userId);
         if (this.role !== 'race') {
+          this.dropShooterListingsFor(userId);
           this.broadcastAll('multiplayer:presence', [userId, 0]);
           if (this.isPublicRoomMember(userId)) this.broadcastPublicRooms();
         } else {
@@ -1221,6 +1294,19 @@ export class MultiplayerHub implements DurableObject {
     try {
       const session = await authenticateHandshake(this.env, auth);
       const userId = session.userId;
+
+      const shooterRoom = this.role === 'race' ? this.shooterRooms.get(this.boundRoomId) : undefined;
+      if (shooterRoom) {
+        if (!shooterRoom.players.some((pl) => pl.userId === userId)) {
+          ws.close(4403, 'forbidden');
+          return;
+        }
+        ws.serializeAttachment({ userId, mobile: auth.mobile === true });
+        this.attachSocket(ws, userId);
+        ws.send(JSON.stringify({ t: 'ev', e: 'connect', p: null }));
+        ws.send(JSON.stringify({ t: 'ev', e: 'multiplayer:ready', p: { userId, raceRoomId: shooterRoom.id } }));
+        return;
+      }
 
       if (this.role === 'race') {
         const room = this.rooms.get(this.boundRoomId) || [...this.rooms.values()][0];
@@ -3282,6 +3368,10 @@ export class MultiplayerHub implements DurableObject {
 
   private async handleRequest(ws: WebSocket, userId: string, event: string, payload: unknown, reqId: string) {
     try {
+      if (event.startsWith('shooter:')) {
+        await this.handleShooterRequest(ws, userId, event, payload, reqId);
+        return;
+      }
       const lobbyRoomEvents = new Set([
         'room:create',
         'room:join-code',
@@ -4295,7 +4385,279 @@ export class MultiplayerHub implements DurableObject {
     }
   }
 
+  // ───────────── Type Shooter ─────────────
+
+  private shooterListingsPayload() {
+    return [...this.shooterListings.values()]
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((l) => ({ id: l.id, userId: l.userId, name: l.name, avatarUrl: l.avatarUrl, goal: l.goal, createdAt: l.createdAt }));
+  }
+
+  private broadcastShooterListings() {
+    this.broadcastAll('shooter:listings', this.shooterListingsPayload());
+  }
+
+  private dropShooterListingsFor(userId: string) {
+    let changed = false;
+    for (const [id, l] of this.shooterListings) {
+      if (l.userId === userId) { this.shooterListings.delete(id); changed = true; }
+    }
+    if (changed) this.broadcastShooterListings();
+  }
+
+  private shooterPlayer(userId: string): ShooterPlayer {
+    const pr = this.profiles.get(userId);
+    return { userId, name: pr?.name || 'Player', avatarUrl: pr?.avatarUrl || '' };
+  }
+
+  /** Lobby: pair two players, build the field, start the match DO, tell both. */
+  private async startShooterMatch(a: string, b: string, goal: number) {
+    this.dropShooterListingsFor(a);
+    this.dropShooterListingsFor(b);
+    for (const [id, inv] of this.shooterInvites) {
+      if ([a, b].includes(inv.fromUserId) || [a, b].includes(inv.toUserId)) this.shooterInvites.delete(id);
+    }
+    const origin = this.env.PUBLIC_SITE_URL || 'https://usertypo.com';
+    const [early, later] = await Promise.all([loadWordList(origin, 'english'), loadWordList(origin, 'english_1k')]);
+    const id = 'ts_' + shortId();
+    const room = createShooterRoom(id, goal, [this.shooterPlayer(a), this.shooterPlayer(b)], buildShapes(early, later));
+    const res = await this.raceStub(id).fetch('https://race-do/internal/init-shooter', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(room),
+    });
+    if (!res.ok) throw new Error('shooter_init_failed');
+    const base = { roomId: id, goal };
+    this.emitToUser(a, 'shooter:ready', { ...base, opponent: { name: room.players[1].name, avatarUrl: room.players[1].avatarUrl } });
+    this.emitToUser(b, 'shooter:ready', { ...base, opponent: { name: room.players[0].name, avatarUrl: room.players[0].avatarUrl } });
+    await this.persist();
+    return id;
+  }
+
+  private async handleShooterRequest(ws: WebSocket, userId: string, event: string, payload: unknown, reqId: string) {
+    const body = (payload && typeof payload === 'object' ? payload : {}) as Record<string, unknown>;
+    if (this.role === 'race') {
+      if (event === 'shooter:join') return this.shooterJoin(ws, userId, reqId);
+      if (event === 'shooter:leave') return this.shooterLeave(userId, reqId, ws);
+      throw new Error('use_lobby_socket');
+    }
+    if (event === 'shooter:list') {
+      safeAck(ws, reqId, { ok: true, listings: this.shooterListingsPayload() });
+      return;
+    }
+    if (event === 'shooter:host') {
+      const goal = normalizeGoal(body.goal);
+      this.dropShooterListingsFor(userId);
+      const match = [...this.shooterListings.values()]
+        .filter((l) => l.goal === goal && l.userId !== userId && this.isOnline(l.userId))
+        .sort((x, y) => x.createdAt - y.createdAt)[0];
+      if (match) {
+        const roomId = await this.startShooterMatch(match.userId, userId, goal);
+        safeAck(ws, reqId, { ok: true, matched: true, roomId });
+        return;
+      }
+      const me = this.shooterPlayer(userId);
+      const listing: ShooterListing = { id: shortId(), userId, name: me.name, avatarUrl: me.avatarUrl, goal, createdAt: Date.now() };
+      this.shooterListings.set(listing.id, listing);
+      this.scheduleAlarm(SHOOTER_LISTING_TTL_MS, { kind: 'shooter-listing-expire', listingId: listing.id });
+      this.broadcastShooterListings();
+      safeAck(ws, reqId, { ok: true, listingId: listing.id });
+      await this.persist();
+      return;
+    }
+    if (event === 'shooter:join-listing') {
+      const listing = this.shooterListings.get(String(body.listingId || ''));
+      if (!listing || !this.isOnline(listing.userId)) throw new Error('listing_gone');
+      if (listing.userId === userId) throw new Error('own_listing');
+      const roomId = await this.startShooterMatch(listing.userId, userId, listing.goal);
+      safeAck(ws, reqId, { ok: true, roomId });
+      return;
+    }
+    if (event === 'shooter:cancel') {
+      this.dropShooterListingsFor(userId);
+      safeAck(ws, reqId, { ok: true });
+      await this.persist();
+      return;
+    }
+    if (event === 'shooter:invite') {
+      if (String(userId).startsWith('guest_')) throw new Error('unauthorized');
+      const toUserId = String(body.toUserId || '');
+      if (!toUserId || toUserId === userId) throw new Error('invalid_target');
+      if (!this.isOnline(toUserId)) throw new Error('friend_offline');
+      if (await areBlocked(this.env, userId, toUserId)) throw new Error('blocked');
+      if (!(await areFriends(this.env, userId, toUserId))) throw new Error('not_friends');
+      const goal = normalizeGoal(body.goal);
+      const invite: ShooterInvite = { id: shortId(), fromUserId: userId, toUserId, goal, createdAt: Date.now() };
+      this.shooterInvites.set(invite.id, invite);
+      this.scheduleAlarm(SHOOTER_INVITE_TTL_MS, { kind: 'shooter-invite-expire', inviteId: invite.id });
+      const from = this.shooterPlayer(userId);
+      let fromAvatarUrl = from.avatarUrl;
+      if (fromAvatarUrl && await hasBlocked(this.env, userId, toUserId)) fromAvatarUrl = '';
+      this.emitToUser(toUserId, 'shooter:incoming', {
+        inviteId: invite.id, fromUserId: userId, fromName: from.name, fromAvatarUrl, goal, createdAt: invite.createdAt,
+      });
+      safeAck(ws, reqId, { ok: true, inviteId: invite.id });
+      await this.persist();
+      return;
+    }
+    if (event === 'shooter:respond') {
+      const inviteId = String(body.inviteId || '');
+      const accept = body.accept === true || body.accept === 1;
+      const invite = this.shooterInvites.get(inviteId);
+      if (!invite || invite.toUserId !== userId) throw new Error('invite_not_found');
+      this.shooterInvites.delete(inviteId);
+      if (!accept) {
+        this.emitToUser(invite.fromUserId, 'shooter:declined', { inviteId, name: this.shooterPlayer(userId).name });
+        safeAck(ws, reqId, { ok: true, accepted: false });
+        await this.persist();
+        return;
+      }
+      if (!this.isOnline(invite.fromUserId)) throw new Error('friend_offline');
+      const roomId = await this.startShooterMatch(invite.fromUserId, userId, invite.goal);
+      safeAck(ws, reqId, { ok: true, accepted: true, roomId });
+      return;
+    }
+    if (event === 'shooter:cancel-invite') {
+      const invite = this.shooterInvites.get(String(body.inviteId || ''));
+      if (!invite || invite.fromUserId !== userId) throw new Error('invite_not_found');
+      this.shooterInvites.delete(invite.id);
+      this.emitToUser(invite.toUserId, 'shooter:expired', { inviteId: invite.id });
+      safeAck(ws, reqId, { ok: true });
+      await this.persist();
+      return;
+    }
+    throw new Error('not_implemented');
+  }
+
+  /** Match DO: a player opened the match. Both in → countdown → start. */
+  private async shooterJoin(ws: WebSocket, userId: string, reqId: string) {
+    const room = this.shooterRooms.get(this.boundRoomId);
+    if (!room) throw new Error('room_unavailable');
+    const p = room.players.findIndex((pl) => pl.userId === userId);
+    if (p < 0) throw new Error('forbidden');
+    room.joined[p] = true;
+    const now = Date.now();
+    if (room.state === 'waiting' && room.joined[0] && room.joined[1]) {
+      room.state = 'running';
+      room.startAt = now + SHOOTER_COUNTDOWN_MS;
+      this.scheduleAlarm(SHOOTER_COUNTDOWN_MS + SHOOTER_CAP_MS, { kind: 'shooter-time-up', roomId: room.id });
+      this.emitShooter(room, 'shooter:start', { startAt: room.startAt, serverNow: now });
+    }
+    safeAck(ws, reqId, {
+      ok: true,
+      you: p,
+      serverNow: now,
+      room: {
+        id: room.id, goal: room.goal, players: room.players, state: room.state, startAt: room.startAt,
+        shapes: room.shapes, st: room.st, coins: room.coins, xp: room.xp,
+      },
+    });
+    await this.persist();
+  }
+
+  private emitShooter(room: ShooterRoom, event: string, payload: unknown) {
+    for (const pl of room.players) this.emitToUser(pl.userId, event, payload);
+  }
+
+  private async endShooter(room: ShooterRoom) {
+    this.emitShooter(room, 'shooter:end', endPayload(room));
+    this.scheduleAlarm(5 * 60_000, { kind: 'shooter-dispose', roomId: room.id });
+    await this.persist();
+  }
+
+  private async shooterLeave(userId: string, reqId: string, ws: WebSocket) {
+    const room = this.shooterRooms.get(this.boundRoomId);
+    if (room) {
+      const p = room.players.findIndex((pl) => pl.userId === userId);
+      if (p >= 0 && (room.state === 'running' || room.state === 'waiting')) {
+        room.left[p] = true;
+        finishShooter(room, 1 - p, 'left');
+        await this.endShooter(room);
+      }
+    }
+    safeAck(ws, reqId, { ok: true });
+  }
+
+  /** Match DO: one correct letter. Fire-and-forget from the client; the result is broadcast. */
+  private async shooterKey(ws: WebSocket, userId: string, payload: unknown) {
+    if (this.role !== 'race') return;
+    const room = this.shooterRooms.get(this.boundRoomId);
+    if (!room) return;
+    const p = room.players.findIndex((pl) => pl.userId === userId);
+    if (p < 0) return;
+    const arr = Array.isArray(payload) ? payload : [];
+    // [roomId, shapeId, count] — roomId first so the client routes it to this DO.
+    const shapeId = Math.floor(Number(arr[1]));
+    const count = Math.floor(Number(arr[2]));
+    if (!Number.isFinite(shapeId) || !Number.isFinite(count)) return;
+    const r = applyKey(room, p, shapeId, count, Date.now());
+    if (!r.ok) {
+      try {
+        ws.send(JSON.stringify({ t: 'ev', e: 'shooter:reject', p: [shapeId, r.prog ?? 0, r.blocked ? 1 : 0, r.reason] }));
+      } catch { /* ignore */ }
+      // A shut-out player's ball meets the leader's: both players see it.
+      if (r.reason === 'blocked') this.emitShooter(room, 'shooter:clash', [shapeId, p]);
+      return;
+    }
+    // [shapeId, player, count, leader, blockedPlayer, blasted, coins0, coins1, xp0, xp1]
+    this.emitShooter(room, 'shooter:prog', [
+      shapeId, p, r.count, r.leader, r.blockedNow, r.blasted ? 1 : 0,
+      room.coins[0], room.coins[1], room.xp[0], room.xp[1],
+    ]);
+    if (r.finished) await this.endShooter(room);
+    else if (r.blasted) await this.persist();
+  }
+
+  private async handleShooterAlarm(payload: AlarmPayload) {
+    if (payload.kind === 'shooter-listing-expire' && payload.listingId) {
+      if (this.shooterListings.delete(payload.listingId)) {
+        this.broadcastShooterListings();
+        await this.persist();
+      }
+      return;
+    }
+    if (payload.kind === 'shooter-invite-expire' && payload.inviteId) {
+      const inv = this.shooterInvites.get(payload.inviteId);
+      if (inv) {
+        this.shooterInvites.delete(inv.id);
+        this.emitToUser(inv.fromUserId, 'shooter:expired', { inviteId: inv.id });
+        this.emitToUser(inv.toUserId, 'shooter:expired', { inviteId: inv.id });
+        await this.persist();
+      }
+      return;
+    }
+    const room = payload.roomId ? this.shooterRooms.get(payload.roomId) : undefined;
+    if (!room) return;
+    if (payload.kind === 'shooter-join-expire') {
+      if (room.state === 'waiting') {
+        finishShooter(room, room.joined[0] && !room.joined[1] ? 0 : room.joined[1] && !room.joined[0] ? 1 : -1, 'no_show');
+        await this.endShooter(room);
+      }
+    } else if (payload.kind === 'shooter-time-up') {
+      if (room.state === 'running') {
+        finishByTime(room);
+        await this.endShooter(room);
+      }
+    } else if (payload.kind === 'shooter-disconnect' && payload.userId) {
+      if (this.isOnline(payload.userId)) return;
+      const p = room.players.findIndex((pl) => pl.userId === payload.userId);
+      if (p >= 0 && (room.state === 'running' || room.state === 'waiting')) {
+        room.left[p] = true;
+        finishShooter(room, 1 - p, 'left');
+        await this.endShooter(room);
+      }
+    } else if (payload.kind === 'shooter-dispose') {
+      room.state = 'disposed';
+      this.shooterRooms.delete(room.id);
+      await this.persist();
+    }
+  }
+
   private async handleEmit(_ws: WebSocket, userId: string, event: string, payload: unknown) {
+    if (event === 'shooter:key') {
+      await this.shooterKey(_ws, userId, payload);
+      return;
+    }
     if (event !== 'race:cursor') return;
     if (this.role === 'lobby') return;
     const arr = Array.isArray(payload) ? payload : [];

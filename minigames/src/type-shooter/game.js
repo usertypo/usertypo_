@@ -40,6 +40,7 @@
     var STORE_KEY = 'usertypo_mg_type_shooter';
     var LIVES = 3;
     var KINDS = ['tri', 'dia', 'orb'];
+    // Each blast pays its coins and the same amount of XP.
     var KIND = {
         tri: { coins: 3, min: 3, max: 4, label: 'Triangle' },
         dia: { coins: 5, min: 5, max: 6, label: 'Diamond' },
@@ -81,11 +82,33 @@
         // The cart rolls fast from the start; difficulty comes from how close
         // together the shapes are, which starts sparse and tightens per level.
         return {
-            travel: Math.max(3.2, 6.5 * Math.pow(0.93, l)), // s to roll from the far end to a shape
+            travel: Math.max(2.8, 5.2 * Math.pow(0.93, l)), // s to roll from the far end to a shape
             gap: Math.max(0.16, 0.62 * Math.pow(0.86, l)),  // world units between shapes
             maxAlive: Math.min(9, 2 + l),
             mix: l === 0 ? [0.75, 0.25, 0] : l === 1 ? [0.6, 0.3, 0.1] : l < 5 ? [0.45, 0.35, 0.2] : [0.35, 0.38, 0.27],
         };
+    }
+
+    // ── 2-player: a shared field, first to the coin goal wins ──
+    // Keep these in step with workers/multiplayer/src/shooter.ts, which builds
+    // the field and referees online matches. Bot matches run the same rules here.
+    var GOALS = [50, 100, 200, 300];
+    var MATCH_CAP_MS = 5 * 60000;
+    var LEVEL_SPAN = 4;             // world units per level in a match
+    var OPP_RGB = [255, 138, 61];   // the rival's cart, balls and underline
+    var BOT_NAMES = ['TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace'];
+    function travelFor(lv) { return Math.max(2.8, 5.2 * Math.pow(0.93, lv - 1)); }
+    function gapFor(lv) { return Math.max(0.08, 0.31 * Math.pow(0.86, lv - 1)); } // half the solo gap
+    // How far both carts have rolled `ms` after the start: one speed per level.
+    function camAt(ms) {
+        var t = Math.max(0, ms) / 1000, c = 0;
+        for (var lv = 1; lv < 200; lv++) {
+            var span = LEVEL_SPAN * travelFor(lv);
+            if (t <= span) return c + t / travelFor(lv);
+            t -= span;
+            c += LEVEL_SPAN;
+        }
+        return c;
     }
 
     // ── Page CSS and markup (injected on mount, removed on destroy) ──
@@ -112,6 +135,24 @@
 .ts-coins { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; font-weight: 700;
     color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
 .ts-hud-right[hidden], .ts-hud-mid[hidden] { visibility: hidden; }
+.ts-xp { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; font-weight: 700;
+    color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
+.ts-xp-tag { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; color: var(--theme-primary, #fff); }
+.ts-pops { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ts-pop { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 0.1rem;
+    transform: translate(-50%, -50%); font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
+    color: var(--theme-fg-strong, #fff); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    animation: tsPop 1.1s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ts-pop span { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 1rem; }
+.ts-pop .ts-pop-xp { font-size: 0.85rem; color: var(--theme-primary, #fff); }
+.ts-pop .ts-pop-xp b { font-size: 0.6rem; letter-spacing: 0.06em; }
+@keyframes tsPop {
+    0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+    18% { opacity: 1; transform: translate(-50%, -70%) scale(1.12); }
+    30% { transform: translate(-50%, -80%) scale(1); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -190%); }
+}
 .ts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ts-view[hidden] { display: none !important; }
 .ts-field { position: relative; flex: 1; min-height: 14rem; overflow: hidden; }
@@ -140,7 +181,68 @@
 .ts-rules li { display: flex; align-items: center; gap: 0.7rem; }
 .ts-rules img { image-rendering: pixelated; flex-shrink: 0; }
 .ts-rules b { color: var(--theme-fg-strong, #fff); }
-.ts-modes { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
+.ts-modes { display: flex; justify-content: center; gap: 3.4rem; margin-top: 0.9rem; }
+.ts-mode { display: flex; flex-direction: column; align-items: center; gap: 0.65rem; padding: 0; border: 0; background: none;
+    font: inherit; color: inherit; cursor: pointer; outline: none; }
+.ts-mode-btn { width: 4.75rem; height: 4.75rem; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 9999px !important; color: #7c8591; transform: scale(1); transform-origin: center;
+    transition: transform 0.26s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.ts-mode-btn .material-symbols-outlined { font-size: 2.3rem; line-height: 1; }
+.ts-page .ts-mode .ts-mode-btn.glass-panel { border-radius: 9999px !important; }
+.ts-mode-label { font-size: 0.92rem; font-weight: 600; letter-spacing: 0.05em; color: #7c8591; transform: scale(1);
+    font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; transition: transform 0.26s ease, color 0.2s ease; }
+.ts-mode:hover .ts-mode-btn, .ts-mode:focus-visible .ts-mode-btn { transform: scale(1.12); color: var(--theme-primary, #fff);
+    border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35) !important;
+    box-shadow: 0 0 14px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25) !important; }
+.ts-mode:hover .ts-mode-label, .ts-mode:focus-visible .ts-mode-label { color: var(--theme-primary, #fff); transform: scale(1.12); }
+.ts-box-wrap { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 1rem;
+    background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: tsFade 0.2s ease both; }
+.ts-box-wrap[hidden] { display: none !important; }
+@keyframes tsFade { from { opacity: 0; } to { opacity: 1; } }
+.ts-box { width: min(31rem, 100%); max-height: 100%; overflow-y: auto; padding: 1.3rem 1.4rem 1.4rem; text-align: left;
+    border-radius: var(--theme-box-radius, 1.375rem); background: var(--theme-menu-bg, rgba(34, 34, 34, 0.95));
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.16); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    animation: tsStatsIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ts-box-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.ts-box-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-box-sub { margin: 0.35rem 0 0; font-size: 0.78rem; line-height: 1.45; color: var(--theme-text-muted, #94a3b8); }
+.ts-x { display: inline-flex; padding: 0.25rem; border: 0; border-radius: 9999px; background: none; cursor: pointer;
+    color: var(--theme-text-muted, #94a3b8); }
+.ts-x:hover, .ts-x:focus-visible { outline: none; color: var(--theme-primary, #fff); }
+.ts-sec { margin-top: 1.15rem; }
+.ts-sec-title { margin-bottom: 0.5rem; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--theme-text-muted, #94a3b8); }
+.ts-goals { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ts-btn.is-on { color: var(--theme-on-primary, #000); background: var(--theme-primary, #fff); border-color: var(--theme-primary, #fff); }
+.ts-btn.is-sm { padding: 0.3rem 0.8rem; font-size: 0.7rem; }
+.ts-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.ts-acts .ts-btn { padding: 0.65rem 1rem; }
+.ts-list { display: grid; gap: 0.3rem; }
+.ts-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0.55rem 0.45rem 0.75rem; border-radius: 0.85rem;
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.035); }
+.ts-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; font-weight: 600;
+    color: var(--theme-fg-strong, #fff); }
+.ts-row-goal { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--theme-text, #cbd5e1);
+    font-variant-numeric: tabular-nums; }
+.ts-row small { font-size: 0.68rem; color: var(--theme-text-muted, #94a3b8); }
+.ts-dot { width: 0.5rem; height: 0.5rem; flex-shrink: 0; border-radius: 9999px; background: #22c55e; }
+.ts-dot.is-away { background: #f59e0b; }
+.ts-empty { padding: 0.3rem 0.2rem; font-size: 0.75rem; font-style: italic; color: var(--theme-text-muted, #94a3b8); }
+.ts-score .ts-me { color: var(--theme-primary, #fff); }
+.ts-score .ts-vs { margin: 0 0.5rem; font-size: 0.8rem; font-weight: 700; color: var(--theme-text-muted, #94a3b8); vertical-align: middle; }
+.ts-score .ts-opp { color: rgb(255, 138, 61); }
+.ts-lives[hidden] { display: none; }
+.ts-pop .ts-pop-opp { font-size: 0.85rem; color: rgb(255, 138, 61); }
+.ts-stats-kicker.is-win { color: var(--theme-primary, #fff); }
+.ts-stats-kicker.is-draw { color: var(--theme-text-muted, #94a3b8); }
+.ts-vsline { display: flex; justify-content: center; align-items: flex-start; gap: 1.6rem; }
+.ts-vsline > div { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; min-width: 6rem; }
+.ts-vsline b { font-size: 3.6rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: var(--theme-primary, #fff); }
+.ts-vsline .is-opp b { color: rgb(255, 138, 61); }
+.ts-vsline span { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; font-weight: 700;
+    color: var(--theme-text-muted, #94a3b8); }
+.ts-vsline i { align-self: center; font-style: normal; font-size: 0.9rem; font-weight: 700; color: var(--theme-text-muted, #94a3b8); }
 .ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.5rem 1.1rem;
     border-radius: 9999px; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
     color: var(--theme-text, #cbd5e1); background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04);
@@ -197,6 +299,7 @@
     </div>
     <div id="ts-hud-right" class="ts-hud-right" hidden>
         <span id="ts-coins" class="ts-coins" title="Coins this run"></span>
+        <span id="ts-xp" class="ts-xp" title="XP this run"></span>
         <div id="ts-lives" class="ts-lives" aria-label="Lives"></div>
     </div>
 </div>
@@ -204,19 +307,52 @@
     <h2>Smash them before you roll past</h2>
     <ul id="ts-rules" class="ts-rules"></ul>
     <div class="ts-modes">
-        <button type="button" class="ts-btn is-primary" id="ts-solo">Solo <kbd>Enter</kbd></button>
-        <button type="button" class="ts-btn" disabled title="Coming soon">2 players · soon</button>
+        <button type="button" class="ts-mode" id="ts-solo" title="Solo (Enter)">
+            <span class="ts-mode-btn glass-panel"><span class="material-symbols-outlined" aria-hidden="true">person</span></span>
+            <span class="ts-mode-label">Solo</span>
+        </button>
+        <button type="button" class="ts-mode" id="ts-duo" title="2-player">
+            <span class="ts-mode-btn glass-panel"><span class="material-symbols-outlined" aria-hidden="true">group</span></span>
+            <span class="ts-mode-label">2-player</span>
+        </button>
     </div>
 </div>
 <div id="ts-game" class="ts-view" hidden>
     <div id="ts-field" class="ts-field">
         <canvas id="ts-pixels" class="ts-pixels" aria-hidden="true"></canvas>
         <canvas id="ts-words" aria-label="Shapes and their words"></canvas>
+        <div id="ts-pops" class="ts-pops" aria-hidden="true"></div>
         <div id="ts-banner" class="ts-banner" aria-live="polite"></div>
     </div>
     <p id="ts-hint" class="ts-hint" aria-live="polite"></p>
 </div>
 <div id="ts-stats" class="ts-view ts-stats" hidden aria-live="polite"></div>
+<div id="ts-duo-wrap" class="ts-box-wrap" hidden>
+    <div class="ts-box" role="dialog" aria-modal="true" aria-labelledby="ts-duo-title">
+        <div class="ts-box-head">
+            <h3 id="ts-duo-title">2-player</h3>
+            <button type="button" class="ts-x" data-act="close" aria-label="Close"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+        </div>
+        <p class="ts-box-sub">You both get the same shapes. Finish a word first to take its coins; every letter you type earns XP.
+            Get ahead of your rival on a word and their balls bounce off yours.</p>
+        <div class="ts-sec">
+            <div class="ts-sec-title">Coin goal</div>
+            <div id="ts-goals" class="ts-goals"></div>
+        </div>
+        <div class="ts-sec ts-acts">
+            <button type="button" class="ts-btn is-primary" data-act="random">Find a random player</button>
+            <button type="button" class="ts-btn" data-act="bot">Play a bot</button>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-sec-title">Open matches</div>
+            <div id="ts-open" class="ts-list"></div>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-sec-title">Friends online</div>
+            <div id="ts-friends" class="ts-list"></div>
+        </div>
+    </div>
+</div>
 `;
 
     // ── Words: the English lists, unlocked by level ──
@@ -290,6 +426,9 @@
         PAL.orb = palette(T.error);
         PAL.cannon = palette(mix(T.primary, T.text, 0.35));
         PAL.hurt = palette(T.error);
+        PAL.opp = palette(OPP_RGB);
+        T.oppCss = css(OPP_RGB);
+        T.mutedCss = css(mix(T.text, T.bg, 0.5));
         T.primaryCss = css(T.primary);
         T.textCss = css(T.text);
         T.strongCss = css(T.strong);
@@ -303,6 +442,7 @@
         spriteCache = {};
         cannonSprite = null;
         hurtSprite = null;
+        oppSprite = null;
     }
 
     // ── Pixel sprites, rasterised per size ──
@@ -577,6 +717,18 @@
         return { isNew: k > prev && prev > 0, prev: prev };
     }
 
+    // A rolling estimate of the player's speed, so the bot can be a fair match.
+    function loadWpm() {
+        var b = loadBest();
+        return b.wpm > 5 ? b.wpm : 40;
+    }
+    function saveWpm(wpm, ms) {
+        if (!(wpm > 5) || ms < 20000) return;
+        var b = loadBest();
+        b.wpm = b.wpm > 5 ? Math.round(b.wpm * 0.6 + wpm * 0.4) : Math.round(wpm);
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(b)); } catch (e) { /* ignore */ }
+    }
+
     function esc(s) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
@@ -614,6 +766,7 @@
     var kills = 0;
     var killsBy = { tri: 0, dia: 0, orb: 0 };
     var coins = 0;
+    var xp = 0;
     var correctKeys = 0;
     var wrongKeys = 0;
     var missed = 0;
@@ -631,6 +784,13 @@
     var flashUntil = 0;
     var shakeUntil = 0;
     var clock = 0;          // time of the current frame (ms)
+    var mode = 'solo';      // solo | match
+    var match = null;       // the 2-player match being played (see enterMatch)
+    var waiting = null;     // { kind: random|invite, goal, inviteId, name } while we wait for a rival
+    var opp = { x: 0, aim: 0, recoil: 0, flash: 0, aimAt: null };   // the rival's cart
+    var oppSprite = null;
+    var duoGoal = 100;
+    var openList = [];
 
     // Shards: flat typed arrays, no allocation per hit.
     var pX = new Float32Array(PARTICLES), pY = new Float32Array(PARTICLES);
@@ -690,7 +850,8 @@
         cannonW = clamp(Math.round(W * 0.07), 16, 44);
         cannonH = Math.round(cannonW * 0.55);
         wheelR = Math.max(3, Math.round(cannonH * 0.34));
-        cannonX = Math.round(W / 2);
+        cannonX = Math.round(mode === 'match' ? W * 0.42 : W / 2);
+        opp.x = Math.round(W * 0.58);
         cannonY = H - 2 - wheelR;
         barrelLen = Math.round(cannonW * 0.62);
         barrelW = Math.max(3, Math.round(cannonW * 0.2));
@@ -710,6 +871,7 @@
         });
         cannonSprite = paint(cls, w, h, PAL.cannon, false);
         hurtSprite = paint(cls, w, h, PAL.hurt, false);
+        oppSprite = paint(cls, w, h, PAL.opp, false);
     }
 
     // ── Spawning: shapes are placed ahead in the world and stay put ──
@@ -725,6 +887,15 @@
         return 'orb';
     }
     var fallbackBuckets = null;
+    function fallback() {
+        if (!fallbackBuckets) {
+            fallbackBuckets = { tri: [], dia: [], orb: [] };
+            FALLBACK_WORDS.forEach(function (w) {
+                KINDS.forEach(function (k) { if (w.length >= KIND[k].min && w.length <= KIND[k].max) fallbackBuckets[k].push(w); });
+            });
+        }
+        return fallbackBuckets;
+    }
     function pickWord(kind) {
         var pools = [];
         var n = unlockedLists();
@@ -732,15 +903,7 @@
             var b = LISTS[i].buckets;
             if (b && b[kind].length) pools.push(b[kind]);
         }
-        if (!pools.length) {
-            if (!fallbackBuckets) {
-                fallbackBuckets = { tri: [], dia: [], orb: [] };
-                FALLBACK_WORDS.forEach(function (w) {
-                    KINDS.forEach(function (k) { if (w.length >= KIND[k].min && w.length <= KIND[k].max) fallbackBuckets[k].push(w); });
-                });
-            }
-            pools.push(fallbackBuckets[kind]);
-        }
+        if (!pools.length) pools.push(fallback()[kind]);
         var used = activeFirstLetters();
         for (var tries = 0; tries < 40; tries++) {
             var list = pools[(Math.random() * pools.length) | 0];
@@ -788,11 +951,13 @@
     }
 
     // ── Typing: every correct letter fires a ball ──
-    function lockOn(k) {
+    function lockOn(k, not) {
         var best = null;
         for (var i = 0; i < shapes.length; i++) {
             var s = shapes[i];
-            if (s.st === 'live' && s.z < FADE_FAR && s.word[0] === k && (!best || s.z < best.z)) best = s;
+            if (s === not) continue;
+            var next = mode === 'match' ? s.word[s.typed] : s.word[0];
+            if (s.st === 'live' && s.z < FADE_FAR && next === k && (!best || s.z < best.z)) best = s;
         }
         return best;
     }
@@ -831,15 +996,34 @@
         }
     }
     function pivotY() { return cannonY - cannonH * 0.72; }
-    function barrelReach() { return barrelLen * (1 - recoil * 0.22); }
-    function muzzleX() { return cannonX + Math.sin(aim) * barrelReach(); }
-    function muzzleY() { return pivotY() - Math.cos(aim) * barrelReach(); }
-    function fire(s, final) {
-        shots.push({ shape: s, sx: muzzleX(), sy: muzzleY(), t: clock, final: final });
-        recoil = final ? 1 : 0.6;
-        flashUntil = clock + 60;
-        soundShot();
-        if (!final) soundChip();
+    function meIdx() { return mode === 'match' && match ? match.me : 0; }
+    function myCart() { return { x: cannonX, aim: aim, recoil: recoil, flash: flashUntil, mine: true }; }
+    function cartOf(p) { return p === meIdx() ? myCart() : opp; }
+    function muzzle(c) {
+        var reach = barrelLen * (1 - c.recoil * 0.22);
+        return [c.x + Math.sin(c.aim) * reach, pivotY() - Math.cos(c.aim) * reach];
+    }
+    function kick(p, final, s) {
+        if (p === meIdx()) {
+            recoil = final ? 1 : 0.6;
+            flashUntil = clock + 60;
+        } else {
+            opp.recoil = final ? 1 : 0.6;
+            opp.flash = clock + 60;
+            if (s) opp.aimAt = s;
+        }
+    }
+    function fire(s, final, who) {
+        if (who == null) who = meIdx();
+        var m = muzzle(cartOf(who));
+        shots.push({ shape: s, sx: m[0], sy: m[1], t: clock, final: final, who: who });
+        kick(who, final, s);
+        if (who === meIdx()) {
+            soundShot();
+            if (!final) soundChip();
+        } else {
+            tone('square', 560, 220, 0.06, 0.025);
+        }
     }
 
     function emit(x, y, vx, vy, life, len, col) {
@@ -873,6 +1057,23 @@
     }
     // The last ball: the shape shatters into spinning shards.
     function shatter(s) {
+        var x = shapeX(s), y = shapeCY(s);
+        shatterFx(s);
+        kills++;
+        killsBy[s.kind]++;
+        coins += KIND[s.kind].coins;
+        xp += KIND[s.kind].coins;
+        popReward(x, y, KIND[s.kind].coins, KIND[s.kind].coins);
+        var newLevel = 1 + Math.floor(kills / KILLS_PER_LEVEL);
+        if (newLevel > level) {
+            var listsBefore = unlockedLists();
+            level = newLevel;
+            ensureLists();
+            banner('Level ' + level + ' · faster' + (unlockedLists() > listsBefore ? ' · new words' : '') + '!');
+        }
+        renderHud();
+    }
+    function shatterFx(s) {
         var x = shapeX(s), y = shapeCY(s), h = shapeH(s.z);
         var pal = PAL[s.kind].css;
         var n = s.kind === 'orb' ? 56 : s.kind === 'dia' ? 44 : 34;
@@ -887,21 +1088,39 @@
                 i % 4 === 0 ? T.whiteCss : pal[i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : 3]);
         }
         rings.push({ x: x, y: y, r: h * 0.2, max: h * 1.1, life: 1 });
-        kills++;
-        killsBy[s.kind]++;
-        coins += KIND[s.kind].coins;
         soundShatter();
-        var newLevel = 1 + Math.floor(kills / KILLS_PER_LEVEL);
-        if (newLevel > level) {
-            var listsBefore = unlockedLists();
-            level = newLevel;
-            ensureLists();
-            banner('Level ' + level + ' · faster' + (unlockedLists() > listsBefore ? ' · new words' : '') + '!');
-        }
-        renderHud();
+    }
+    // "+3 (coin)" and "+3 XP" float up from a blast.
+    var popCount = 0;
+    function popReward(px, py, c, x, oc) {
+        if (!el || !el.pops) return;
+        if (popCount > 12) return;
+        var d = document.createElement('div');
+        d.className = 'ts-pop';
+        d.style.left = Math.round(px * PX) + 'px';
+        d.style.top = Math.round(py * PX) + 'px';
+        d.innerHTML = (c > 0 ? '<span>+' + c + coinHtml(16) + '</span>' : '') +
+            (oc > 0 ? '<span class="ts-pop-opp">+' + oc + coinHtml(14) + '</span>' : '') +
+            (x > 0 ? '<span class="ts-pop-xp">+' + x + ' <b>XP</b></span>' : '');
+        el.pops.appendChild(d);
+        popCount++;
+        later(function () {
+            popCount--;
+            if (d.parentNode) d.parentNode.removeChild(d);
+        }, 1150);
     }
     function landShot(b) {
+        if (b.clash) {
+            if (b.spark) clashBurst(b.tx, b.ty);
+            return;
+        }
         if (shapes.indexOf(b.shape) < 0) return;
+        if (mode === 'match') {
+            if (!b.final) chip(b.shape);
+            else if (b.shape.by >= 0) blastMatch(b.shape);
+            else b.shape.landed = true;   // the referee has not answered yet
+            return;
+        }
         if (b.final) {
             shatter(b.shape);
             removeShape(b.shape);
@@ -997,7 +1216,9 @@
     // ── Update ──
     function update(dt) {
         var i;
-        if (state === 'run') {
+        if (mode === 'match') {
+            updateMatch(dt);
+        } else if (state === 'run') {
             playMs += dt * 1000;
             var p = levelParams(level);
             var want = 1 / p.travel;
@@ -1042,13 +1263,22 @@
         }
 
         // The barrel turns to the target (or the shape it is shooting), else points ahead.
-        var aimAt = target || (shots.length ? shots[shots.length - 1].shape : null);
+        var aimAt = target;
+        for (i = shots.length - 1; !aimAt && i >= 0; i--) if (shots[i].who === meIdx()) aimAt = shots[i].shape;
         var wantAim = 0;
         if (aimAt && (state === 'run' || state === 'over')) {
             wantAim = clamp(Math.atan2(shapeX(aimAt) - cannonX, pivotY() - shapeCY(aimAt)), -1.35, 1.35);
         }
         aim += (wantAim - aim) * Math.min(1, dt * 16);
         recoil = Math.max(0, recoil - dt * 7);
+        if (mode === 'match') {
+            var oa = 0;
+            if (opp.aimAt && shapes.indexOf(opp.aimAt) >= 0) {
+                oa = clamp(Math.atan2(shapeX(opp.aimAt) - opp.x, pivotY() - shapeCY(opp.aimAt)), -1.35, 1.35);
+            }
+            opp.aim += (oa - opp.aim) * Math.min(1, dt * 16);
+            opp.recoil = Math.max(0, opp.recoil - dt * 7);
+        }
 
         for (i = 0; i < PARTICLES; i++) {
             if (pLife[i] <= 0) continue;
@@ -1195,13 +1425,14 @@
             pctx.fillRect(x + 1, top + Math.round(y), tw - 2, 1);
         }
     }
-    function drawCannon() {
+    function drawCannon(c) {
         if (!cannonSprite) buildCannon();
-        var hurt = clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
-        var pal = hurt ? PAL.hurt.css : PAL.cannon.css;
+        var hurt = c.mine && clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
+        var pal = hurt ? PAL.hurt.css : c.mine ? PAL.cannon.css : PAL.opp.css;
+        var cx = c.x;
         // Cart: axle, tyres at each side, deck.
         var deckW = Math.round(cannonW * 1.3);
-        var dx = Math.round(cannonX - deckW / 2);
+        var dx = Math.round(cx - deckW / 2);
         var tw = Math.max(3, Math.round(wheelR * 0.9));
         pctx.fillStyle = pal[2];
         pctx.fillRect(dx - tw, cannonY - 1, deckW + tw * 2, 2);
@@ -1211,13 +1442,13 @@
         pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
         pctx.fillStyle = pal[1];
         pctx.fillRect(dx, cannonY - 2, deckW, 2);
-        pctx.drawImage(hurt ? hurtSprite : cannonSprite, Math.round(cannonX - cannonW / 2), cannonY - 2 - cannonH);
+        pctx.drawImage(hurt ? hurtSprite : c.mine ? cannonSprite : oppSprite, Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
 
         // Barrel: wide at the turret, narrow at the muzzle, so it reads as
         // pointing ahead into the distance rather than straight up.
-        var px0 = cannonX, py0 = pivotY() - 2;
-        var len = barrelReach();
-        var ux = Math.sin(aim), uy = -Math.cos(aim);
+        var px0 = cx, py0 = pivotY() - 2;
+        var len = barrelLen * (1 - c.recoil * 0.22);
+        var ux = Math.sin(c.aim), uy = -Math.cos(c.aim);
         var nx = -uy, ny = ux;
         var baseW = barrelW * 1.6, tipW = Math.max(2, barrelW * 0.7);
         var i, t, w;
@@ -1243,10 +1474,10 @@
         pctx.fillRect(Math.round(mx - rw / 2), Math.round(my - rw / 2), rw, rw);
         pctx.fillStyle = pal[2];
         pctx.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
-        if (clock < flashUntil) {
+        if (clock < c.flash) {
             pctx.fillStyle = T.whiteCss;
             pctx.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 4, 4);
-            pctx.fillStyle = T.primaryCss;
+            pctx.fillStyle = c.mine ? T.primaryCss : T.oppCss;
             pctx.fillRect(Math.round(mx + ux * 3) - 1, Math.round(my + uy * 3) - 1, 3, 3);
         }
     }
@@ -1254,7 +1485,8 @@
     function drawShots() {
         for (var i = 0; i < shots.length; i++) {
             var b = shots[i];
-            var tx = shapeX(b.shape), ty = shapeCY(b.shape);
+            var tx = b.clash ? b.tx : shapeX(b.shape), ty = b.clash ? b.ty : shapeCY(b.shape);
+            var col = b.who === meIdx() ? T.primaryCss : T.oppCss;
             var arc = Math.min(H * 0.08, Math.abs(ty - b.sy) * 0.25);
             for (var tr = 2; tr >= 0; tr--) {
                 var t = clamp((clock - b.t) / SHOT_MS - tr * 0.1, 0, 1);
@@ -1262,7 +1494,7 @@
                 var y = b.sy + (ty - b.sy) * t - Math.sin(t * Math.PI) * arc;
                 var r = Math.max(1, Math.round((b.final ? 3 : 2) * (1 - t * 0.5)));
                 pctx.globalAlpha = 1 - tr * 0.35;
-                pctx.fillStyle = tr ? T.primaryCss : T.whiteCss;
+                pctx.fillStyle = tr ? col : T.whiteCss;
                 pctx.fillRect(Math.round(x) - (r >> 1), Math.round(y) - r, r, r * 2);
                 pctx.fillRect(Math.round(x) - r, Math.round(y) - (r >> 1), r * 2, r);
             }
@@ -1306,15 +1538,27 @@
             var rest = s.word.slice(s.typed);
             var doneW = done ? wctx.measureText(done).width : 0;
             var left = Math.round(x - full / 2);
+            var blockedMe = mode === 'match' && s.blocked && s.blocked[match.me];
+            if (mode === 'match' && s.prog) {
+                // The rival's progress: an underline in their colour.
+                var op = s.prog[1 - match.me];
+                if (op > 0) {
+                    wctx.globalAlpha = a;
+                    wctx.fillStyle = T.oppCss;
+                    var ow = wctx.measureText(s.word.slice(0, op)).width;
+                    var thick = (blockedMe ? 3 : 2) * dpr;
+                    wctx.fillRect(left, y + size + 2 * dpr, ow, thick);
+                }
+            }
             wctx.globalAlpha = a * (s === target ? 1 : 0.55 + 0.45 * n);
             wctx.lineWidth = 3 * dpr;
             wctx.strokeStyle = T.outline;
             wctx.strokeText(s.word, left, y);
             if (done) {
-                wctx.fillStyle = T.primaryCss;
+                wctx.fillStyle = blockedMe ? T.mutedCss : T.primaryCss;
                 wctx.fillText(done, left, y);
             }
-            wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : s === target ? T.strongCss : T.textCss;
+            wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : blockedMe ? T.mutedCss : s === target ? T.strongCss : T.textCss;
             wctx.fillText(rest, left + doneW, y);
         }
         wctx.globalAlpha = 1;
@@ -1329,7 +1573,8 @@
         shapes.sort(byDepth);
         for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
         drawShots();
-        drawCannon();
+        if (mode === 'match') drawCannon(opp);
+        drawCannon(myCart());
         drawShards();
         pctx.restore();
         if (clock < redUntil) {
@@ -1365,9 +1610,25 @@
 
     // ── HUD / views ──
     function renderHud() {
+        if (!el) return;
+        if (mode === 'match' && match) {
+            var me = match.me;
+            el.score.innerHTML = '<span class="ts-me">' + match.coins[me] + '</span><span class="ts-vs">vs</span>' +
+                '<span class="ts-opp">' + match.coins[1 - me] + '</span>';
+            var left = match.startPerf ? Math.max(0, MATCH_CAP_MS - Math.max(0, clock - match.startPerf)) : MATCH_CAP_MS;
+            var secs = Math.ceil(left / 1000);
+            el.level.textContent = 'vs ' + match.oppName + ' · first to ' + match.goal + ' · ' +
+                Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+            el.coins.innerHTML = coinHtml(15) + '<span>' + match.coins[me] + '</span>';
+            el.xp.innerHTML = '<span class="ts-xp-tag">XP</span><span>' + match.xp[me] + '</span>';
+            el.lives.hidden = true;
+            return;
+        }
+        el.lives.hidden = false;
         el.score.textContent = String(kills);
         el.level.textContent = 'Level ' + level;
         el.coins.innerHTML = coinHtml(15) + '<span>' + coins + '</span>';
+        el.xp.innerHTML = '<span class="ts-xp-tag">XP</span><span>' + xp + '</span>';
         var heart = '<img alt="" src="' + heartIcon() + '" width="22" height="20"';
         var html = '';
         for (var i = 0; i < LIVES; i++) html += heart + (i >= lives ? ' class="is-lost"' : '') + '>';
@@ -1399,9 +1660,9 @@
     function renderRules() {
         var li = function (icon, html) { return '<li>' + icon + '<span>' + html + '</span></li>'; };
         el.rules.innerHTML =
-            li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins') +
-            li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
-            li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
+            li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins, 3 XP') +
+            li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins, 5 XP') +
+            li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins, 8 XP') +
             li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cart rolls forward. A shape that reaches it crashes in and costs a heart.') +
             li('', 'Every letter fires a ball; the last one shatters the glass. Tab restarts.');
     }
@@ -1414,7 +1675,7 @@
         target = null;
         rings = [];
         for (var i = 0; i < PARTICLES; i++) pLife[i] = 0;
-        lives = LIVES; level = 1; kills = 0; coins = 0;
+        lives = LIVES; level = 1; kills = 0; coins = 0; xp = 0;
         killsBy = { tri: 0, dia: 0, orb: 0 };
         correctKeys = 0; wrongKeys = 0; missed = 0; wordsDone = 0; playMs = 0;
         aim = 0; recoil = 0;
@@ -1445,6 +1706,7 @@
         });
     }
     function pause() {
+        if (mode === 'match' && (!match || match.online)) return;   // online matches never stop
         if (state !== 'run' && state !== 'impact' && state !== 'reset' && state !== 'rewind') return;
         pausedFrom = state;
         pausedAt = performance.now();
@@ -1457,6 +1719,10 @@
         state = pausedFrom;
         animStart += gap;
         for (var i = 0; i < shots.length; i++) shots[i].t += gap;
+        if (mode === 'match' && match) {
+            match.startPerf += gap;
+            if (match.bot) match.bot.nextAt += gap;
+        }
         setHint('');
         lastFrame = performance.now();
     }
@@ -1478,9 +1744,9 @@
         var res = await client.rpc('claim_minigame_rewards', {
             p_run_id: run.id,
             p_game: GAME_ID,
-            p_level_id: 'solo',
+            p_level_id: run.level || 'solo',
             p_coin_tiles: run.coins,
-            p_xp_tiles: 0,
+            p_xp_tiles: run.xp,
             p_duration_seconds: Math.round(run.ms / 100) / 10,
         });
         if (res.error) throw res.error;
@@ -1488,15 +1754,27 @@
         if (data.coinsAwarded > 0 && window.usertypoWallet && window.usertypoWallet.refreshAnimated) {
             window.usertypoWallet.refreshAnimated();
         }
+        var prog = window.usertypoProgression;
+        if ((data.xpGained > 0 || data.leveledUp) && prog && prog.getMine) {
+            prog.getMine({ force: true }).then(function (p) {
+                if (!data.leveledUp || !window.usertypoLevelUp) return;
+                window.usertypoLevelUp.show({
+                    levelBefore: data.levelBefore,
+                    newLevel: data.newLevel,
+                    title: p && p.title,
+                    coins: data.levelRewardCoins || 0,
+                });
+            }).catch(function () { /* ignore */ });
+        }
         return data;
     }
     function settleRun() {
-        if (claimed || coins <= 0) {
+        if (claimed || (coins <= 0 && xp <= 0)) {
             claimed = true;
             return Promise.resolve(null);
         }
         claimed = true;
-        return claimRewards({ id: runId, coins: coins, ms: playMs }).catch(function (err) {
+        return claimRewards({ id: runId, coins: coins, xp: xp, ms: playMs }).catch(function (err) {
             console.warn('[type-shooter] rewards', err);
             return { error: true };
         });
@@ -1511,17 +1789,18 @@
         var secs = Math.round(playMs / 1000);
         var time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
         var best = saveBest(kills, level);
+        saveWpm(wpm, playMs);
         var bestText = best.isNew ? 'New best! Previous ' + best.prev : best.prev ? 'Best ' + best.prev : '';
         var stat = function (v, label) { return '<div class="ts-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
         var killed = function (kind, h) { return '<span title="' + KIND[kind].label + 's">' + spriteImg(kind, h) + killsBy[kind] + '</span>'; };
-        var earned = coins;
+        var earned = coins, earnedXp = xp;
         el.stats.innerHTML =
             '<div class="ts-stats-kicker">Out of hearts</div>' +
             '<div class="ts-stats-sub">Reached level ' + level + '</div>' +
             '<div class="ts-stats-score">' + kills + '</div>' +
             '<div class="ts-stats-best' + (best.isNew ? ' is-new' : '') + '">' + esc(bestText) + '</div>' +
             '<div class="ts-stats-kills">' + killed('tri', 12) + killed('dia', 12) + killed('orb', 10) + '</div>' +
-            '<div class="ts-stats-rewards" id="ts-rewards">' + rewardsHtml(earned, 'Saving…') + '</div>' +
+            '<div class="ts-stats-rewards" id="ts-rewards">' + rewardsHtml(earned, earnedXp, 'Saving…') + '</div>' +
             '<div class="ts-stats-row">' +
                 stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
                 stat(wordsDone, 'Words') + stat(wrongKeys + missed, 'Mistakes') +
@@ -1535,14 +1814,16 @@
         settleRun().then(function (res) {
             var box = el && el.stats.querySelector('#ts-rewards');
             if (!box) return;
-            if (!res) box.innerHTML = rewardsHtml(earned, '');
-            else if (res.guest) box.innerHTML = rewardsHtml(earned, 'Sign in to keep your coins');
-            else if (res.error || res.skipped) box.innerHTML = rewardsHtml(earned, 'Could not save coins');
-            else box.innerHTML = rewardsHtml(res.coinsAwarded || 0, '');
+            if (!res) box.innerHTML = rewardsHtml(earned, earnedXp, '');
+            else if (res.guest) box.innerHTML = rewardsHtml(earned, earnedXp, 'Sign in to keep your coins and XP');
+            else if (res.error || res.skipped) box.innerHTML = rewardsHtml(earned, earnedXp, 'Could not save rewards');
+            else box.innerHTML = rewardsHtml(res.coinsAwarded || 0, res.xpGained || 0, '');
         });
     }
-    function rewardsHtml(c, note) {
-        return '<span>' + coinHtml(18) + '+' + c + '</span>' + (note ? '<small>' + esc(note) + '</small>' : '');
+    function rewardsHtml(c, x, note) {
+        return '<span>' + coinHtml(18) + '+' + c + '</span>' +
+            '<span><span class="ts-xp-tag">XP</span>+' + (x || 0) + '</span>' +
+            (note ? '<small>' + esc(note) + '</small>' : '');
     }
 
     // ── Input ──
@@ -1552,15 +1833,23 @@
     function onKey(e) {
         if (!el || isTypingTarget(e.target)) return;
         if (window.usertypoLevelUp && window.usertypoLevelUp.isOpen && window.usertypoLevelUp.isOpen()) return;
+        if (el.duo && !el.duo.hidden) {
+            if (e.key === 'Escape') { e.preventDefault(); closeDuo(); }
+            return;
+        }
         if (e.key === 'Tab' && (view === 'game' || view === 'stats')) {
             e.preventDefault();
             e.stopPropagation();
+            if (mode === 'match') return;
             if (view === 'game' && state !== 'idle') rewind();
             else startRun();
             return;
         }
         if (view === 'intro' || view === 'stats') {
-            if (e.key === 'Enter') { e.preventDefault(); startRun(); }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (view === 'stats' && mode === 'match') again(); else startRun();
+            }
             return;
         }
         if (state === 'rewind') { e.preventDefault(); return; }
@@ -1571,7 +1860,10 @@
         }
         if (e.key === 'Backspace') {
             e.preventDefault();
-            if (state === 'run') backspace();
+            if (state === 'run') {
+                if (mode === 'match') target = null;   // let go of the word; your letters on it stay
+                else backspace();
+            }
             return;
         }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
@@ -1579,6 +1871,12 @@
         var k = e.key.toLowerCase();
         if (k < 'a' || k > 'z') return;
         if (state === 'paused') resume();
+        if (mode === 'match') {
+            if (state !== 'run') return;
+            clock = performance.now();
+            onLetterMatch(k);
+            return;
+        }
         if (state === 'wait') {
             state = 'run';
             setHint('');
@@ -1586,6 +1884,743 @@
         if (state !== 'run') return;
         clock = performance.now();
         onLetter(k);
+    }
+
+    // ═════════════════════════ 2-player ═════════════════════════
+    function mp() {
+        var m = window.usertypoMultiplayer;
+        return m && typeof m.shooterRequest === 'function' ? m : null;
+    }
+    function toast(msg, isError) {
+        var n = window.usertypoNotifications;
+        if (!n || !n.showToast) return;
+        if (isError) n.showToast(msg, 'error');
+        else n.showToast(msg, 'group');
+    }
+    function myUserId() {
+        var m = window.usertypoMultiplayer;
+        var rs = m && m.getReadyState ? m.getReadyState() : null;
+        if (rs && rs.userId) return String(rs.userId);
+        var st = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        return st && st.user ? String(st.user.id) : '';
+    }
+    function isSignedIn() {
+        var st = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
+        return !!(st && st.isSignedIn && st.user);
+    }
+
+    // The shared field for a bot match (online matches get theirs from the server).
+    function buildMatchShapes() {
+        var a = LISTS[0].buckets || fallback(), b = LISTS[1].buckets;
+        var out = [], end = camAt(MATCH_CAP_MS) + 2, wz = 0.95, id = 0;
+        while (wz < end && out.length < 2000) {
+            var lv = 1 + Math.floor(Math.max(0, wz - FADE_FAR) / LEVEL_SPAN);
+            var kind = pickKind(levelParams(lv));
+            var pools = [a[kind].length ? a[kind] : fallback()[kind]];
+            if (lv >= 3 && b && b[kind].length) pools.push(b[kind]);
+            var recent = {};
+            for (var j = Math.max(0, out.length - 14); j < out.length; j++) recent[out[j].word[0]] = true;
+            var word = '';
+            for (var t = 0; t < 40 && !word; t++) {
+                var list = pools[(Math.random() * pools.length) | 0];
+                var w = list[(Math.random() * list.length) | 0];
+                if (w && !recent[w[0]]) word = w;
+            }
+            if (!word) word = pools[0][(Math.random() * pools[0].length) | 0] || 'type';
+            var row = 0, wx = 0;
+            for (var r = 0; r < 16; r++) {
+                row = (Math.random() * ROWS) | 0;
+                wx = Math.random() * 1.7 - 0.85;
+                var ok = true;
+                for (var k = Math.max(0, out.length - 12); k < out.length; k++) {
+                    var o = out[k];
+                    if (o.row === row && Math.abs(o.wz - wz) < 0.4 && Math.abs(o.wx - wx) < 0.5) { ok = false; break; }
+                }
+                if (ok) break;
+            }
+            out.push({ id: id++, kind: kind, word: word, row: row, wx: wx, wz: wz });
+            wz += gapFor(lv);
+        }
+        return out;
+    }
+
+    // ── Starting and leaving a match ──
+    function enterMatch(cfg) {
+        settleRun();
+        clearTimeout(overTimer);
+        if (match) leaveMatch(true);
+        mode = 'match';
+        match = {
+            online: !!cfg.online, roomId: cfg.roomId || '', goal: cfg.goal || 100, oppName: cfg.oppName || 'Rival',
+            me: 0, list: [], next: 0, st: {}, coins: [0, 0], xp: [0, 0], letters: [0, 0],
+            startPerf: 0, bot: null, runId: uuid(), claimed: false, ended: false, done: false, result: null,
+            lastCount: 0, lastSecs: -1,
+        };
+        readTheme();
+        heartUrl = null;
+        show('game');
+        resize();
+        clock = performance.now();
+        shapes = [];
+        shots = [];
+        target = null;
+        rings = [];
+        for (var i = 0; i < PARTICLES; i++) pLife[i] = 0;
+        level = 1; kills = 0; coins = 0; xp = 0;
+        killsBy = { tri: 0, dia: 0, orb: 0 };
+        correctKeys = 0; wrongKeys = 0; missed = 0; wordsDone = 0; playMs = 0;
+        aim = 0; recoil = 0; cam = 0;
+        opp.aim = 0; opp.recoil = 0; opp.flash = 0; opp.aimAt = null;
+        claimed = true;
+        state = 'count';
+        setHint('');
+        renderHud();
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+    function startBotMatch(goal) {
+        closeDuo();
+        clearWaiting(true);
+        Promise.all([loadList(0), loadList(1)]).then(function () {
+            if (!el) return;
+            var est = loadWpm();
+            var bot = {
+                name: BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0],
+                // Somewhere around your own speed: some matches it wins, some it loses.
+                wpm: clamp(est * (0.72 + Math.random() * 0.52), 18, 160),
+                err: 0.04 + Math.random() * 0.06,
+                target: null, nextAt: 0, clashes: 0,
+            };
+            enterMatch({ online: false, goal: goal, oppName: bot.name });
+            match.bot = bot;
+            match.list = buildMatchShapes();
+            match.startPerf = performance.now() + 3200;
+            renderHud();
+        });
+    }
+    function joinOnline(info) {
+        var m = mp();
+        if (!m || !info || !info.roomId) return;
+        closeDuo();
+        clearWaiting(true);
+        enterMatch({
+            online: true, roomId: info.roomId, goal: info.goal || 100,
+            oppName: (info.opponent && info.opponent.name) || 'Rival',
+        });
+        setHint('Joining the match…');
+        var roomId = info.roomId;
+        m.shooterRequest('shooter:join', { roomId: roomId }, 15000).then(function (res) {
+            if (!el || !match || match.roomId !== roomId) return;
+            var room = res.room || {};
+            match.me = res.you === 1 ? 1 : 0;
+            match.goal = room.goal || match.goal;
+            var rival = room.players && room.players[1 - match.me];
+            if (rival && rival.name) match.oppName = rival.name;
+            match.list = Array.isArray(room.shapes) ? room.shapes : [];
+            match.st = room.st || {};
+            if (room.coins) match.coins = room.coins.slice();
+            if (room.xp) match.xp = room.xp.slice();
+            if (room.state === 'running') {
+                match.startPerf = performance.now() + (Number(room.startAt) - Number(res.serverNow));
+                setHint('');
+            } else if (room.state === 'waiting') {
+                setHint('Waiting for ' + match.oppName + '…');
+            }
+            renderHud();
+        }).catch(function (err) {
+            toast((err && err.message) || 'Could not join the match', true);
+            leaveMatch(true);
+            state = 'idle';
+            if (el) show('intro');
+        });
+    }
+    function onShooterReady(info) {
+        if (!info || !info.roomId) return;
+        if (match && match.roomId === info.roomId) return;
+        window.__usertypoShooterMatch = null;
+        joinOnline(info);
+    }
+    // Leaving early forfeits an online match. Rewards earned so far are kept.
+    function leaveMatch(quiet) {
+        if (!match) return;
+        var m = mp(), cur = match;
+        settleMatch();
+        if (cur.online && m) {
+            if (!cur.ended) {
+                m.shooterRequest('shooter:leave', { roomId: cur.roomId }).catch(function () { /* ignore */ })
+                    .then(function () { if (m.shooterLeaveSocket) m.shooterLeaveSocket(); });
+            } else if (m.shooterLeaveSocket) {
+                m.shooterLeaveSocket();
+            }
+        }
+        match = null;
+        mode = 'solo';
+        target = null;
+        if (!quiet && el) resize();
+    }
+    function again() {
+        if (!match) { startRun(); return; }
+        var goal = match.goal, bot = !!match.bot;
+        leaveMatch();
+        if (bot) startBotMatch(goal);
+        else {
+            state = 'idle';
+            show('intro');
+            openDuo();
+        }
+    }
+
+    // ── The field during a match ──
+    function byId(id) {
+        for (var i = 0; i < shapes.length; i++) if (shapes[i].id === id) return shapes[i];
+        return null;
+    }
+    function spawnMatch(d) {
+        var st = match.st[d.id];
+        if (st && st.by >= 0) return;
+        if (d.wz - cam < IMPACT_Z + 0.1) return;   // already behind (joined late)
+        var me = match.me;
+        shapes.push({
+            id: d.id, kind: d.kind, word: d.word, typed: st ? st.prog[me] : 0,
+            wx: d.wx, row: d.row, wz: d.wz, z: d.wz - cam, st: 'live', err: 0, born: clock,
+            phase: Math.random() * Math.PI * 2,
+            spin: (0.0009 + Math.random() * 0.0008) * (Math.random() < 0.5 ? -1 : 1),
+            cracks: [],
+            prog: st ? st.prog.slice() : [0, 0], leader: st ? st.leader : -1,
+            blocked: st ? st.blocked.slice() : [false, false], by: -1, byAt: 0, landed: false, gone: false,
+        });
+    }
+    function updateMatch(dt) {
+        var i;
+        if (state === 'count') {
+            if (!match.startPerf) return;
+            var left = match.startPerf - clock;
+            if (left <= 0) {
+                state = 'run';
+                banner('Go!');
+                tone('square', 520, 1040, 0.18, 0.05);
+            } else {
+                var n = Math.ceil(left / 1000);
+                if (n !== match.lastCount && n <= 3) {
+                    match.lastCount = n;
+                    banner(String(n));
+                    tone('square', 520, 520, 0.1, 0.04);
+                }
+            }
+            return;
+        }
+        if (state !== 'run') return;
+        playMs += dt * 1000;
+        var ms = clock - match.startPerf;
+        cam = camAt(ms);
+        var lv = 1 + Math.floor(cam / LEVEL_SPAN);
+        if (lv > level) {
+            level = lv;
+            banner('Level ' + level + ' · faster');
+        }
+        var secs = Math.ceil((MATCH_CAP_MS - ms) / 1000);
+        if (secs !== match.lastSecs) { match.lastSecs = secs; renderHud(); }
+        syncZ();
+        while (match.next < match.list.length && match.list[match.next].wz <= cam + FADE_FAR + 0.02) {
+            spawnMatch(match.list[match.next++]);
+        }
+        for (i = shapes.length - 1; i >= 0; i--) {
+            var s = shapes[i];
+            if (!s) continue;
+            if (s.by >= 0) { if (!s.gone && clock - s.byAt > 520) blastMatch(s); }
+            else if (s.st !== 'hit' && s.z < IMPACT_Z) bumpShape(s);
+        }
+        for (i = 0; i < shots.length; i++) {
+            if (clock - shots[i].t >= SHOT_MS) {
+                landShot(shots[i]);
+                shots.splice(i, 1);
+                i--;
+            }
+        }
+        if (match && match.bot && state === 'run') botTick();
+        if (match && !match.online && !match.done && ms >= MATCH_CAP_MS) {
+            var c = match.coins;
+            finishLocal(c[0] === c[1] ? -1 : c[0] > c[1] ? 0 : 1, 'time');
+        }
+    }
+    // Nobody finished it: it bumps off the carts. No hearts in a match.
+    function bumpShape(s) {
+        var x = shapeX(s), y = shapeCY(s), pal = PAL[s.kind].css;
+        for (var i = 0; i < 26; i++) {
+            var a = -Math.PI * Math.random(), v = 30 + Math.random() * 70;
+            emit(x + (Math.random() - 0.5) * 6, y, Math.cos(a) * v, Math.sin(a) * v, 0.4 + Math.random() * 0.4,
+                1 + ((Math.random() * 3) | 0), i % 3 ? pal[i % 2] : T.whiteCss);
+        }
+        tone('square', 180, 70, 0.14, 0.05);
+        if (target === s) target = null;
+        if (match && match.bot && match.bot.target === s) match.bot.target = null;
+        s.gone = true;
+        removeShape(s);
+    }
+    function blastMatch(s) {
+        if (s.gone) return;
+        s.gone = true;
+        var x = shapeX(s), y = shapeCY(s);
+        shatterFx(s);
+        if (s.pop) popReward(x, y, s.pop.c, s.pop.x, s.pop.oc);
+        removeShape(s);
+    }
+    // Your next ball meets a ball from the leader's cart halfway: both burst.
+    function clashFx(s, p) {
+        var ma = muzzle(cartOf(p)), md = muzzle(cartOf(1 - p));
+        var tx = shapeX(s), ty = shapeCY(s);
+        var mx = ma[0] + (tx - ma[0]) * 0.55, my = ma[1] + (ty - ma[1]) * 0.55;
+        shots.push({ clash: true, shape: s, tx: mx, ty: my, sx: ma[0], sy: ma[1], t: clock, final: false, who: p });
+        shots.push({ clash: true, spark: true, shape: s, tx: mx, ty: my, sx: md[0], sy: md[1], t: clock, final: false, who: 1 - p });
+        kick(p, false, s);
+        kick(1 - p, false, s);
+        soundShot();
+    }
+    function clashBurst(x, y) {
+        for (var i = 0; i < 14; i++) {
+            var a = Math.random() * Math.PI * 2, v = 25 + Math.random() * 55;
+            emit(x, y, Math.cos(a) * v, Math.sin(a) * v, 0.25 + Math.random() * 0.25, 1,
+                i % 3 === 0 ? T.whiteCss : i % 3 === 1 ? T.primaryCss : T.oppCss);
+        }
+        rings.push({ x: x, y: y, r: 1, max: 6, life: 0.8 });
+        tone('square', 1900, 700, 0.07, 0.05);
+    }
+
+    // ── Typing in a match ──
+    function onLetterMatch(k) {
+        var me = match.me;
+        if (target && (target.st !== 'live' || shapes.indexOf(target) < 0)) target = null;
+        if (target && target.word[target.typed] !== k) {
+            // Shut out of this word: a letter for another one moves you on.
+            var other = target.blocked[me] ? lockOn(k, target) : null;
+            if (!other) {
+                wrongKeys++;
+                target.err = clock;
+                return;
+            }
+            target = other;
+        }
+        if (!target) {
+            target = lockOn(k);
+            if (!target) {
+                wrongKeys++;
+                shakeUntil = clock + 160;
+                return;
+            }
+        }
+        var s = target;
+        correctKeys++;
+        if (s.blocked[me]) {
+            clashFx(s, me);
+            sendKey(s.id, s.typed + 1);
+            return;
+        }
+        s.typed++;
+        var final = s.typed >= s.word.length;
+        fire(s, final);
+        if (final) {
+            s.st = 'shot';
+            target = null;
+        }
+        sendKey(s.id, s.typed);
+    }
+    function sendKey(id, count) {
+        if (!match) return;
+        if (match.online) {
+            var m = mp();
+            if (m && m.shooterKey) m.shooterKey(match.roomId, id, count);
+        } else {
+            refKey(match.me, id, count);
+        }
+    }
+
+    // ── Referee for bot matches (the server does this online; same rules) ──
+    function refKey(p, id, count) {
+        if (!match || match.done) return;
+        var d = match.list[id];
+        if (!d) return;
+        var st = match.st[id] || (match.st[id] = { prog: [0, 0], leader: -1, blocked: [false, false], by: -1 });
+        if (st.by >= 0) return onReject(p, id, st.prog[p], false, 'gone');
+        if (st.blocked[p]) {
+            if (p !== match.me) { var sh = byId(id); if (sh) clashFx(sh, p); }
+            return onReject(p, id, st.prog[p], true, 'blocked');
+        }
+        if (count !== st.prog[p] + 1 || count > d.word.length) return onReject(p, id, st.prog[p], false, 'seq');
+        st.prog[p] = count;
+        match.letters[p]++;
+        var q = 1 - p, blockedNow = -1;
+        if (st.leader < 0) st.leader = p;
+        else if (st.leader === q && st.prog[p] > st.prog[q]) {
+            st.leader = p;
+            st.blocked[q] = true;
+            blockedNow = q;
+        }
+        var blasted = count >= d.word.length;
+        var c = match.coins.slice(), x = match.xp.slice();
+        if (blasted) {
+            st.by = p;
+            c[p] += KIND[d.kind].coins;
+            x[0] += st.prog[0];
+            x[1] += st.prog[1];
+        }
+        onProg([id, p, count, st.leader, blockedNow, blasted ? 1 : 0, c[0], c[1], x[0], x[1]]);
+        if (blasted && c[p] >= match.goal) finishLocal(p, 'goal');
+    }
+    function finishLocal(winner, reason) {
+        if (!match || match.done) return;
+        match.done = true;
+        endMatch({ winner: winner, reason: reason, coins: match.coins.slice(), xp: match.xp.slice(), goal: match.goal });
+    }
+
+    // One accepted letter: [shapeId, player, count, leader, blockedPlayer, blasted, coins0, coins1, xp0, xp1]
+    function onProg(a) {
+        if (!match) return;
+        var id = a[0], p = a[1], count = a[2], me = match.me;
+        match.coins = [a[6], a[7]];
+        match.xp = [a[8], a[9]];
+        var s = byId(id);
+        if (s) {
+            s.prog[p] = count;
+            s.leader = a[3];
+            if (p === me && count > s.typed) s.typed = count;
+            if (a[4] >= 0) {
+                s.blocked[a[4]] = true;
+                if (a[4] === me) {
+                    s.typed = s.prog[me];
+                    setHint(match.oppName + ' got ahead on "' + s.word + '": your balls bounce off theirs', true);
+                    tone('sawtooth', 300, 120, 0.2, 0.05);
+                } else {
+                    setHint('You got ahead on "' + s.word + '": ' + match.oppName + '\u2019s balls bounce off yours');
+                    if (match.bot && match.bot.target === s) match.bot.clashes = 1 + ((Math.random() * 2) | 0);
+                }
+                var hintFor = s;
+                later(function () { if (el && hintFor) setHint(''); }, 2600);
+            }
+            if (p !== me && !a[5]) fire(s, false, p);
+            if (a[5]) onBlast(s, p);
+        }
+        renderHud();
+    }
+    function onBlast(s, p) {
+        var me = match.me, c = KIND[s.kind].coins;
+        s.by = p;
+        s.byAt = clock;
+        s.st = 'shot';
+        if (target === s) target = null;
+        if (match.bot && match.bot.target === s) match.bot.target = null;
+        s.pop = { c: p === me ? c : 0, oc: p === me ? 0 : c, x: s.prog[me] };
+        if (p === me) {
+            kills++;
+            killsBy[s.kind]++;
+            wordsDone++;
+            if (s.landed) blastMatch(s);
+        } else {
+            fire(s, true, p);   // their last ball; it shatters the shape when it lands
+        }
+    }
+    function onReject(p, id, prog, blocked, reason) {
+        if (!match || p !== match.me) return;
+        var s = byId(id);
+        if (!s || reason === 'gone') return;
+        if (blocked) s.blocked[p] = true;
+        s.typed = prog;
+        if (s.st === 'shot' && s.by < 0) s.st = 'live';
+    }
+
+    // ── The bot ──
+    function botPick() {
+        var list = [];
+        for (var i = 0; i < shapes.length; i++) {
+            var s = shapes[i];
+            if (s.st === 'live' && s.by < 0 && !s.blocked[1] && s.z < VIEW_FAR && s.z > IMPACT_Z + 0.12) list.push(s);
+        }
+        if (!list.length) return null;
+        // Now and then it goes for the word you are on.
+        if (target && list.indexOf(target) >= 0 && Math.random() < 0.3) return target;
+        list.sort(function (a, b) { return a.z - b.z; });
+        return list[Math.random() < 0.7 ? 0 : Math.min(list.length - 1, 1)];
+    }
+    function botDelay(b) { return 12000 / b.wpm * (0.55 + Math.random() * 0.9); }
+    function botTick() {
+        var b = match.bot;
+        if (clock < b.nextAt) return;
+        var s = b.target;
+        if (s && (s.st !== 'live' || s.by >= 0 || shapes.indexOf(s) < 0 || s.z < IMPACT_Z + 0.04)) s = b.target = null;
+        if (!s) {
+            s = b.target = botPick();
+            b.nextAt = clock + (s ? 180 + Math.random() * 320 : 120);
+            if (s) opp.aimAt = s;
+            return;
+        }
+        if (s.blocked[1]) {
+            if (b.clashes-- > 0) {
+                refKey(1, s.id, s.prog[1] + 1);
+                b.nextAt = clock + botDelay(b);
+            } else {
+                b.target = null;
+                b.nextAt = clock + 200;
+            }
+            return;
+        }
+        if (Math.random() < b.err) {
+            b.nextAt = clock + 250 + Math.random() * 400;
+            return;
+        }
+        refKey(1, s.id, s.prog[1] + 1);
+        b.nextAt = clock + botDelay(b);
+        if (s.by >= 0) {
+            b.target = null;
+            b.nextAt += 150 + Math.random() * 250;
+        }
+    }
+
+    // ── The end ──
+    function endMatch(res) {
+        if (!match || match.ended) return;
+        match.ended = true;
+        match.result = res;
+        if (res.coins) match.coins = res.coins.slice();
+        if (res.xp) match.xp = res.xp.slice();
+        renderHud();
+        var me = match.me;
+        state = 'over';
+        target = null;
+        setHint('');
+        banner(res.winner === me ? 'You win!' : res.winner < 0 ? 'Draw' : match.oppName + ' wins');
+        clearTimeout(overTimer);
+        overTimer = later(showMatchStats, 1700);
+    }
+    function settleMatch() {
+        if (!match || match.claimed) return Promise.resolve(null);
+        match.claimed = true;
+        var me = match.me;
+        var c = match.coins[me] || 0, x = match.xp[me] || 0;
+        if (c <= 0 && x <= 0) return Promise.resolve(null);
+        return claimRewards({ id: match.runId, coins: c, xp: x, ms: playMs, level: match.bot ? 'bot' : 'duel' }).catch(function (err) {
+            console.warn('[type-shooter] match rewards', err);
+            return { error: true };
+        });
+    }
+    function showMatchStats() {
+        if (!el || !match || view !== 'game') return;
+        var me = match.me, r = match.result || {};
+        var won = r.winner === me, draw = !(r.winner >= 0);
+        var mins = Math.max(playMs / 1000, 1) / 60;
+        var wpm = Math.round(correctKeys / 5 / mins);
+        saveWpm(wpm, playMs);
+        var attempts = correctKeys + wrongKeys;
+        var acc = attempts ? Math.round(correctKeys / attempts * 1000) / 10 : 0;
+        var secs = Math.round(playMs / 1000);
+        var time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+        var why = r.reason === 'left' ? (won ? match.oppName + ' left the match' : 'You left the match')
+            : r.reason === 'time' ? 'Time is up · most coins wins'
+            : r.reason === 'no_show' ? 'The match did not start'
+            : 'First to ' + match.goal + ' coins';
+        var stat = function (v, label) { return '<div class="ts-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
+        var earned = match.coins[me], earnedXp = match.xp[me];
+        el.stats.innerHTML =
+            '<div class="ts-stats-kicker' + (won ? ' is-win' : draw ? ' is-draw' : '') + '">' +
+                (won ? 'You win' : draw ? 'Draw' : 'You lose') + '</div>' +
+            '<div class="ts-stats-sub">' + esc(why) + '</div>' +
+            '<div class="ts-vsline">' +
+                '<div><b>' + match.coins[me] + '</b><span>You</span></div><i>vs</i>' +
+                '<div class="is-opp"><b>' + match.coins[1 - me] + '</b><span>' + esc(match.oppName) + '</span></div>' +
+            '</div>' +
+            '<div class="ts-stats-rewards" id="ts-rewards" style="margin-top:1.1rem">' + rewardsHtml(earned, earnedXp, 'Saving…') + '</div>' +
+            '<div class="ts-stats-row">' +
+                stat(wpm, 'WPM') + stat(acc + '%', 'Accuracy') + stat(time, 'Time') +
+                stat(wordsDone, 'Words won') + stat(match.letters[me] || correctKeys, 'Letters') +
+            '</div>' +
+            '<div class="ts-stats-actions">' +
+                '<button type="button" class="ts-btn is-primary" data-act="again">' + (match.bot ? 'Rematch' : 'New match') + ' <kbd>Enter</kbd></button>' +
+                '<button type="button" class="ts-btn" data-act="menu">Back</button>' +
+            '</div>';
+        state = 'idle';
+        show('stats');
+        settleMatch().then(function (res) {
+            var box = el && el.stats.querySelector('#ts-rewards');
+            if (!box) return;
+            if (!res) box.innerHTML = rewardsHtml(earned, earnedXp, '');
+            else if (res.guest) box.innerHTML = rewardsHtml(earned, earnedXp, 'Sign in to keep your coins and XP');
+            else if (res.error || res.skipped) box.innerHTML = rewardsHtml(earned, earnedXp, 'Could not save rewards');
+            else box.innerHTML = rewardsHtml(res.coinsAwarded || 0, res.xpGained || 0, '');
+        });
+    }
+
+    // ── The 2-player box ──
+    function openDuo() {
+        if (!el) return;
+        el.duo.hidden = false;
+        renderGoals();
+        renderOpen();
+        loadOpen();
+        loadFriends();
+        var first = el.duo.querySelector('[data-act="random"]');
+        if (first) first.focus();
+    }
+    function closeDuo() {
+        if (el && el.duo) el.duo.hidden = true;
+    }
+    function renderGoals() {
+        el.goals.innerHTML = GOALS.map(function (g) {
+            return '<button type="button" class="ts-btn is-sm' + (g === duoGoal ? ' is-on' : '') + '" data-goal="' + g + '">' +
+                coinHtml(13) + g + '</button>';
+        }).join('');
+    }
+    function renderOpen(note) {
+        if (!el) return;
+        var mine = myUserId();
+        if (note) { el.open.innerHTML = '<p class="ts-empty">' + esc(note) + '</p>'; return; }
+        var rows = openList.map(function (l) {
+            var own = mine && l.userId === mine;
+            return '<div class="ts-row"><span class="ts-row-name">' + esc(l.name || 'Player') + '</span>' +
+                '<span class="ts-row-goal" title="Coin goal">' + coinHtml(13) + l.goal + '</span>' +
+                (own ? '<small>Yours</small>'
+                    : '<button type="button" class="ts-btn is-sm" data-act="join" data-id="' + esc(l.id) + '">Join</button>') +
+                '</div>';
+        });
+        el.open.innerHTML = rows.length ? rows.join('') : '<p class="ts-empty">No open matches. Find a random player to open one.</p>';
+    }
+    function loadOpen() {
+        var m = mp();
+        if (!m) { renderOpen('Multiplayer is not available right now.'); return; }
+        if (!openList.length) renderOpen('Loading…');
+        m.shooterRequest('shooter:list', {}).then(function (res) {
+            openList = (res && res.listings) || [];
+            if (el && !el.duo.hidden) renderOpen();
+        }).catch(function (err) {
+            if (el && !el.duo.hidden) renderOpen('Could not reach the multiplayer server.');
+            console.warn('[type-shooter] matches', err);
+        });
+    }
+    function loadFriends() {
+        var box = el.friends;
+        if (!isSignedIn() || !window.usertypoFriends) {
+            box.innerHTML = '<p class="ts-empty">Sign in to invite friends.</p>';
+            return;
+        }
+        box.innerHTML = '<p class="ts-empty">Loading…</p>';
+        window.usertypoFriends.loadDashboard().then(function (data) {
+            if (!el || el.duo.hidden) return;
+            var chat = window.usertypoChat;
+            var rank = { online: 2, away: 1, offline: 0 };
+            var list = ((data && data.friends) || []).filter(function (f) {
+                if (!f || !f.user_id) return false;
+                f._presence = chat && typeof chat.presenceOf === 'function'
+                    ? chat.presenceOf(f.user_id, !!f.is_online) : (f.is_online ? 'online' : 'offline');
+                return f._presence !== 'offline';
+            }).sort(function (a, b) { return rank[b._presence] - rank[a._presence]; });
+            if (!list.length) {
+                box.innerHTML = '<p class="ts-empty">No friends online right now.</p>';
+                return;
+            }
+            box.innerHTML = list.map(function (f) {
+                var name = f.username || 'Friend';
+                return '<div class="ts-row"><span class="ts-dot' + (f._presence === 'away' ? ' is-away' : '') + '" title="' +
+                    (f._presence === 'away' ? 'Away' : 'Online') + '"></span><span class="ts-row-name">' + esc(name) + '</span>' +
+                    '<button type="button" class="ts-btn is-sm" data-act="invite" data-id="' + esc(f.user_id) + '" data-name="' + esc(name) + '">Invite</button></div>';
+            }).join('');
+        }).catch(function () {
+            if (el) box.innerHTML = '<p class="ts-empty">Could not load your friends.</p>';
+        });
+    }
+    function onDuoClick(e) {
+        if (e.target === el.duo) { closeDuo(); return; }
+        var goalBtn = e.target.closest('[data-goal]');
+        if (goalBtn) {
+            duoGoal = Number(goalBtn.dataset.goal) || 100;
+            var b = loadBest();
+            b.goal = duoGoal;
+            try { localStorage.setItem(STORE_KEY, JSON.stringify(b)); } catch (err) { /* ignore */ }
+            renderGoals();
+            return;
+        }
+        var btn = e.target.closest('[data-act]');
+        if (!btn) return;
+        var act = btn.dataset.act;
+        if (act === 'close') closeDuo();
+        else if (act === 'bot') startBotMatch(duoGoal);
+        else if (act === 'random') findRandom(btn);
+        else if (act === 'join') joinListing(btn.dataset.id, btn);
+        else if (act === 'invite') inviteFriend(btn.dataset.id, btn.dataset.name, btn);
+    }
+    function busy(btn, on) {
+        if (btn) btn.disabled = !!on;
+    }
+    function findRandom(btn) {
+        var m = mp();
+        if (!m) { toast('Multiplayer is not available right now.', true); return; }
+        var goal = duoGoal;
+        busy(btn, true);
+        clearWaiting(true);
+        m.shooterRequest('shooter:host', { goal: goal }).then(function (res) {
+            busy(btn, false);
+            if (res && res.matched) return;   // shooter:ready is on its way
+            waitFor({ kind: 'random', goal: goal });
+        }).catch(function (err) {
+            busy(btn, false);
+            toast((err && err.message) || 'Could not look for a match', true);
+        });
+    }
+    function joinListing(id, btn) {
+        var m = mp();
+        if (!m || !id) return;
+        busy(btn, true);
+        clearWaiting(true);
+        m.shooterRequest('shooter:join-listing', { listingId: id }).catch(function (err) {
+            busy(btn, false);
+            toast(err && err.code === 'listing_gone' ? 'That match is no longer open' : ((err && err.message) || 'Could not join'), true);
+            loadOpen();
+        });
+    }
+    function inviteFriend(id, name, btn) {
+        var m = mp();
+        if (!m || !id) return;
+        var goal = duoGoal;
+        busy(btn, true);
+        clearWaiting(true);
+        m.shooterRequest('shooter:invite', { toUserId: id, goal: goal }).then(function (res) {
+            waitFor({ kind: 'invite', inviteId: res.inviteId, name: name || 'your friend', goal: goal });
+        }).catch(function (err) {
+            busy(btn, false);
+            var code = err && err.code;
+            toast(code === 'friend_offline' ? (name || 'Your friend') + ' is offline' : ((err && err.message) || 'Could not send the invite'), true);
+        });
+    }
+    // Waiting for a rival: the pending pill in the corner, and solo to pass the time.
+    function waitFor(w) {
+        waiting = w;
+        var n = window.usertypoNotifications;
+        if (n && n.showPending) {
+            n.showPending({
+                id: 'ts-wait',
+                title: w.kind === 'invite' ? 'Waiting for ' + w.name + '…' : 'Finding a Type Shooter rival…',
+                body: 'First to ' + w.goal + ' coins. Play solo while you wait.',
+                cancelLabel: 'Cancel',
+                onCancel: function () {
+                    var m = window.usertypoMultiplayer;
+                    waiting = null;
+                    if (!m || !m.shooterRequest) return Promise.resolve();
+                    var req = w.kind === 'invite'
+                        ? m.shooterRequest('shooter:cancel-invite', { inviteId: w.inviteId })
+                        : m.shooterRequest('shooter:cancel', {});
+                    return req.catch(function () { /* already gone */ });
+                },
+            });
+        }
+        closeDuo();
+        if (mode !== 'match' && !(view === 'game' && state !== 'idle' && state !== 'over')) startRun();
+    }
+    // Stop waiting. `cancel` also withdraws the open match or invite on the server.
+    function clearWaiting(cancel) {
+        var w = waiting;
+        waiting = null;
+        var n = window.usertypoNotifications;
+        if (n && n.resolvePending) n.resolvePending('ts-wait');
+        if (!w || !cancel) return;
+        var m = mp();
+        if (!m) return;
+        if (w.kind === 'invite') m.shooterRequest('shooter:cancel-invite', { inviteId: w.inviteId }).catch(function () { /* ignore */ });
+        else m.shooterRequest('shooter:cancel', {}).catch(function () { /* ignore */ });
     }
 
     // ── Mount / unmount / destroy ──
@@ -1603,12 +2638,14 @@
         var q = function (id) { return root.querySelector('#' + id); };
         el = {
             root: root,
-            intro: q('ts-intro'), rules: q('ts-rules'), solo: q('ts-solo'),
+            intro: q('ts-intro'), rules: q('ts-rules'), solo: q('ts-solo'), duoBtn: q('ts-duo'),
+            duo: q('ts-duo-wrap'), goals: q('ts-goals'), open: q('ts-open'), friends: q('ts-friends'),
             game: q('ts-game'), stats: q('ts-stats'),
             field: q('ts-field'), pixels: q('ts-pixels'), words: q('ts-words'),
             banner: q('ts-banner'), hint: q('ts-hint'),
             hudMid: q('ts-hud-mid'), hudRight: q('ts-hud-right'),
-            score: q('ts-score'), level: q('ts-level'), coins: q('ts-coins'), lives: q('ts-lives'),
+            score: q('ts-score'), level: q('ts-level'), coins: q('ts-coins'), xp: q('ts-xp'), lives: q('ts-lives'),
+            pops: q('ts-pops'),
         };
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
@@ -1619,12 +2656,52 @@
         var signal = abort.signal;
 
         el.solo.addEventListener('click', startRun, { signal: signal });
+        el.duoBtn.addEventListener('click', openDuo, { signal: signal });
+        el.duo.addEventListener('click', onDuoClick, { signal: signal });
         el.stats.addEventListener('click', function (e) {
             var btn = e.target.closest('[data-act]');
             if (!btn) return;
             if (btn.dataset.act === 'retry') startRun();
-            else { state = 'idle'; show('intro'); }
+            else if (btn.dataset.act === 'again') again();
+            else {
+                if (mode === 'match') leaveMatch();
+                state = 'idle';
+                show('intro');
+            }
         }, { signal: signal });
+        var onMp = function (name, fn) {
+            window.addEventListener('usertypo:multiplayer:' + name, function (e) { if (el) fn(e.detail); }, { signal: signal });
+        };
+        onMp('shooter-ready', onShooterReady);
+        onMp('shooter-start', function (d) {
+            if (!match || !match.online || !d) return;
+            match.startPerf = performance.now() + (Number(d.startAt) - Number(d.serverNow));
+            setHint('');
+        });
+        onMp('shooter-prog', function (d) { if (match && match.online && Array.isArray(d)) onProg(d); });
+        onMp('shooter-reject', function (d) {
+            if (match && match.online && Array.isArray(d)) onReject(match.me, d[0], d[1], !!d[2], d[3]);
+        });
+        onMp('shooter-clash', function (d) {
+            if (!match || !match.online || !Array.isArray(d) || d[1] === match.me) return;
+            var sh = byId(d[0]);
+            if (sh) clashFx(sh, d[1]);
+        });
+        onMp('shooter-end', function (d) { if (match && match.online && d && d.roomId === match.roomId) endMatch(d); });
+        onMp('shooter-declined', function (d) {
+            if (!waiting || waiting.kind !== 'invite' || !d || d.inviteId !== waiting.inviteId) return;
+            clearWaiting();
+            toast((d.name || 'Your friend') + ' declined the match');
+        });
+        onMp('shooter-expired', function (d) {
+            if (!waiting || waiting.kind !== 'invite' || !d || d.inviteId !== waiting.inviteId) return;
+            clearWaiting();
+            toast('Your Type Shooter invite expired');
+        });
+        onMp('shooter-listings', function (d) {
+            openList = Array.isArray(d) ? d : [];
+            if (!el.duo.hidden) renderOpen();
+        });
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });
         document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); }, { signal: signal });
         if (window.ResizeObserver) {
@@ -1638,11 +2715,24 @@
         loadList(0);
         renderRules();
         state = 'idle';
+        mode = 'solo';
         show('intro');
+        try { duoGoal = GOALS.indexOf(loadBest().goal) >= 0 ? loadBest().goal : 100; } catch (e) { duoGoal = 100; }
+
+        // Sent here from elsewhere on the site when a match was found.
+        var roomParam = new URLSearchParams(window.location.search).get('match');
+        if (roomParam) {
+            var info = window.__usertypoShooterMatch && window.__usertypoShooterMatch.roomId === roomParam
+                ? window.__usertypoShooterMatch : { roomId: roomParam };
+            window.__usertypoShooterMatch = null;
+            try { history.replaceState(history.state, '', window.location.pathname); } catch (e) { /* ignore */ }
+            joinOnline(info);
+        }
     }
 
     function unmount() {
         if (!el) return;
+        if (match) leaveMatch();
         settleRun();
         stopLoop();
         if (abort) abort.abort();
@@ -1682,13 +2772,22 @@
     // Read-only snapshot for debugging from the console.
     function peek() {
         return {
-            state: state, level: level, lives: lives, kills: kills, coins: coins, cam: cam,
+            state: state, mode: mode, level: level, lives: lives, kills: kills, coins: coins, xp: xp, cam: cam,
+            match: match ? {
+                online: match.online, me: match.me, goal: match.goal, opp: match.oppName, coins: match.coins.slice(),
+                xp: match.xp.slice(), next: match.next, total: match.list.length, bot: match.bot ? Math.round(match.bot.wpm) : null,
+                result: match.result,
+            } : null,
+            waiting: waiting,
             shapes: shapes.map(function (s) {
-                return { word: s.word, kind: s.kind, row: s.row, z: Math.round(s.z * 100) / 100, st: s.st, cracks: s.cracks.length };
+                return {
+                    id: s.id, word: s.word, kind: s.kind, row: s.row, z: Math.round(s.z * 100) / 100, st: s.st, typed: s.typed,
+                    cracks: s.cracks.length, prog: s.prog && s.prog.slice(), blocked: s.blocked && s.blocked.slice(), leader: s.leader,
+                };
             }),
         };
     }
 
-    var api = { mount: mount, unmount: unmount, destroy: destroy, peek: peek };
+    var api = { mount: mount, unmount: unmount, destroy: destroy, peek: peek, isMounted: function () { return !!el; } };
     window.usertypoTypeShooter = api;
 })();

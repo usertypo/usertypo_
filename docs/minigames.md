@@ -27,7 +27,9 @@ caps the claim by play time (at most 15 tiles a second, and no more time than
 has passed since the user's last claim). Guests get nothing. XP goes through the
 daily soft cap and level rewards like typing tests, but does not count as a test.
 Accepted games: `tile-type`, and `type-shooter` since
-`20261225_type_shooter_rewards.sql` (coins only, `p_xp_tiles = 0`).
+`20261225_type_shooter_rewards.sql`. For `type-shooter`, XP is capped by play
+time like coins, not by the coins (`20261226_type_shooter_match_xp.sql`), since a
+2-player loser earns XP without coins. `p_level_id` is `solo`, `bot` or `duel`.
 
 ## Tile Type
 
@@ -74,10 +76,12 @@ right (70%), results in place of the game.
 - Plain canvas, no engine: it only draws rectangles and letters, so Phaser's
   ~350 KB would buy nothing here.
 
-## Type Shooter (solo)
+## Type Shooter
 
-Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
-(online) comes later.
+Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. The intro has
+two round buttons, Solo and 2-player.
+
+### Solo
 
 - Loading: the router loads the script only on `/minigames/type-shooter`. The
   page fragment (`pages/minigames/type-shooter.html`) is an empty `<main>`; the
@@ -91,9 +95,10 @@ Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
   distance is `wz - cam`. Seen from behind, the tyres are upright bands whose
   tread slides upward as the cart rolls forward. The barrel tapers toward the
   muzzle so it reads as pointing ahead.
-- Triangle: 3-4 letter word, 3 coins. Diamond (always blue, a faceted gem
+- Triangle: 3-4 letter word, 3 coins and 3 XP. Diamond (always blue, a faceted gem
   that turns in 3D; `buildGem` pre-draws its turn steps per size): 5-6
-  letters, 5 coins. Spiky orb: 7+ letters, 8 coins.
+  letters, 5 coins and 5 XP. Spiky orb: 7+ letters, 8 coins and 8 XP. Each blast
+  floats a "+N coin / +N XP" popup up from the shape.
 - Every correct letter fires a ball that cracks the glass; the last letter's
   ball shatters it into spinning shards.
 - Words: only the home page's English lists. Levels 1-2 use `english`, then
@@ -116,7 +121,35 @@ Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
   drawn on a low-resolution canvas scaled up with crisp pixels; words go on a
   full-resolution canvas on top. Shards live in typed arrays.
 - `usertypoTypeShooter.peek()` in the console returns a read-only snapshot of
-  the run (state, level, lives, shapes) for debugging.
+  the run (state, level, lives, shapes, match) for debugging.
+
+### 2-player (shared field race)
+
+- The 2-player box: pick a coin goal (50/100/200/300), then find a random
+  player, play a bot, join an open match (listed with its goal) or invite an
+  online friend. While a random search or an invite is pending, the duel
+  pending pill sits in the bottom-right corner and a solo run starts so the
+  wait is not boring; when the match is found the solo run is settled and the
+  match starts.
+- Both carts roll side by side through the same shapes (twice as dense as
+  solo, `gapFor`), at a speed set by time since the start (`camAt`), so both
+  players see the same field. No hearts: a shape nobody finishes bumps off.
+- Finishing a word blasts the shape: its coins go to whoever finished it, and
+  both players get 1 XP per letter they typed on it. First to the goal wins;
+  after 5 minutes, more coins wins.
+- Sabotage: the first to type on a shape leads it. If the other player gets
+  strictly ahead on it, they take the lead and the old leader is shut out of
+  that word: each further ball they fire meets a ball from the leader's cart
+  halfway and both burst. Backspace lets go of a word (your letters on it
+  stay); a letter for another word moves you on. The rival's progress shows as
+  an orange underline under the word.
+- Online: the multiplayer worker builds the field and referees every letter
+  (`workers/multiplayer/src/shooter.ts`, `shooter:*` events in `hub.ts`; see
+  docs/workers/multiplayer.md). Bot matches run the same rules in the page
+  (`refKey`). The bot types at about your own speed (a rolling WPM from your
+  runs, x0.72-1.24), makes small pauses, sometimes goes for your word, so it
+  wins some and loses some. Keep `shooter.ts` and the game's copies of
+  `camAt`/`gapFor`/the referee in step.
 
 ## Keeping the games and the site smooth
 

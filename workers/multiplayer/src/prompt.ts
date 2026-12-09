@@ -51,7 +51,7 @@ async function fetchWordList(siteOrigin: string, file: string, timeoutMs: number
   }
 }
 
-async function loadWordList(siteOrigin: string, language: string): Promise<string[]> {
+export async function loadWordList(siteOrigin: string, language: string): Promise<string[]> {
   const file = normalizeLanguageFile(language);
   if (cache.has(file)) return cache.get(file)!;
   const existing = inflight.get(file);

@@ -349,6 +349,49 @@
         return '';
     }
 
+    /** Type Shooter requests. In-match ones carry {roomId} and go to that match's socket. */
+    function shooterRequest(event, payload, timeoutMs) {
+        return ensureConnected().then(function (activeSocket) {
+            var prepare = Promise.resolve();
+            var rid = payload && payload.roomId ? String(payload.roomId) : '';
+            if (rid && isRaceBoundEvent(event) && typeof activeSocket.ensureRaceConnected === 'function') {
+                prepare = activeSocket.ensureRaceConnected(rid);
+            }
+            return prepare.then(function () {
+                return new Promise(function (resolve, reject) {
+                    var done = false;
+                    var timer = nativeSetTimeout(function () {
+                        if (done) return;
+                        done = true;
+                        reject(new Error('Multiplayer server did not respond.'));
+                    }, timeoutMs || 10000);
+                    activeSocket.emit(event, payload, function (res) {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(timer);
+                        if (!res || res.ok === false) {
+                            var err = new Error(friendlyError(res && res.error));
+                            err.code = res && res.error;
+                            reject(err);
+                            return;
+                        }
+                        resolve(res);
+                    });
+                });
+            });
+        });
+    }
+
+    /** One correct letter in a Type Shooter match (no ack; the result comes back as shooter:prog). */
+    function shooterKey(roomId, shapeId, count) {
+        if (!socket || !roomId) return;
+        socket.emit('shooter:key', [String(roomId), shapeId, count]);
+    }
+
+    function shooterLeaveSocket() {
+        if (socket && typeof socket.closeRace === 'function') socket.closeRace();
+    }
+
     function emitAck(event, payload, timeoutMs) {
         return ensureConnected().then(function (activeSocket) {
             var prepare = Promise.resolve();
@@ -503,6 +546,50 @@
                     resolve: false,
                     run: function () { navigateToSeries(payload.roomId, payload.tournamentId); },
                 }],
+            });
+        });
+        // ── Type Shooter 2-player ──
+        activeSocket.on('shooter:incoming', function (invite) {
+            if (!invite || !invite.inviteId) return;
+            notify({
+                id: 'shooter-invite:' + invite.inviteId,
+                type: 'duel_request',
+                title: (invite.fromName || 'A friend') + ' invited you to Type Shooter',
+                body: 'First to ' + (invite.goal || 100) + ' coins wins.',
+                data: { inviteId: invite.inviteId },
+                _actions: [
+                    {
+                        label: 'Accept',
+                        run: function () {
+                            return shooterRequest('shooter:respond', { inviteId: invite.inviteId, accept: true });
+                        },
+                    },
+                    {
+                        label: 'Decline',
+                        run: function () {
+                            return shooterRequest('shooter:respond', { inviteId: invite.inviteId, accept: false });
+                        },
+                    },
+                ],
+            });
+            dispatch('shooter-incoming', invite);
+        });
+        activeSocket.on('shooter:ready', function (match) {
+            if (!match || !match.roomId) return;
+            window.__usertypoShooterMatch = match;
+            var onPage = /^\/minigames\/type-shooter\/?$/.test(window.location.pathname)
+                && window.usertypoTypeShooter && window.usertypoTypeShooter.isMounted && window.usertypoTypeShooter.isMounted();
+            if (!onPage) {
+                var url = '/minigames/type-shooter?' + new URLSearchParams({ match: match.roomId }).toString();
+                if (typeof window.navigateTo === 'function') window.navigateTo(url);
+                else window.location.href = url;
+            }
+            dispatch('shooter-ready', match);
+        });
+        ['shooter:listings', 'shooter:declined', 'shooter:expired', 'shooter:start', 'shooter:prog',
+            'shooter:reject', 'shooter:clash', 'shooter:end'].forEach(function (name) {
+            activeSocket.on(name, function (payload) {
+                dispatch(name.replace(':', '-'), payload);
             });
         });
         activeSocket.on('duel:incoming', function (invite) {
@@ -732,7 +819,7 @@
         if (window.usertypoMultiplayerCf) return Promise.resolve();
         return new Promise(function (resolve, reject) {
             var script = document.createElement('script');
-            script.src = '/js/api/multiplayer-cf-transport.js?v=13';
+            script.src = '/js/api/multiplayer-cf-transport.js?v=14';
             script.async = true;
             script.onload = function () {
                 if (window.usertypoMultiplayerCf) resolve();
@@ -1321,6 +1408,9 @@
         loadRoomListings: loadRoomListings,
         getPendingMatch: function (roomId) { return pendingMatches[roomId] || null; },
         getSocket: function () { return socket; },
+        shooterRequest: shooterRequest,
+        shooterKey: shooterKey,
+        shooterLeaveSocket: shooterLeaveSocket,
         getReadyState: function () { return readyState; },
         getAvailability: getAvailability,
         refreshAvailability: evaluateAvailability,

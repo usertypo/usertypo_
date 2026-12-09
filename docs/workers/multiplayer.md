@@ -16,6 +16,25 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
 - Storage: the room's race Durable Object keeps the last 100 messages under `chat:<roomId>`. Every `persist()` deletes chat for rooms that are gone or disposed, so the chat disappears when the room closes.
 - Client: `js/ui/room-chat.js` (mounted by `js/pages/room-race.js`), markup in `pages/room.html`.
 
+## Type Shooter matches
+
+`src/shooter.ts` (rules) and the `shooter:*` handlers in `src/hub.ts`.
+
+- Lobby (`/ws`): `shooter:host {goal}` (joins the oldest open match with that
+  goal, else opens one), `shooter:list`, `shooter:join-listing {listingId}`,
+  `shooter:cancel`, `shooter:invite {toUserId, goal}` (friends, online,
+  signed in), `shooter:respond {inviteId, accept}`, `shooter:cancel-invite`.
+  Events: `shooter:listings`, `shooter:incoming`, `shooter:declined`,
+  `shooter:expired`, `shooter:ready {roomId, goal, opponent}`.
+- Match (`/ws?room=ts_…`, one DO per match, set up by `/internal/init-shooter`):
+  `shooter:join {roomId}` returns the whole field; when both joined,
+  `shooter:start {startAt, serverNow}`. Each correct letter is an emit
+  `shooter:key [roomId, shapeId, count]`; accepted letters are broadcast as
+  `shooter:prog`, refused ones go back as `shooter:reject`, and a shut-out
+  player's letter is broadcast as `shooter:clash`. `shooter:end` on the goal,
+  time-up (5 min), a leave or a disconnect past the grace period.
+- Rewards are claimed by each client through `claim_minigame_rewards`.
+
 ## Secrets
 
 From `workers/multiplayer`:
