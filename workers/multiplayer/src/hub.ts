@@ -278,6 +278,7 @@ interface AlarmPayload {
   listingId?: string;
   inviteId?: string;
   userId?: string;
+  toUserId?: string;
   at?: number;
 }
 
@@ -348,6 +349,8 @@ export class MultiplayerHub implements DurableObject {
   private shooterListings = new Map<string, ShooterListing>();
   private shooterInvites = new Map<string, ShooterInvite>();
   private shooterRooms = new Map<string, ShooterRoom>();
+  /** Lobby: rematch asks after a match, keyed "from>to". Short-lived, not persisted. */
+  private shooterRematch = new Map<string, { goal: number; at: number }>();
   private userToRoom = new Map<string, string>();
   /** Lobby only: join code → roomId for custom rooms. */
   private roomCodes = new Map<string, string>();
@@ -4520,6 +4523,33 @@ export class MultiplayerHub implements DurableObject {
       safeAck(ws, reqId, { ok: true, accepted: true, roomId });
       return;
     }
+    // After a match: both players press Rematch → a new match with the same goal.
+    if (event === 'shooter:rematch') {
+      const withUserId = String(body.withUserId || '');
+      if (!withUserId || withUserId === userId) throw new Error('bad_request');
+      const theirs = this.shooterRematch.get(withUserId + '>' + userId);
+      if (theirs) {
+        this.shooterRematch.delete(withUserId + '>' + userId);
+        this.shooterRematch.delete(userId + '>' + withUserId);
+        const roomId = await this.startShooterMatch(withUserId, userId, theirs.goal);
+        safeAck(ws, reqId, { ok: true, started: true, roomId });
+        return;
+      }
+      const goal = normalizeGoal(body.goal);
+      this.shooterRematch.set(userId + '>' + withUserId, { goal, at: Date.now() });
+      this.scheduleAlarm(60_000, { kind: 'shooter-rematch-expire', userId, toUserId: withUserId });
+      this.emitToUser(withUserId, 'shooter:rematch-ask', { fromUserId: userId, name: this.shooterPlayer(userId).name });
+      safeAck(ws, reqId, { ok: true, waiting: true });
+      return;
+    }
+    if (event === 'shooter:rematch-cancel') {
+      const withUserId = String(body.withUserId || '');
+      this.shooterRematch.delete(userId + '>' + withUserId);
+      this.shooterRematch.delete(withUserId + '>' + userId);
+      if (withUserId) this.emitToUser(withUserId, 'shooter:rematch-off', { fromUserId: userId });
+      safeAck(ws, reqId, { ok: true });
+      return;
+    }
     if (event === 'shooter:cancel-invite') {
       const invite = this.shooterInvites.get(String(body.inviteId || ''));
       if (!invite || invite.fromUserId !== userId) throw new Error('invite_not_found');
@@ -4637,6 +4667,16 @@ export class MultiplayerHub implements DurableObject {
         this.emitToUser(inv.fromUserId, 'shooter:expired', { inviteId: inv.id });
         this.emitToUser(inv.toUserId, 'shooter:expired', { inviteId: inv.id });
         await this.persist();
+      }
+      return;
+    }
+    if (payload.kind === 'shooter-rematch-expire' && payload.userId && payload.toUserId) {
+      const key = payload.userId + '>' + payload.toUserId;
+      const ask = this.shooterRematch.get(key);
+      if (ask && Date.now() - ask.at >= 59_000) {
+        this.shooterRematch.delete(key);
+        this.emitToUser(payload.userId, 'shooter:rematch-off', { fromUserId: payload.toUserId });
+        this.emitToUser(payload.toUserId, 'shooter:rematch-off', { fromUserId: payload.userId });
       }
       return;
     }

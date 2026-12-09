@@ -107,7 +107,15 @@ two round buttons, Solo and 2-player.
   list is fetched one level band early. A word is drawn from a random unlocked
   list, so the small early list keeps showing up.
 - The first letter locks onto the nearest shape with that first letter (shapes
-  on screen never share one). Backspace steps back.
+  on screen never share one). Backspace steps back; `\` drops the word you
+  are on so you can pick another (a power-up cube, say).
+- The rules page (the intro) lists shapes, power-ups, how it works and keys;
+  its shapes float and turn as in the game (`drawIntro`, small canvases). Once
+  you are in a game or its results, the top-left back link reads "Rules" and
+  goes back there; on the rules it goes to Minigames. Leaving an online match
+  that way forfeits it (the rival wins).
+- Beside "Level N" a bar shows the progress to the next level
+  (`KILLS_PER_LEVEL` blasts per level).
 - The cart rolls fast from the start. Difficulty comes from spacing: level 1
   has few shapes far apart (`gap`, `maxAlive` in `levelParams`); every 8
   blasts the shapes come closer together, the cart speeds up a little, and
@@ -144,7 +152,7 @@ two round buttons, Solo and 2-player.
 
 ### 2-player (shared field race)
 
-- The 2-player box: pick a coin goal (50/100/200/300), then find a random
+- The 2-player box: pick a coin goal on the slider (stops at 50/100/200/300), then find a random
   player, play a bot, join an open match (listed with its goal) or invite an
   online friend. While a random search or an invite is pending, the duel
   pending pill sits in the bottom-right corner and a solo run starts so the
@@ -162,6 +170,11 @@ two round buttons, Solo and 2-player.
   halfway and both burst. Backspace lets go of a word (your letters on it
   stay); a letter for another word moves you on. The rival's progress shows as
   an orange underline under the word.
+- Only your own blasts play the shatter sound; the rival's shatter silently.
+- Rematch (Enter on the results): against the bot it starts at once with the
+  same goal. Online it starts when both players press it (the other sees
+  "<name> wants a rematch"); leaving the results tells the other there will be
+  no rematch. "New match" opens the 2-player box.
 - Online: the multiplayer worker builds the field and referees every letter
   (`workers/multiplayer/src/shooter.ts`, `shooter:*` events in `hub.ts`; see
   docs/workers/multiplayer.md). Bot matches run the same rules in the page

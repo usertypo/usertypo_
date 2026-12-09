@@ -594,7 +594,7 @@
         });
         ['shooter:listings', 'shooter:declined', 'shooter:expired', 'shooter:start', 'shooter:prog',
             'shooter:reject', 'shooter:clash', 'shooter:end', 'shooter:cube', 'shooter:cprog', 'shooter:power',
-            'shooter:used'].forEach(function (name) {
+            'shooter:used', 'shooter:rematch-ask', 'shooter:rematch-off'].forEach(function (name) {
             activeSocket.on(name, function (payload) {
                 dispatch(name.replace(':', '-'), payload);
             });

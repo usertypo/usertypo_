@@ -38,6 +38,11 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
   answers `shooter:used [player, type, ms]`. Frozen players' keys are refused;
   2x coins adds bonus coins that don't count toward the goal. `shooter:end` on the goal,
   time-up (5 min), a leave or a disconnect past the grace period.
+- Rematch (lobby): `shooter:rematch {withUserId, goal}` records the ask and
+  sends the other `shooter:rematch-ask {fromUserId, name}`; when the other asks
+  back, a new match starts at the first ask's goal (`shooter:ready` to both).
+  `shooter:rematch-cancel {withUserId}` sends `shooter:rematch-off`; an ask
+  expires after 60 s. Asks are kept in memory only.
 - Rewards are claimed by each client through `claim_minigame_rewards`.
 
 ## Secrets

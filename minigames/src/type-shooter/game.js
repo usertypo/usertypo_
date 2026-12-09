@@ -138,8 +138,14 @@
 .ts-title h1 { margin: 0; font-size: 1.3rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
 .ts-hud-mid { text-align: center; }
 .ts-score { font-size: 2.1rem; font-weight: 800; line-height: 1; color: var(--theme-primary, #fff); font-variant-numeric: tabular-nums; }
-.ts-level { margin-top: 0.2rem; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+.ts-level { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--theme-text-muted, #94a3b8); }
+.ts-level-row { display: flex; align-items: center; justify-content: center; gap: 0.55rem; margin-top: 0.3rem; }
+.ts-lvbar { position: relative; width: 4.5rem; height: 0.3rem; overflow: hidden; border-radius: 9999px;
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12); }
+.ts-lvbar[hidden] { display: none; }
+.ts-lvbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; background: var(--theme-primary, #fff);
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
 .ts-hud-right { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
 .ts-lives { display: flex; gap: 3px; }
 .ts-lives img { display: block; image-rendering: pixelated; }
@@ -195,14 +201,31 @@
     80% { opacity: 1; }
     100% { opacity: 0; transform: translate(-50%, -60%); }
 }
-.ts-intro { align-items: center; justify-content: center; gap: 1.2rem; text-align: center; }
-.ts-intro h2 { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
-.ts-rules { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; text-align: left; font-size: 0.85rem;
+.ts-intro { align-items: center; justify-content: safe center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; overflow-y: auto; }
+.ts-intro h2 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 3rem; width: min(62rem, 100%); text-align: left; }
+.ts-guide h4 { margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--theme-text-muted, #94a3b8); }
+.ts-rules { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; font-size: 0.98rem; line-height: 1.4;
     color: var(--theme-text, #cbd5e1); }
-.ts-rules li { display: flex; align-items: center; gap: 0.7rem; }
-.ts-rules img { image-rendering: pixelated; flex-shrink: 0; }
+.ts-rules li { display: flex; align-items: center; gap: 0.9rem; }
 .ts-rules b { color: var(--theme-fg-strong, #fff); }
-.ts-modes { display: flex; justify-content: center; gap: 3.4rem; margin-top: 0.9rem; }
+.ts-rules.is-text li { align-items: flex-start; }
+.ts-rules.is-text li::before { content: ''; flex-shrink: 0; width: 0.35rem; height: 0.35rem; margin: 0.55rem 0.25rem 0;
+    border-radius: 9999px; background: var(--theme-primary, #fff); }
+.ts-ico { flex-shrink: 0; width: 3rem; height: 3rem; display: inline-flex; align-items: center; justify-content: center; }
+.ts-ico canvas { width: 3rem; height: 3rem; image-rendering: pixelated; image-rendering: crisp-edges; }
+.ts-pu { width: 2.5rem; height: 2.5rem; margin: 0 0.25rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.1rem;
+    flex-shrink: 0; border-radius: 9999px; font-size: 0.78rem; font-weight: 800; color: rgb(70, 226, 136);
+    background: rgba(46, 204, 113, 0.14); border: 1px solid rgba(46, 204, 113, 0.45); }
+.ts-pu .material-symbols-outlined { font-size: 1.25rem; }
+.ts-keys { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.9rem; align-items: center; font-size: 0.95rem;
+    color: var(--theme-text, #cbd5e1); }
+.ts-keys kbd { justify-self: start; min-width: 1.9rem; padding: 0.15rem 0.55rem; text-align: center; font: inherit; font-size: 0.8rem;
+    font-weight: 700; color: var(--theme-fg-strong, #fff); border-radius: 0.45rem;
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05); border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.22); }
+@media (max-width: 860px) { .ts-guide { grid-template-columns: minmax(0, 1fr); } }
+.ts-modes { display: flex; justify-content: center; gap: 3.4rem; margin: 0.2rem 0 0.6rem; }
 .ts-mode { display: flex; flex-direction: column; align-items: center; gap: 0.65rem; padding: 0; border: 0; background: none;
     font: inherit; color: inherit; cursor: pointer; outline: none; }
 .ts-mode-btn { width: 4.75rem; height: 4.75rem; display: inline-flex; align-items: center; justify-content: center;
@@ -233,7 +256,34 @@
 .ts-sec { margin-top: 1.15rem; }
 .ts-sec-title { margin-bottom: 0.5rem; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--theme-text-muted, #94a3b8); }
-.ts-goals { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ts-goal-now { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.4rem; font-size: 0.8rem; letter-spacing: 0;
+    color: var(--theme-fg-strong, #fff); text-transform: none; }
+.ts-slider { position: relative; padding: 0.2rem 0 1.5rem; }
+.ts-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 1.4rem; margin: 0; background: none; cursor: pointer;
+    --p: 0%; outline: none; }
+.ts-range::-webkit-slider-runnable-track { height: 0.3rem; border-radius: 9999px;
+    background: linear-gradient(to right, var(--theme-primary, #fff) var(--p), rgba(var(--theme-primary-rgb, 255, 255, 255), 0.15) var(--p)); }
+.ts-range::-moz-range-track { height: 0.3rem; border-radius: 9999px; background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.15); }
+.ts-range::-moz-range-progress { height: 0.3rem; border-radius: 9999px; background: var(--theme-primary, #fff); }
+.ts-range::-webkit-slider-thumb { -webkit-appearance: none; width: 1.1rem; height: 1.1rem; margin-top: -0.4rem; border-radius: 9999px;
+    background: var(--theme-primary, #fff); border: 3px solid var(--theme-menu-bg, #222); box-shadow: 0 0 0 1px var(--theme-primary, #fff);
+    transition: transform 0.15s ease; }
+.ts-range::-moz-range-thumb { width: 1.1rem; height: 1.1rem; box-sizing: border-box; border-radius: 9999px; background: var(--theme-primary, #fff);
+    border: 3px solid var(--theme-menu-bg, #222); box-shadow: 0 0 0 1px var(--theme-primary, #fff); }
+.ts-range:focus-visible::-webkit-slider-thumb, .ts-range:hover::-webkit-slider-thumb { transform: scale(1.15); }
+.ts-tick { position: absolute; top: 0.2rem; display: flex; flex-direction: column; align-items: center; gap: 0.45rem; padding: 0;
+    border: 0; background: none; cursor: pointer; transform: translateX(-50%); font: inherit; }
+.ts-tick i { width: 0.4rem; height: 0.4rem; margin-top: 0.5rem; border-radius: 9999px; pointer-events: none;
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35); }
+.ts-tick.is-past i { background: var(--theme-on-primary, #000); }
+.ts-tick.is-on i { opacity: 0; }
+.ts-tick span { font-size: 0.7rem; font-weight: 700; color: var(--theme-text-muted, #94a3b8); font-variant-numeric: tabular-nums; }
+.ts-tick.is-on span { color: var(--theme-fg-strong, #fff); }
+.ts-range { position: relative; z-index: 1; }
+/* The site styles every range input with !important; this one draws its own track. */
+.ts-page input[type="range"].ts-range { background: none !important; background-image: none !important; height: 1.4rem !important; }
+.ts-tick { z-index: 2; pointer-events: none; }
+.ts-tick span { pointer-events: auto; }
 .ts-btn.is-on { color: var(--theme-on-primary, #000); background: var(--theme-primary, #fff); border-color: var(--theme-primary, #fff); }
 .ts-btn.is-sm { padding: 0.3rem 0.8rem; font-size: 0.7rem; }
 .ts-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
@@ -296,7 +346,9 @@
 .ts-stat + .ts-stat { border-left: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08); }
 .ts-stat b { font-size: 1.4rem; font-weight: 800; color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
 .ts-stat span { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--theme-text-muted, #94a3b8); }
-.ts-stats-actions { display: flex; justify-content: center; gap: 0.6rem; margin-top: 1.6rem; }
+.ts-stats-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.6rem; }
+.ts-rematch-note { min-height: 1.1rem; margin-top: 0.75rem; font-size: 0.8rem; font-weight: 700; color: var(--theme-text-muted, #94a3b8); }
+.ts-rematch-note.is-ask { color: var(--theme-primary, #fff); }
 @media (max-width: 700px) {
     .ts-page { padding: 0.6rem 1rem 1rem; }
     .ts-stats-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1rem; }
@@ -310,12 +362,15 @@
     var MARKUP = `
 <div class="ts-top">
     <div class="ts-title">
-        <a href="/minigames" data-spa-link class="ts-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Minigames</a>
+        <a href="/minigames" data-spa-link class="ts-back" id="ts-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span id="ts-back-label">Minigames</span></a>
         <h1>Type Shooter</h1>
     </div>
     <div id="ts-hud-mid" class="ts-hud-mid" hidden>
         <div id="ts-score" class="ts-score">0</div>
-        <div id="ts-level" class="ts-level">Level 1</div>
+        <div class="ts-level-row">
+            <span id="ts-level" class="ts-level">Level 1</span>
+            <span id="ts-lvbar" class="ts-lvbar" role="progressbar" aria-label="Progress to the next level" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+        </div>
     </div>
     <div id="ts-hud-right" class="ts-hud-right" hidden>
         <span id="ts-coins" class="ts-coins" title="Coins this run"></span>
@@ -325,7 +380,6 @@
 </div>
 <div id="ts-intro" class="ts-view ts-intro">
     <h2>Smash them before you roll past</h2>
-    <ul id="ts-rules" class="ts-rules"></ul>
     <div class="ts-modes">
         <button type="button" class="ts-mode" id="ts-solo" title="Solo (Enter)">
             <span class="ts-mode-btn glass-panel"><span class="material-symbols-outlined" aria-hidden="true">person</span></span>
@@ -336,6 +390,7 @@
             <span class="ts-mode-label">2-player</span>
         </button>
     </div>
+    <div id="ts-rules" class="ts-guide"></div>
 </div>
 <div id="ts-game" class="ts-view" hidden>
     <div id="ts-field" class="ts-field">
@@ -357,8 +412,8 @@
         <p class="ts-box-sub">You both get the same shapes. Finish a word first to take its coins; every letter you type earns XP.
             Get ahead of your rival on a word and their balls bounce off yours.</p>
         <div class="ts-sec">
-            <div class="ts-sec-title">Coin goal</div>
-            <div id="ts-goals" class="ts-goals"></div>
+            <div class="ts-sec-title">Coin goal <span id="ts-goal-now" class="ts-goal-now"></span></div>
+            <div id="ts-goals" class="ts-slider"></div>
         </div>
         <div class="ts-sec ts-acts">
             <button type="button" class="ts-btn is-primary" data-act="random">Find a random player</button>
@@ -1038,6 +1093,13 @@
             wordsDone++;
         }
     }
+    // '\\': let go of the word you are on, to pick another (a power-up cube, say).
+    function dropWord() {
+        if (!target) return;
+        if (mode !== 'match') target.typed = 0;    // in a match your letters on it stay
+        target = null;
+        tone('triangle', 520, 330, 0.06, 0.04);
+    }
     function backspace() {
         if (!target) return;
         target.typed--;
@@ -1125,7 +1187,7 @@
         }
         renderHud();
     }
-    function shatterFx(s) {
+    function shatterFx(s, quiet) {
         var x = shapeX(s), y = shapeCY(s), h = shapeH(s.z);
         var pal = PAL[s.kind].css;
         var n = s.kind === 'orb' ? 56 : s.kind === 'dia' ? 44 : 34;
@@ -1140,7 +1202,7 @@
                 i % 4 === 0 ? T.whiteCss : pal[i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : 3]);
         }
         rings.push({ x: x, y: y, r: h * 0.2, max: h * 1.1, life: 1 });
-        soundShatter();
+        if (!quiet) soundShatter();
     }
     // Popups: "+1 XP" for every letter, "+5 (coin)" when a word is done.
     var popCount = 0;
@@ -1510,13 +1572,15 @@
         pctx.save();
         pctx.translate(0, jolt);
         // Cart: axle, tyres at each side, deck.
-        var deckW = Math.round(cannonW * 1.3);
+        var deckW = Math.round(cannonW * 1.05);
         var dx = Math.round(cx - deckW / 2);
         var tw = Math.max(3, Math.round(wheelR * 0.9));
+        var span = Math.round(cannonW * 0.72);        // between the tyres' inner edges
+        var lx = Math.round(cx - span / 2) - tw, rx = Math.round(cx + span / 2);
         pctx.fillStyle = pal[2];
-        pctx.fillRect(dx - tw, cannonY - 1, deckW + tw * 2, 2);
-        drawTyre(dx - tw - 1, cannonY - wheelR);
-        drawTyre(dx + deckW + 1, cannonY - wheelR);
+        pctx.fillRect(lx, cannonY - 1, rx + tw - lx, 2);
+        drawTyre(lx, cannonY - wheelR);
+        drawTyre(rx, cannonY - wheelR);
         pctx.fillStyle = pal[2];
         pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
         pctx.fillStyle = pal[1];
@@ -1673,6 +1737,7 @@
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
         clock = now;
+        if (view === 'intro') { drawIntro(now); return; }
         if (state !== 'paused') update(dt);
         draw();
         renderPower();
@@ -1701,11 +1766,18 @@
             el.coins.innerHTML = coinHtml(15) + '<span>' + (match.coins[me] + (match.bonus[me] || 0)) + '</span>';
             el.xp.innerHTML = '<span class="ts-xp-tag">XP</span><span>' + match.xp[me] + '</span>';
             el.lives.hidden = true;
+            el.lvbar.hidden = true;
             return;
         }
         el.lives.hidden = false;
         el.score.textContent = String(kills);
         el.level.textContent = 'Level ' + level;
+        var into = kills - (level - 1) * KILLS_PER_LEVEL;
+        var pct = Math.round(clamp(into / KILLS_PER_LEVEL, 0, 1) * 100);
+        el.lvbar.hidden = false;
+        el.lvbar.firstChild.style.width = pct + '%';
+        el.lvbar.setAttribute('aria-valuenow', String(pct));
+        el.lvbar.title = (KILLS_PER_LEVEL - into) + ' more to level ' + (level + 1);
         el.coins.innerHTML = coinHtml(15) + '<span>' + coins + '</span>';
         el.xp.innerHTML = '<span class="ts-xp-tag">XP</span><span>' + xp + '</span>';
         var heart = '<img alt="" src="' + heartIcon() + '" width="22" height="20"';
@@ -1734,17 +1806,94 @@
         el.stats.hidden = name !== 'stats';
         el.hudMid.hidden = name !== 'game';
         el.hudRight.hidden = name !== 'game';
-        if (name === 'game') startLoop(); else stopLoop();
+        // In a game or its results, the back link goes to the rules; on the rules, to Minigames.
+        var toRules = name !== 'intro';
+        el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
+        if (toRules) { el.back.setAttribute('href', '#rules'); el.back.removeAttribute('data-spa-link'); }
+        else { el.back.setAttribute('href', '/minigames'); el.back.setAttribute('data-spa-link', ''); }
+        if (name === 'game' || name === 'intro') startLoop(); else stopLoop();
+    }
+    // Back to the rules. Leaving an online match forfeits it (the rival wins).
+    function backToRules() {
+        if (match) leaveMatch();
+        else settleRun();
+        clearTimeout(overTimer);
+        target = null;
+        state = 'idle';
+        show('intro');
     }
     function renderRules() {
         var li = function (icon, html) { return '<li>' + icon + '<span>' + html + '</span></li>'; };
+        var shape = function (k, ph) {
+            return '<span class="ts-ico"><canvas width="24" height="24" data-k="' + k + '" data-ph="' + ph + '"></canvas></span>';
+        };
+        var pu = function (inner) { return '<span class="ts-pu">' + inner + '</span>'; };
+        var ms = function (name) { return '<span class="material-symbols-outlined" aria-hidden="true">' + name + '</span>'; };
+        var text = function (html) { return '<li><span>' + html + '</span></li>'; };
+        var key = function (k, what) { return '<kbd>' + k + '</kbd><span>' + what + '</span>'; };
         el.rules.innerHTML =
-            li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins') +
-            li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
-            li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
-            li('<i class="ts-cube-ico" style="margin:0 0.2rem"></i>', '<b>Green cubes</b>: power-ups. Type the word to grab one, Enter to use it.') +
-            li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cart rolls forward. A shape that reaches it crashes in and costs a heart.') +
-            li('', 'Every letter fires a ball and earns 1 XP; the last one shatters the glass. Tab restarts.');
+            '<section><h4>Shapes</h4><ul class="ts-rules">' +
+                li(shape('tri', 0.4), '<b>Triangles</b>: 3-4 letter words · 3 coins') +
+                li(shape('dia', 2.1), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
+                li(shape('orb', 4.2), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
+                li(shape('cube', 1.3), '<b>Green cubes</b>: faster than the rest. Type the word to grab a power-up.') +
+            '</ul></section>' +
+            '<section><h4>Power-ups</h4><ul class="ts-rules">' +
+                li(pu('2x'), '<b>2x coins</b> for 15 seconds') +
+                li(pu('XP'), '<b>2x XP</b> for 15 seconds') +
+                li(pu(ms('block')), '<b>Freeze rival</b>: their keys stop for 3 seconds (2-player)') +
+                li(pu(ms('all_inclusive')), '<b>Unlimited ammo</b>: your cannon clears the field by itself for 5 seconds') +
+            '</ul></section>' +
+            '<section><h4>How it works</h4><ul class="ts-rules is-text">' +
+                text('Your cart rolls forward once you start typing. Every letter fires a ball and earns <b>1 XP</b>; the last one shatters the shape and pays its coins.') +
+                text('A shape that reaches your cart crashes in and knocks you back. You have <b>3 hearts</b>.') +
+                text('Every ' + KILLS_PER_LEVEL + ' shapes is a new level: shapes come <b>faster and closer together</b>, and longer, harder words join in.') +
+                text('You hold one power-up at a time, and it is lost when the round ends.') +
+                text('<b>2-player</b>: you both get the same shapes. Finish a word first to take its coins; get ahead on a word and your rival\u2019s balls bounce off yours. First to the coin goal wins.') +
+            '</ul></section>' +
+            '<section><h4>Keys</h4><div class="ts-keys">' +
+                key('a-z', 'Type the word on a shape') +
+                key('Backspace', 'Take back a letter') +
+                key('\\', 'Drop the word you are on and pick another') +
+                key('Enter', 'Use your power-up') +
+                key('Esc', 'Pause (solo)') +
+                key('Tab', 'Restart (solo)') +
+            '</div></section>';
+    }
+    // The rules' shapes float and turn the way they do in the game.
+    function drawIntro(now) {
+        var list = el.rules.querySelectorAll('canvas[data-k]');
+        for (var i = 0; i < list.length; i++) {
+            var c = list[i], g = c.getContext('2d');
+            var k = c.dataset.k, ph = Number(c.dataset.ph) || 0;
+            var h = Math.round(c.height * 0.72);
+            g.imageSmoothingEnabled = false;
+            g.clearRect(0, 0, c.width, c.height);
+            var cx = c.width / 2, cy = c.height / 2 + Math.sin(now * 0.0017 + ph) * h * 0.09;
+            if (k === 'cube') {
+                cubeAt(g, cx, cy, h * 0.36, ph, 1);
+                continue;
+            }
+            var spin = 0.0013 * (ph > 3 ? -1 : 1), sx = 1, rot, spr;
+            if (k === 'orb') {
+                rot = now * spin;
+                spr = sprite('orb', h);
+            } else if (k === 'dia') {
+                rot = Math.sin(now * 0.0011 + ph) * 0.1;
+                spr = sprite('dia', h, gemFrame({ spin: spin, phase: ph }));
+            } else {
+                var co = Math.cos(now * spin + ph);
+                sx = (co < 0 ? -1 : 1) * (0.22 + 0.78 * Math.abs(co));
+                rot = Math.sin(now * 0.0011 + ph) * 0.12;
+                spr = sprite('tri', h);
+            }
+            g.save();
+            g.translate(Math.round(cx), Math.round(cy));
+            g.rotate(rot);
+            g.scale(sx, 1);
+            g.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+            g.restore();
+        }
     }
 
     // ── Start / restart ──
@@ -1771,7 +1920,7 @@
         ensureLists();
         renderHud();
         state = 'wait';
-        setHint('Start typing to roll · Esc to pause · Tab to restart');
+        setHint('Start typing to roll · \\ drops a word · Esc to pause · Tab to restart');
     }
     function startRun() {
         settleRun();
@@ -1910,7 +2059,7 @@
 
     // ── Input ──
     function isTypingTarget(t) {
-        return !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+        return !!(t && t.closest && t.closest('input:not([type="range"]), textarea, select, [contenteditable="true"], [contenteditable=""]'));
     }
     function onKey(e) {
         if (!el || isTypingTarget(e.target)) return;
@@ -1951,6 +2100,11 @@
         if (e.key === 'Enter') {
             e.preventDefault();
             usePower();
+            return;
+        }
+        if (e.key === '\\') {
+            e.preventDefault();
+            if (state === 'run') dropWord();
             return;
         }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
@@ -2109,6 +2263,7 @@
             match.goal = room.goal || match.goal;
             var rival = room.players && room.players[1 - match.me];
             if (rival && rival.name) match.oppName = rival.name;
+            if (rival && rival.userId) match.oppUserId = rival.userId;
             match.list = Array.isArray(room.shapes) ? room.shapes : [];
             match.st = room.st || {};
             if (room.bonus) match.bonus = room.bonus.slice();
@@ -2133,6 +2288,7 @@
     function onShooterReady(info) {
         if (!info || !info.roomId) return;
         if (match && match.roomId === info.roomId) return;
+        if (match && match.rematch) match.rematch.done = true;
         window.__usertypoShooterMatch = null;
         joinOnline(info);
     }
@@ -2141,6 +2297,9 @@
         if (!match) return;
         var m = mp(), cur = match;
         settleMatch();
+        if (cur.online && m && cur.ended && cur.oppUserId && cur.rematch && !cur.rematch.done && !cur.rematch.off) {
+            m.shooterRequest('shooter:rematch-cancel', { withUserId: cur.oppUserId }).catch(function () { /* ignore */ });
+        }
         if (cur.online && m) {
             if (!cur.ended) {
                 m.shooterRequest('shooter:leave', { roomId: cur.roomId }).catch(function () { /* ignore */ })
@@ -2154,16 +2313,46 @@
         target = null;
         if (!quiet && el) resize();
     }
+    // Rematch: at once against the bot; online, once both players press it.
     function again() {
         if (!match) { startRun(); return; }
-        var goal = match.goal, bot = !!match.bot;
-        leaveMatch();
-        if (bot) startBotMatch(goal);
-        else {
-            state = 'idle';
-            show('intro');
-            openDuo();
+        var goal = match.goal;
+        if (match.bot) {
+            leaveMatch();
+            startBotMatch(goal);
+            return;
         }
+        var r = match.rematch, m = mp();
+        if (!match.online || !r || r.off || r.me || !m) return;
+        r.me = true;
+        renderRematch();
+        var cur = match;
+        m.shooterRequest('shooter:rematch', { withUserId: match.oppUserId, goal: goal }).catch(function (err) {
+            console.warn('[type-shooter] rematch', err);
+            if (match !== cur) return;
+            r.me = false;
+            r.off = true;
+            renderRematch('Could not ask for a rematch');
+        });
+    }
+    function newMatch() {
+        leaveMatch();
+        state = 'idle';
+        show('intro');
+        openDuo();
+    }
+    function renderRematch(note) {
+        if (!el || !match || view !== 'stats') return;
+        var btn = el.stats.querySelector('#ts-rematch'), box = el.stats.querySelector('#ts-rematch-note');
+        var r = match.rematch;
+        if (!btn || !box || !r || !match.online) return;
+        var name = esc(match.oppName);
+        btn.disabled = r.off || r.me;
+        btn.innerHTML = r.me && !r.off ? 'Waiting for ' + name + '\u2026' : 'Rematch <kbd>Enter</kbd>';
+        box.className = 'ts-rematch-note' + (r.opp && !r.me && !r.off ? ' is-ask' : '');
+        box.textContent = note || (r.off ? match.oppName + ' left · no rematch'
+            : r.opp && !r.me ? match.oppName + ' wants a rematch'
+            : r.me ? 'The rematch starts when ' + match.oppName + ' presses it too' : '');
     }
 
     // ── The field during a match ──
@@ -2259,7 +2448,7 @@
         if (s.gone) return;
         s.gone = true;
         var x = shapeX(s), y = shapeCY(s);
-        shatterFx(s);
+        shatterFx(s, s.by !== meIdx());     // the shatter sound is only for your own blasts
         if (s.kind === 'cube') {
             if (s.power >= 0) popAt(x, y, esc(POWERS[s.power].name), s.by === meIdx() ? 'is-power' : 'is-opp', 1150);
         } else if (s.pop) {
@@ -2500,6 +2689,7 @@
         if (res.bonus) match.bonus = res.bonus.slice();
         held = -1;
         fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };
+        match.rematch = { me: false, opp: false, off: !match.online ? false : !match.oppUserId, done: false };
         renderHud();
         var me = match.me;
         state = 'over';
@@ -2551,11 +2741,14 @@
                 stat(wordsDone, 'Words won') + stat(match.letters[me] || correctKeys, 'Letters') +
             '</div>' +
             '<div class="ts-stats-actions">' +
-                '<button type="button" class="ts-btn is-primary" data-act="again">' + (match.bot ? 'Rematch' : 'New match') + ' <kbd>Enter</kbd></button>' +
+                '<button type="button" class="ts-btn is-primary" data-act="again" id="ts-rematch">Rematch <kbd>Enter</kbd></button>' +
+                (match.online ? '<button type="button" class="ts-btn" data-act="new">New match</button>' : '') +
                 '<button type="button" class="ts-btn" data-act="menu">Back</button>' +
-            '</div>';
+            '</div>' +
+            (match.online ? '<div class="ts-rematch-note" id="ts-rematch-note" aria-live="polite"></div>' : '');
         state = 'idle';
         show('stats');
+        renderRematch();
         settleMatch().then(function (res) {
             var box = el && el.stats.querySelector('#ts-rewards');
             if (!box) return;
@@ -2580,11 +2773,35 @@
     function closeDuo() {
         if (el && el.duo) el.duo.hidden = true;
     }
+    // The coin goal: a slider that stops on the fixed goals, with a point for each.
     function renderGoals() {
-        el.goals.innerHTML = GOALS.map(function (g) {
-            return '<button type="button" class="ts-btn is-sm' + (g === duoGoal ? ' is-on' : '') + '" data-goal="' + g + '">' +
-                coinHtml(13) + g + '</button>';
-        }).join('');
+        var i = Math.max(0, GOALS.indexOf(duoGoal)), last = GOALS.length - 1;
+        if (!el.goals.firstChild) {
+            el.goals.innerHTML = '<input type="range" class="ts-range" id="ts-goal-range" min="0" max="' + last + '" step="1" aria-label="Coin goal">' +
+                GOALS.map(function (g, j) {
+                    return '<button type="button" class="ts-tick" data-goal="' + g + '" tabindex="-1" ' +
+                        'style="left:calc(0.55rem + (100% - 1.1rem) * ' + (j / last) + ')"><i></i><span>' + g + '</span></button>';
+                }).join('');
+            el.goals.firstChild.addEventListener('input', function (e) {
+                setGoal(GOALS[Number(e.target.value)] || 100);
+            });
+        }
+        var range = el.goals.firstChild;
+        range.value = String(i);
+        range.style.setProperty('--p', 'calc(0.55rem + (100% - 1.1rem) * ' + (i / last) + ')');
+        range.setAttribute('aria-valuetext', duoGoal + ' coins');
+        el.goals.querySelectorAll('.ts-tick').forEach(function (t, j) {
+            t.classList.toggle('is-on', j === i);
+            t.classList.toggle('is-past', j < i);
+        });
+        el.goalNow.innerHTML = coinHtml(13) + duoGoal;
+    }
+    function setGoal(g) {
+        duoGoal = g;
+        var b = loadBest();
+        b.goal = duoGoal;
+        try { localStorage.setItem(STORE_KEY, JSON.stringify(b)); } catch (err) { /* ignore */ }
+        renderGoals();
     }
     function renderOpen(note) {
         if (!el) return;
@@ -2647,11 +2864,7 @@
         if (e.target === el.duo) { closeDuo(); return; }
         var goalBtn = e.target.closest('[data-goal]');
         if (goalBtn) {
-            duoGoal = Number(goalBtn.dataset.goal) || 100;
-            var b = loadBest();
-            b.goal = duoGoal;
-            try { localStorage.setItem(STORE_KEY, JSON.stringify(b)); } catch (err) { /* ignore */ }
-            renderGoals();
+            setGoal(Number(goalBtn.dataset.goal) || 100);
             return;
         }
         var btn = e.target.closest('[data-act]');
@@ -2835,12 +3048,8 @@
     // A green cube that turns in 3D.
     var CUBE_V = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
     var CUBE_F = [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [4, 5, 1, 0], [3, 2, 6, 7]];
-    function drawCube(s) {
-        var a = shapeAlpha(s);
-        if (a <= 0) return;
-        var h = shapeH(s.z) * 0.78, cx = shapeX(s), cy = shapeCY(s);
-        var r = h * 0.5;
-        var ay = clock * 0.0024 + s.phase, ax = 0.5 + Math.sin(clock * 0.0013 + s.phase) * 0.15;
+    function cubeAt(g, cx, cy, r, phase, a) {
+        var ay = clock * 0.0024 + phase, ax = 0.5 + Math.sin(clock * 0.0013 + phase) * 0.15;
         var cyA = Math.cos(ay), syA = Math.sin(ay), cxA = Math.cos(ax), sxA = Math.sin(ax);
         var P = CUBE_V.map(function (v) {
             var x = v[0] * cyA + v[2] * syA, z = -v[0] * syA + v[2] * cyA;
@@ -2849,27 +3058,35 @@
             return [cx + x * r, cy + y * r, z];
         });
         var pal = PAL.cube.css;
-        pctx.globalAlpha = a * 0.3;
-        pctx.fillStyle = T.ground;
-        var sw = Math.max(2, Math.round(h * 0.7));
-        pctx.fillRect(Math.round(cx - sw / 2), Math.round(rowY(s.z, 0)), sw, 1);
-        pctx.globalAlpha = a;
+        g.globalAlpha = a;
         for (var f = 0; f < CUBE_F.length; f++) {
             var q = CUBE_F[f];
             var p0 = P[q[0]], p1 = P[q[1]], p2 = P[q[2]];
             var cross = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
             if (cross <= 0) continue;                  // facing away
             var nz = (p0[2] + p1[2] + p2[2] + P[q[3]][2]) / 4;
-            pctx.fillStyle = f === 4 ? pal[3] : nz < -0.3 ? pal[1] : pal[0];
-            pctx.beginPath();
-            pctx.moveTo(Math.round(p0[0]), Math.round(p0[1]));
-            for (var k = 1; k < 4; k++) pctx.lineTo(Math.round(P[q[k]][0]), Math.round(P[q[k]][1]));
-            pctx.closePath();
-            pctx.fill();
-            pctx.strokeStyle = pal[2];
-            pctx.lineWidth = 1;
-            pctx.stroke();
+            g.fillStyle = f === 4 ? pal[3] : nz < -0.3 ? pal[1] : pal[0];
+            g.beginPath();
+            g.moveTo(Math.round(p0[0]), Math.round(p0[1]));
+            for (var k = 1; k < 4; k++) g.lineTo(Math.round(P[q[k]][0]), Math.round(P[q[k]][1]));
+            g.closePath();
+            g.fill();
+            g.strokeStyle = pal[2];
+            g.lineWidth = 1;
+            g.stroke();
         }
+        g.globalAlpha = 1;
+    }
+    function drawCube(s) {
+        var a = shapeAlpha(s);
+        if (a <= 0) return;
+        var h = shapeH(s.z) * 0.78, cx = shapeX(s), cy = shapeCY(s);
+        var r = h * 0.5;
+        pctx.globalAlpha = a * 0.3;
+        pctx.fillStyle = T.ground;
+        var sw = Math.max(2, Math.round(h * 0.7));
+        pctx.fillRect(Math.round(cx - sw / 2), Math.round(rowY(s.z, 0)), sw, 1);
+        cubeAt(pctx, cx, cy, r, s.phase, a);
         if (s.cracks.length) {
             pctx.fillStyle = T.whiteCss;
             for (var c = 0; c < s.cracks.length; c++) {
@@ -2877,6 +3094,7 @@
                 pctx.fillRect(Math.round(cx + seg[2] * h * 0.6), Math.round(cy + seg[3] * h * 0.6), 1, 1);
             }
         }
+        pctx.globalAlpha = a;
         if (s === target) {
             pctx.fillStyle = (clock / 120 | 0) % 2 ? T.cubeCss : T.strongCss;
             var hw = Math.ceil(r * 1.6) + 2;
@@ -3064,6 +3282,7 @@
             hudMid: q('ts-hud-mid'), hudRight: q('ts-hud-right'),
             score: q('ts-score'), level: q('ts-level'), coins: q('ts-coins'), xp: q('ts-xp'), lives: q('ts-lives'),
             pops: q('ts-pops'), power: q('ts-power'),
+            back: q('ts-back'), backLabel: q('ts-back-label'), lvbar: q('ts-lvbar'), goalNow: q('ts-goal-now'),
         };
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
@@ -3081,6 +3300,7 @@
             if (!btn) return;
             if (btn.dataset.act === 'retry') startRun();
             else if (btn.dataset.act === 'again') again();
+            else if (btn.dataset.act === 'new') newMatch();
             else {
                 if (mode === 'match') leaveMatch();
                 state = 'idle';
@@ -3091,6 +3311,23 @@
             window.addEventListener('usertypo:multiplayer:' + name, function (e) { if (el) fn(e.detail); }, { signal: signal });
         };
         onMp('shooter-ready', onShooterReady);
+        onMp('shooter-rematch-ask', function (d) {
+            if (!match || !match.ended || !match.rematch || !d || d.fromUserId !== match.oppUserId) return;
+            match.rematch.opp = true;
+            renderRematch();
+        });
+        onMp('shooter-rematch-off', function (d) {
+            if (!match || !match.ended || !match.rematch || !d || d.fromUserId !== match.oppUserId) return;
+            match.rematch.off = true;
+            match.rematch.me = false;
+            renderRematch();
+        });
+        el.back.addEventListener('click', function (e) {
+            if (view === 'intro') return;
+            e.preventDefault();
+            e.stopPropagation();
+            backToRules();
+        }, { signal: signal });
         onMp('shooter-start', function (d) {
             if (!match || !match.online || !d) return;
             match.startPerf = performance.now() + (Number(d.startAt) - Number(d.serverNow));
@@ -3202,6 +3439,7 @@
                 result: match.result,
             } : null,
             waiting: waiting, held: held, fx: fx, bonus: match ? match.bonus : null,
+            rematch: match ? match.rematch : null, view: view,
             rf: match ? { held: match.rf.held, bonus: match.rf.bonus } : null,
             shapes: shapes.map(function (s) {
                 return {
