@@ -388,6 +388,12 @@
         socket.emit('shooter:key', [String(roomId), shapeId, count]);
     }
 
+    /** Use the held power-up (the result comes back as shooter:used). */
+    function shooterUse(roomId) {
+        if (!socket || !roomId) return;
+        socket.emit('shooter:use', [String(roomId)]);
+    }
+
     function shooterLeaveSocket() {
         if (socket && typeof socket.closeRace === 'function') socket.closeRace();
     }
@@ -587,7 +593,8 @@
             dispatch('shooter-ready', match);
         });
         ['shooter:listings', 'shooter:declined', 'shooter:expired', 'shooter:start', 'shooter:prog',
-            'shooter:reject', 'shooter:clash', 'shooter:end'].forEach(function (name) {
+            'shooter:reject', 'shooter:clash', 'shooter:end', 'shooter:cube', 'shooter:cprog', 'shooter:power',
+            'shooter:used'].forEach(function (name) {
             activeSocket.on(name, function (payload) {
                 dispatch(name.replace(':', '-'), payload);
             });
@@ -819,7 +826,7 @@
         if (window.usertypoMultiplayerCf) return Promise.resolve();
         return new Promise(function (resolve, reject) {
             var script = document.createElement('script');
-            script.src = '/js/api/multiplayer-cf-transport.js?v=14';
+            script.src = '/js/api/multiplayer-cf-transport.js?v=15';
             script.async = true;
             script.onload = function () {
                 if (window.usertypoMultiplayerCf) resolve();
@@ -1410,6 +1417,7 @@
         getSocket: function () { return socket; },
         shooterRequest: shooterRequest,
         shooterKey: shooterKey,
+        shooterUse: shooterUse,
         shooterLeaveSocket: shooterLeaveSocket,
         getReadyState: function () { return readyState; },
         getAvailability: getAvailability,

@@ -12,8 +12,12 @@
  *  - the first to type on a shape leads it; if the other player then gets
  *    strictly ahead, they take the lead and the old leader is blocked on that
  *    shape (their further balls collide with the new leader's balls);
- *  - finishing the word blasts the shape: its coins go to that player, and
- *    both players get 1 XP per letter they had typed on it;
+ *  - every accepted letter is 1 XP (2 with the 2x XP power-up);
+ *  - finishing the word blasts the shape: its coins go to that player (with
+ *    2x coins, the same again as bonus coins that do not count toward the goal);
+ *  - green power-up cubes (ids from CUBE_BASE) come now and then while at
+ *    least one player has a free slot; the first to type a cube's word gets a
+ *    random power-up, used with `shooter:use`;
  *  - the first player to reach the goal wins. After SHOOTER_CAP_MS the one
  *    with more coins wins (a tie is a draw).
  *
@@ -33,6 +37,11 @@ export const SHOOTER_INVITE_TTL_MS = 60_000;
 export const SHOOTER_JOIN_TTL_MS = 60_000;
 
 const KIND_COINS: Record<ShapeKind, number> = { tri: 3, dia: 5, orb: 8 };
+
+export const CUBE_BASE = 100000;
+export const CUBE_SPEED = 0.42;           // world units per second
+/** 0: 2x coins, 1: 2x XP, 2: freeze the rival, 3: unlimited ammo (client side). */
+export const POWER_MS = [15000, 15000, 3000, 5000];
 const KIND_LEN: Record<ShapeKind, [number, number]> = { tri: [3, 4], dia: [5, 6], orb: [7, 14] };
 
 /** World units per level: the cart levels up every LEVEL_SPAN it rolls. */
@@ -80,6 +89,22 @@ export interface ShooterShapeState {
   by: number;              // -1 not blasted, else who blasted it
 }
 
+export interface ShooterCube {
+  id: number;
+  word: string;
+  row: number;
+  wx: number;
+  t: number;               // ms after the start when it appeared at the far end
+  prog: [number, number];
+  by: number;
+}
+
+export interface PlayerFx {
+  coins2: number;          // until (epoch ms)
+  xp2: number;
+  frozen: number;
+}
+
 export interface ShooterPlayer {
   userId: string;
   name: string;
@@ -100,6 +125,11 @@ export interface ShooterRoom {
   coins: [number, number];
   xp: [number, number];
   letters: [number, number];
+  bonus: [number, number];
+  held: [number, number];  // power-up held, -1 none
+  fx: [PlayerFx, PlayerFx];
+  cubes: Record<number, ShooterCube>;
+  cubeSeq: number;
   winner: number;          // -1 draw / none
   reason: string;
 }
@@ -181,18 +211,107 @@ export function createShooterRoom(id: string, goal: number, players: [ShooterPla
     coins: [0, 0],
     xp: [0, 0],
     letters: [0, 0],
+    bonus: [0, 0],
+    held: [-1, -1],
+    fx: [{ coins2: 0, xp2: 0, frozen: 0 }, { coins2: 0, xp2: 0, frozen: 0 }],
+    cubes: {},
+    cubeSeq: 0,
     winner: -1,
     reason: '',
   };
 }
 
+function cubeZ(room: ShooterRoom, cube: ShooterCube, now: number): number {
+  return FADE_FAR - ((now - room.startAt) - cube.t) / 1000 * CUBE_SPEED;
+}
+
+/** A new cube if someone has a free slot, with a word whose first letter is not on screen. */
+export function spawnCube(room: ShooterRoom, now: number): ShooterCube | null {
+  if (room.held[0] >= 0 && room.held[1] >= 0) return null;
+  for (const [k, c] of Object.entries(room.cubes)) {
+    if (c.by >= 0 || cubeZ(room, c, now) < -0.5) delete room.cubes[Number(k)];
+  }
+  const ms = now - room.startAt;
+  const cam = camAt(ms);
+  const avoid = new Set<string>();
+  for (const s of room.shapes) {
+    const z = s.wz - cam;
+    if (z > -0.1 && z < FADE_FAR + 0.8) avoid.add(s.word[0]);
+  }
+  for (const c of Object.values(room.cubes)) avoid.add(c.word[0]);
+  let word = '';
+  for (let i = 0; i < 80 && !word; i += 1) {
+    const w = room.shapes[Math.floor(Math.random() * room.shapes.length)]?.word || '';
+    if (w.length >= 3 && w.length <= 5 && !avoid.has(w[0])) word = w;
+  }
+  if (!word) return null;
+  room.cubeSeq += 1;
+  const cube: ShooterCube = {
+    id: CUBE_BASE + room.cubeSeq,
+    word,
+    row: Math.floor(Math.random() * 3),
+    wx: Math.round((Math.random() * 1.5 - 0.75) * 1000) / 1000,
+    t: ms,
+    prog: [0, 0],
+    by: -1,
+  };
+  room.cubes[cube.id] = cube;
+  return cube;
+}
+
+export function liveCubes(room: ShooterRoom, now: number) {
+  return Object.values(room.cubes)
+    .filter((c) => c.by < 0 && cubeZ(room, c, now) > -0.25)
+    .map((c) => ({ id: c.id, word: c.word, row: c.row, wx: c.wx, t: c.t, prog: c.prog }));
+}
+
+/** Player p uses their power-up. */
+export function usePower(room: ShooterRoom, p: number, now: number): { type: number; ms: number } | null {
+  if (room.state !== 'running' || now < room.startAt) return null;
+  const type = room.held[p];
+  if (type < 0) return null;
+  room.held[p] = -1;
+  const ms = POWER_MS[type] || 0;
+  if (type === 0) room.fx[p].coins2 = now + ms;
+  else if (type === 1) room.fx[p].xp2 = now + ms;
+  else if (type === 2) room.fx[1 - p].frozen = now + ms;
+  return { type, ms };
+}
+
 export type KeyResult =
   | { ok: false; reason: string; prog?: number; blocked?: boolean }
-  | { ok: true; count: number; leader: number; blockedNow: number; blasted: boolean; finished: boolean };
+  | {
+    ok: true; count: number; leader: number; blockedNow: number; blasted: boolean; finished: boolean;
+    cube?: boolean; taken?: boolean; power?: number;
+  };
+
+function applyCubeKey(room: ShooterRoom, p: number, id: number, count: number, now: number): KeyResult {
+  const cube = room.cubes[id];
+  if (!cube) return { ok: false, reason: 'no_shape' };
+  if (cube.by >= 0) return { ok: false, reason: 'gone', prog: cube.prog[p] };
+  if (room.held[p] >= 0) return { ok: false, reason: 'full', prog: cube.prog[p] };
+  const z = cubeZ(room, cube, now);
+  if (z > FADE_FAR + 0.15 || z < -0.25) return { ok: false, reason: 'out_of_reach', prog: cube.prog[p] };
+  if (count !== cube.prog[p] + 1 || count > cube.word.length) return { ok: false, reason: 'seq', prog: cube.prog[p] };
+  cube.prog[p] = count;
+  room.letters[p] += 1;
+  room.xp[p] += now < room.fx[p].xp2 ? 2 : 1;
+  let taken = false;
+  let power = -1;
+  if (count >= cube.word.length) {
+    taken = true;
+    cube.by = p;
+    power = Math.floor(Math.random() * POWER_MS.length);
+    room.held[p] = power;
+  }
+  return { ok: true, count, leader: -1, blockedNow: -1, blasted: false, finished: false, cube: true, taken, power };
+}
 
 /** One correct letter from player `p` on shape `shapeId`, now at `count` letters. */
 export function applyKey(room: ShooterRoom, p: number, shapeId: number, count: number, now: number): KeyResult {
   if (room.state !== 'running' || now < room.startAt) return { ok: false, reason: 'not_running' };
+  if (now < room.fx[p].frozen) return { ok: false, reason: 'frozen', prog: room.st[shapeId]?.prog[p] ?? 0 };
+  if (shapeId >= CUBE_BASE) return applyCubeKey(room, p, shapeId, count, now);
   const shape = room.shapes[shapeId];
   if (!shape) return { ok: false, reason: 'no_shape' };
   let st = room.st[shapeId];
@@ -209,6 +328,7 @@ export function applyKey(room: ShooterRoom, p: number, shapeId: number, count: n
 
   st.prog[p] = count;
   room.letters[p] += 1;
+  room.xp[p] += now < room.fx[p].xp2 ? 2 : 1;
   const q = 1 - p;
   let blockedNow = -1;
   if (st.leader < 0) st.leader = p;
@@ -223,8 +343,8 @@ export function applyKey(room: ShooterRoom, p: number, shapeId: number, count: n
     blasted = true;
     st.by = p;
     room.coins[p] += KIND_COINS[shape.kind];
-    room.xp[0] += st.prog[0];
-    room.xp[1] += st.prog[1];
+    // 2x coins: the extra goes to the wallet, not toward the goal.
+    if (now < room.fx[p].coins2) room.bonus[p] += KIND_COINS[shape.kind];
     if (room.coins[p] >= room.goal) {
       finishShooter(room, p, 'goal');
       finished = true;
@@ -253,6 +373,7 @@ export function endPayload(room: ShooterRoom) {
     reason: room.reason,
     coins: room.coins,
     xp: room.xp,
+    bonus: room.bonus,
     letters: room.letters,
     goal: room.goal,
   };

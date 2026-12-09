@@ -35,7 +35,7 @@
         if (e === 'race:rematch') return false;
         if (e.indexOf('match:') === 0 || e.indexOf('race:') === 0) return true;
         // Type Shooter: in-match events go to the match DO; the rest (host, invite…) to the lobby.
-        if (e === 'shooter:join' || e === 'shooter:leave' || e === 'shooter:key') return true;
+        if (e === 'shooter:join' || e === 'shooter:leave' || e === 'shooter:key' || e === 'shooter:use') return true;
         return e === 'room:ready'
             || e === 'room:update-config'
             || e === 'room:add-bot'

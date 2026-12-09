@@ -97,8 +97,9 @@ two round buttons, Solo and 2-player.
   muzzle so it reads as pointing ahead.
 - Triangle: 3-4 letter word, 3 coins and 3 XP. Diamond (always blue, a faceted gem
   that turns in 3D; `buildGem` pre-draws its turn steps per size): 5-6
-  letters, 5 coins and 5 XP. Spiky orb: 7+ letters, 8 coins and 8 XP. Each blast
-  floats a "+N coin / +N XP" popup up from the shape.
+  letters, 5 coins. Spiky orb: 7+ letters, 8 coins. Every correct letter is
+  1 XP and floats a "+1 XP" up from the shape; the coins float up when the
+  word is done (popups fade in as they rise, then fade out).
 - Every correct letter fires a ball that cracks the glass; the last letter's
   ball shatters it into spinning shards.
 - Words: only the home page's English lists. Levels 1-2 use `english`, then
@@ -112,9 +113,9 @@ two round buttons, Solo and 2-player.
   blasts the shapes come closer together, the cart speeds up a little, and
   longer words show up more. Level 1 is mostly triangles.
 - 3 hearts. A shape that gets close (`IMPACT_Z`) flies into the cart and
-  crashes: shards, a red flash, the cart blinks red and shakes, and a heart is
-  lost. Then the cart rolls back until the nearest shape is 0.72 away and waits
-  until the player types. Tab rolls quickly a long way back (at least
+  crashes: shards, the cart blinks red, dips and the field shakes, and a heart
+  is lost. The hit knocks the cart back (fast, then slowing; at least 0.25)
+  until the nearest shape is 0.72 away, and it waits until the player types. Tab rolls quickly a long way back (at least
   `REWIND_BACK`; the shapes fade out in the distance) and starts again. Esc
   pauses.
 - Plain canvas, no Phaser: sprites are rasterised once per size into a cache and
@@ -122,6 +123,24 @@ two round buttons, Solo and 2-player.
   full-resolution canvas on top. Shards live in typed arrays.
 - `usertypoTypeShooter.peek()` in the console returns a read-only snapshot of
   the run (state, level, lives, shapes, match) for debugging.
+
+### Power-ups
+
+- Green cubes come now and then (solo: every 15-28 s of play while you hold
+  none). They move toward the cart faster than the shapes (`CUBE_SPEED`); a
+  cube that gets through just vanishes. Type its word to grab a random
+  power-up; you hold one at a time and use it with Enter. It is lost when the
+  run or match ends.
+- 2x coins (15 s), 2x XP (15 s), Freeze rival (3 s, 2-player only: their keys
+  are refused and their cart turns icy), Unlimited ammo (5 s: the cannon types
+  the nearest shapes by itself, one ball every 55 ms; these keys don't count
+  for WPM).
+- In a match, 2x coins pays the extra as bonus coins: they go to your wallet
+  but not toward the goal. Cubes come only while at least one player has a
+  free slot, so the other player can still get one; a player holding a
+  power-up can't type a cube.
+- The strip in the field's top-left shows what you hold, what is running and
+  whether the rival holds one.
 
 ### 2-player (shared field race)
 
@@ -134,8 +153,8 @@ two round buttons, Solo and 2-player.
 - Both carts roll side by side through the same shapes (twice as dense as
   solo, `gapFor`), at a speed set by time since the start (`camAt`), so both
   players see the same field. No hearts: a shape nobody finishes bumps off.
-- Finishing a word blasts the shape: its coins go to whoever finished it, and
-  both players get 1 XP per letter they typed on it. First to the goal wins;
+- Finishing a word blasts the shape: its coins go to whoever finished it.
+  Every accepted letter is 1 XP for whoever typed it. First to the goal wins;
   after 5 minutes, more coins wins.
 - Sabotage: the first to type on a shape leads it. If the other player gets
   strictly ahead on it, they take the lead and the old leader is shut out of

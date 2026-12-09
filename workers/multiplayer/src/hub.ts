@@ -30,7 +30,10 @@ import {
   endPayload,
   finishByTime,
   finishShooter,
+  liveCubes,
   normalizeGoal,
+  spawnCube,
+  usePower,
   type ShooterPlayer,
   type ShooterRoom,
 } from './shooter';
@@ -4541,6 +4544,7 @@ export class MultiplayerHub implements DurableObject {
       room.state = 'running';
       room.startAt = now + SHOOTER_COUNTDOWN_MS;
       this.scheduleAlarm(SHOOTER_COUNTDOWN_MS + SHOOTER_CAP_MS, { kind: 'shooter-time-up', roomId: room.id });
+      this.scheduleAlarm(SHOOTER_COUNTDOWN_MS + 9000 + Math.random() * 6000, { kind: 'shooter-cube', roomId: room.id });
       this.emitShooter(room, 'shooter:start', { startAt: room.startAt, serverNow: now });
     }
     safeAck(ws, reqId, {
@@ -4550,6 +4554,7 @@ export class MultiplayerHub implements DurableObject {
       room: {
         id: room.id, goal: room.goal, players: room.players, state: room.state, startAt: room.startAt,
         shapes: room.shapes, st: room.st, coins: room.coins, xp: room.xp,
+        bonus: room.bonus, held: room.held, cubes: liveCubes(room, now),
       },
     });
     await this.persist();
@@ -4599,10 +4604,19 @@ export class MultiplayerHub implements DurableObject {
       if (r.reason === 'blocked') this.emitShooter(room, 'shooter:clash', [shapeId, p]);
       return;
     }
-    // [shapeId, player, count, leader, blockedPlayer, blasted, coins0, coins1, xp0, xp1]
+    if (r.cube) {
+      // [cubeId, player, count, xp0, xp1], then [player, powerType, cubeId] when grabbed.
+      this.emitShooter(room, 'shooter:cprog', [shapeId, p, r.count, room.xp[0], room.xp[1]]);
+      if (r.taken) {
+        this.emitShooter(room, 'shooter:power', [p, r.power, shapeId]);
+        await this.persist();
+      }
+      return;
+    }
+    // [shapeId, player, count, leader, blockedPlayer, blasted, coins0, coins1, xp0, xp1, bonus0, bonus1]
     this.emitShooter(room, 'shooter:prog', [
       shapeId, p, r.count, r.leader, r.blockedNow, r.blasted ? 1 : 0,
-      room.coins[0], room.coins[1], room.xp[0], room.xp[1],
+      room.coins[0], room.coins[1], room.xp[0], room.xp[1], room.bonus[0], room.bonus[1],
     ]);
     if (r.finished) await this.endShooter(room);
     else if (r.blasted) await this.persist();
@@ -4633,6 +4647,15 @@ export class MultiplayerHub implements DurableObject {
         finishShooter(room, room.joined[0] && !room.joined[1] ? 0 : room.joined[1] && !room.joined[0] ? 1 : -1, 'no_show');
         await this.endShooter(room);
       }
+    } else if (payload.kind === 'shooter-cube') {
+      if (room.state !== 'running') return;
+      const cube = spawnCube(room, Date.now());
+      if (cube) {
+        this.emitShooter(room, 'shooter:cube', { id: cube.id, word: cube.word, row: cube.row, wx: cube.wx, t: cube.t });
+      }
+      const next = cube ? 12000 + Math.random() * 10000 : 4000;
+      this.scheduleAlarm(next, { kind: 'shooter-cube', roomId: room.id });
+      await this.persist();
     } else if (payload.kind === 'shooter-time-up') {
       if (room.state === 'running') {
         finishByTime(room);
@@ -4656,6 +4679,20 @@ export class MultiplayerHub implements DurableObject {
   private async handleEmit(_ws: WebSocket, userId: string, event: string, payload: unknown) {
     if (event === 'shooter:key') {
       await this.shooterKey(_ws, userId, payload);
+      return;
+    }
+    if (event === 'shooter:use') {
+      if (this.role !== 'race') return;
+      const room = this.shooterRooms.get(this.boundRoomId);
+      if (!room) return;
+      const p = room.players.findIndex((pl) => pl.userId === userId);
+      if (p < 0) return;
+      const used = usePower(room, p, Date.now());
+      if (used) {
+        // [player, powerType, ms]
+        this.emitShooter(room, 'shooter:used', [p, used.type, used.ms]);
+        await this.persist();
+      }
       return;
     }
     if (event !== 'race:cursor') return;

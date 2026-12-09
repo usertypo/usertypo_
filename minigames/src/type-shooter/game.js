@@ -56,7 +56,7 @@
     var IMPACT_Z = 0.06;    // this close, a shape stops waiting and flies into the cart
     var IMPACT_MS = 340;    // its flight into the cart
     var HURT_MS = 650;      // the cart blinks red after a hit
-    var RESET_MS = 750;
+    var RESET_MS = 700;     // the crash pushes the cart back this long
     var REWIND_MS = 560;
     var REWIND_BACK = 1.6;  // Tab rolls back at least this far (world units)
     var GEM_FACETS = 8;     // the diamond is a faceted gem that turns in 3D
@@ -97,6 +97,18 @@
     var LEVEL_SPAN = 4;             // world units per level in a match
     var OPP_RGB = [255, 138, 61];   // the rival's cart, balls and underline
     var BOT_NAMES = ['TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace'];
+    // Power-up cubes: green, faster than the shapes; type the word to grab one,
+    // Enter to use it. One held at a time. Same indexes on the server.
+    var CUBE_BASE = 100000;         // cube ids start here (shape ids are below)
+    var CUBE_SPEED = 0.42;          // world units per second toward the cart
+    var POWERS = [
+        { name: '2x coins', ms: 15000 },
+        { name: '2x XP', ms: 15000 },
+        { name: 'Freeze rival', ms: 3000 },
+        { name: 'Unlimited ammo', ms: 5000 },
+    ];
+    var SOLO_POWERS = [0, 1, 3];    // no rival to freeze in solo
+    var AUTO_MS = 55;               // unlimited ammo: one ball this often
     function travelFor(lv) { return Math.max(2.8, 5.2 * Math.pow(0.93, lv - 1)); }
     function gapFor(lv) { return Math.max(0.08, 0.31 * Math.pow(0.86, lv - 1)); } // half the solo gap
     // How far both carts have rolled `ms` after the start: one speed per level.
@@ -139,20 +151,29 @@
     color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
 .ts-xp-tag { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; color: var(--theme-primary, #fff); }
 .ts-pops { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.ts-pop { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 0.1rem;
-    transform: translate(-50%, -50%); font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
-    color: var(--theme-fg-strong, #fff); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
-    animation: tsPop 1.1s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.ts-pop span { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 1rem; }
-.ts-pop .ts-pop-xp { font-size: 0.85rem; color: var(--theme-primary, #fff); }
-.ts-pop .ts-pop-xp b { font-size: 0.6rem; letter-spacing: 0.06em; }
-@keyframes tsPop {
-    0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
-    18% { opacity: 1; transform: translate(-50%, -70%) scale(1.12); }
-    30% { transform: translate(-50%, -80%) scale(1); }
-    75% { opacity: 1; }
-    100% { opacity: 0; transform: translate(-50%, -190%); }
-}
+/* Popups fade in while they rise, in one smooth move, then fade out. */
+.ts-pop { position: absolute; display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; pointer-events: none;
+    font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--theme-fg-strong, #fff);
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); transform: translate(-50%, -50%); opacity: 0; will-change: transform, opacity;
+    --rise: 2.8rem; animation: tsRise 1.1s cubic-bezier(0.25, 0.7, 0.35, 1) both, tsFadeUp 1.1s linear both; }
+.ts-pop small { font-size: 0.62rem; font-weight: 800; color: rgb(46, 204, 113); }
+.ts-pop.is-xp { --rise: 1.9rem; font-size: 0.78rem; color: var(--theme-primary, #fff); animation-duration: 0.85s, 0.85s; }
+.ts-pop.is-xp b { font-size: 0.56rem; letter-spacing: 0.06em; }
+.ts-pop.is-opp { color: rgb(255, 138, 61); }
+.ts-pop.is-power { font-size: 0.9rem; color: rgb(46, 204, 113); }
+@keyframes tsRise { from { transform: translate(-50%, -50%); } to { transform: translate(-50%, calc(-50% - var(--rise))); } }
+@keyframes tsFadeUp { 0% { opacity: 0; } 18% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+.ts-power { position: absolute; left: 0.7rem; top: 0.6rem; display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem;
+    pointer-events: none; }
+.ts-power[hidden] { display: none; }
+.ts-pw { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.75rem; border-radius: 9999px; font-size: 0.72rem;
+    font-weight: 800; color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums;
+    background: rgba(46, 204, 113, 0.14); border: 1px solid rgba(46, 204, 113, 0.45); }
+.ts-pw kbd { padding: 0 0.3rem; font: inherit; font-size: 0.6rem; opacity: 0.8; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 0.3rem; }
+.ts-pw.is-frozen { background: rgba(120, 190, 255, 0.14); border-color: rgba(120, 190, 255, 0.5); }
+.ts-pw.is-opp { background: rgba(255, 138, 61, 0.12); border-color: rgba(255, 138, 61, 0.45); }
+.ts-cube-ico { display: inline-block; width: 0.6rem; height: 0.6rem; flex-shrink: 0; background: rgb(46, 204, 113); transform: rotate(45deg);
+    box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.25), inset 2px 2px 0 rgba(255, 255, 255, 0.35); }
 .ts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ts-view[hidden] { display: none !important; }
 .ts-field { position: relative; flex: 1; min-height: 14rem; overflow: hidden; }
@@ -195,15 +216,14 @@
     border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35) !important;
     box-shadow: 0 0 14px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.25) !important; }
 .ts-mode:hover .ts-mode-label, .ts-mode:focus-visible .ts-mode-label { color: var(--theme-primary, #fff); transform: scale(1.12); }
-.ts-box-wrap { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 1rem;
-    background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: tsFade 0.2s ease both; }
+.ts-box-wrap { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 1rem; }
 .ts-box-wrap[hidden] { display: none !important; }
 @keyframes tsFade { from { opacity: 0; } to { opacity: 1; } }
 .ts-box { width: min(31rem, 100%); max-height: 100%; overflow-y: auto; padding: 1.3rem 1.4rem 1.4rem; text-align: left;
     border-radius: var(--theme-box-radius, 1.375rem); background: var(--theme-menu-bg, rgba(34, 34, 34, 0.95));
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
     border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.16); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-    animation: tsStatsIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    animation: tsFade 0.22s ease both; }
 .ts-box-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .ts-box-head h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
 .ts-box-sub { margin: 0.35rem 0 0; font-size: 0.78rem; line-height: 1.45; color: var(--theme-text-muted, #94a3b8); }
@@ -322,6 +342,7 @@
         <canvas id="ts-pixels" class="ts-pixels" aria-hidden="true"></canvas>
         <canvas id="ts-words" aria-label="Shapes and their words"></canvas>
         <div id="ts-pops" class="ts-pops" aria-hidden="true"></div>
+        <div id="ts-power" class="ts-power" hidden aria-live="polite"></div>
         <div id="ts-banner" class="ts-banner" aria-live="polite"></div>
     </div>
     <p id="ts-hint" class="ts-hint" aria-live="polite"></p>
@@ -427,6 +448,9 @@
         PAL.cannon = palette(mix(T.primary, T.text, 0.35));
         PAL.hurt = palette(T.error);
         PAL.opp = palette(OPP_RGB);
+        PAL.cube = palette([46, 204, 113]);
+        PAL.ice = palette([120, 190, 255]);
+        T.cubeCss = css([70, 226, 136]);
         T.oppCss = css(OPP_RGB);
         T.mutedCss = css(mix(T.text, T.bg, 0.5));
         T.primaryCss = css(T.primary);
@@ -443,6 +467,7 @@
         cannonSprite = null;
         hurtSprite = null;
         oppSprite = null;
+        iceSprite = null;
     }
 
     // ── Pixel sprites, rasterised per size ──
@@ -653,14 +678,19 @@
             if (!AC) return false;
             audio = new AC();
             master = audio.createGain();
-            master.connect(audio.destination);
+            // Louder, with a compressor so stacked sounds don't clip.
+            var comp = audio.createDynamicsCompressor();
+            comp.threshold.value = -14;
+            comp.ratio.value = 6;
+            master.connect(comp);
+            comp.connect(audio.destination);
             noise = audio.createBuffer(1, audio.sampleRate * 0.6, audio.sampleRate);
             var d = noise.getChannelData(0);
             for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         }
         if (audio.state === 'suspended') audio.resume();
         var vol = Number(soundscape().masterVolume);
-        master.gain.value = 0.5 * (isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 50) / 100;
+        master.gain.value = 1.5 * (isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 50) / 100;
         return true;
     }
     function tone(type, f0, f1, dur, gain, delay) {
@@ -787,8 +817,15 @@
     var mode = 'solo';      // solo | match
     var match = null;       // the 2-player match being played (see enterMatch)
     var waiting = null;     // { kind: random|invite, goal, inviteId, name } while we wait for a rival
-    var opp = { x: 0, aim: 0, recoil: 0, flash: 0, aimAt: null };   // the rival's cart
-    var oppSprite = null;
+    var opp = { x: 0, aim: 0, recoil: 0, flash: 0, aimAt: null, frozen: 0 };   // the rival's cart
+    var oppSprite = null, iceSprite = null;
+    var held = -1;          // my power-up (index into POWERS), -1 none
+    var fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };   // my active effects: until (clock ms)
+    var nextCubeAt = 0;     // solo: play time (ms) when the next cube may come
+    var cubeSeq = 0;
+    var autoAt = 0, autoTyping = false;
+    var joltAt = -1e9;      // when a crash knocked the cart
+    var powerHtml = '';
     var duoGoal = 100;
     var openList = [];
 
@@ -850,8 +887,8 @@
         cannonW = clamp(Math.round(W * 0.07), 16, 44);
         cannonH = Math.round(cannonW * 0.55);
         wheelR = Math.max(3, Math.round(cannonH * 0.34));
-        cannonX = Math.round(mode === 'match' ? W * 0.42 : W / 2);
-        opp.x = Math.round(W * 0.58);
+        cannonX = Math.round(mode === 'match' ? W * 0.3 : W / 2);
+        opp.x = Math.round(W * 0.7);
         cannonY = H - 2 - wheelR;
         barrelLen = Math.round(cannonW * 0.62);
         barrelW = Math.max(3, Math.round(cannonW * 0.2));
@@ -872,6 +909,7 @@
         cannonSprite = paint(cls, w, h, PAL.cannon, false);
         hurtSprite = paint(cls, w, h, PAL.hurt, false);
         oppSprite = paint(cls, w, h, PAL.opp, false);
+        iceSprite = paint(cls, w, h, PAL.ice, false);
     }
 
     // ── Spawning: shapes are placed ahead in the world and stay put ──
@@ -938,16 +976,24 @@
     }
     function liveCount() {
         var n = 0;
-        for (var i = 0; i < shapes.length; i++) if (shapes[i].st === 'live') n++;
+        for (var i = 0; i < shapes.length; i++) if (shapes[i].st === 'live' && shapes[i].kind !== 'cube') n++;
         return n;
     }
     function nearestLiveZ() {
         var m = Infinity;
-        for (var i = 0; i < shapes.length; i++) if (shapes[i].st === 'live' && shapes[i].z < m) m = shapes[i].z;
+        for (var i = 0; i < shapes.length; i++) {
+            var s = shapes[i];
+            if (s.st === 'live' && s.kind !== 'cube' && s.z < m) m = s.z;
+        }
         return m;
     }
     function syncZ() {
-        for (var i = 0; i < shapes.length; i++) shapes[i].z = shapes[i].wz - cam;
+        var ms = mode === 'match' && match ? clock - match.startPerf : 0;
+        for (var i = 0; i < shapes.length; i++) {
+            var s = shapes[i];
+            if (s.kind !== 'cube') s.z = s.wz - cam;
+            else if (mode === 'match') s.z = FADE_FAR - (ms - s.t) / 1000 * CUBE_SPEED;   // same on both screens
+        }
     }
 
     // ── Typing: every correct letter fires a ball ──
@@ -956,6 +1002,7 @@
         for (var i = 0; i < shapes.length; i++) {
             var s = shapes[i];
             if (s === not) continue;
+            if (s.kind === 'cube' && held >= 0) continue;
             var next = mode === 'match' ? s.word[s.typed] : s.word[0];
             if (s.st === 'live' && s.z < FADE_FAR && next === k && (!best || s.z < best.z)) best = s;
         }
@@ -978,7 +1025,11 @@
             return;
         }
         target.typed++;
-        correctKeys++;
+        if (!autoTyping) correctKeys++;
+        var gx = clock < fx.xp2 ? 2 : 1;
+        xp += gx;
+        popXp(target, gx);
+        renderHud();
         var final = target.typed >= target.word.length;
         fire(target, final);
         if (final) {
@@ -997,7 +1048,7 @@
     }
     function pivotY() { return cannonY - cannonH * 0.72; }
     function meIdx() { return mode === 'match' && match ? match.me : 0; }
-    function myCart() { return { x: cannonX, aim: aim, recoil: recoil, flash: flashUntil, mine: true }; }
+    function myCart() { return { x: cannonX, aim: aim, recoil: recoil, flash: flashUntil, mine: true, frozen: fx.frozen }; }
     function cartOf(p) { return p === meIdx() ? myCart() : opp; }
     function muzzle(c) {
         var reach = barrelLen * (1 - c.recoil * 0.22);
@@ -1061,9 +1112,10 @@
         shatterFx(s);
         kills++;
         killsBy[s.kind]++;
-        coins += KIND[s.kind].coins;
-        xp += KIND[s.kind].coins;
-        popReward(x, y, KIND[s.kind].coins, KIND[s.kind].coins);
+        var double = clock < fx.coins2;
+        var c = KIND[s.kind].coins * (double ? 2 : 1);
+        coins += c;
+        popCoins(x, y, c, '', double);
         var newLevel = 1 + Math.floor(kills / KILLS_PER_LEVEL);
         if (newLevel > level) {
             var listsBefore = unlockedLists();
@@ -1090,24 +1142,30 @@
         rings.push({ x: x, y: y, r: h * 0.2, max: h * 1.1, life: 1 });
         soundShatter();
     }
-    // "+3 (coin)" and "+3 XP" float up from a blast.
+    // Popups: "+1 XP" for every letter, "+5 (coin)" when a word is done.
     var popCount = 0;
-    function popReward(px, py, c, x, oc) {
-        if (!el || !el.pops) return;
-        if (popCount > 12) return;
+    function popAt(px, py, html, cls, ms) {
+        if (!el || !el.pops || popCount > 30) return;
         var d = document.createElement('div');
-        d.className = 'ts-pop';
+        d.className = 'ts-pop' + (cls ? ' ' + cls : '');
         d.style.left = Math.round(px * PX) + 'px';
         d.style.top = Math.round(py * PX) + 'px';
-        d.innerHTML = (c > 0 ? '<span>+' + c + coinHtml(16) + '</span>' : '') +
-            (oc > 0 ? '<span class="ts-pop-opp">+' + oc + coinHtml(14) + '</span>' : '') +
-            (x > 0 ? '<span class="ts-pop-xp">+' + x + ' <b>XP</b></span>' : '');
+        d.innerHTML = html;
         el.pops.appendChild(d);
         popCount++;
         later(function () {
             popCount--;
             if (d.parentNode) d.parentNode.removeChild(d);
-        }, 1150);
+        }, ms);
+    }
+    function popXp(s, n) {
+        if (!(n > 0)) return;
+        var h = shapeH(s.z);
+        popAt(shapeX(s) + (Math.random() - 0.5) * h * 0.5, shapeCY(s) - h * 0.55, '+' + n + ' <b>XP</b>', 'is-xp', 900);
+    }
+    function popCoins(px, py, c, cls, double) {
+        if (!(c > 0)) return;
+        popAt(px, py, '+' + c + coinHtml(16) + (double ? '<small>2x</small>' : ''), cls, 1150);
     }
     function landShot(b) {
         if (b.clash) {
@@ -1115,6 +1173,10 @@
             return;
         }
         if (shapes.indexOf(b.shape) < 0) return;
+        if (mode !== 'match' && b.shape.kind === 'cube') {
+            if (b.final) grabCubeSolo(b.shape); else chip(b.shape);
+            return;
+        }
         if (mode === 'match') {
             if (!b.final) chip(b.shape);
             else if (b.shape.by >= 0) blastMatch(b.shape);
@@ -1173,8 +1235,8 @@
         recoil = 1;
         aim = (Math.random() - 0.5) * 0.8;
         hurtUntil = clock + HURT_MS;
-        redUntil = clock + 380;
-        shakeUntil = clock + 420;
+        joltAt = clock;
+        shakeUntil = clock + 360;
         soundMiss();
         soundShatter();
         lives--;
@@ -1185,13 +1247,18 @@
             return;
         }
         target = null;
+        dropCubes();
         for (var k = 0; k < shapes.length; k++) shapes[k].typed = 0;
+        // The hit knocks the cart back: fast at first, then it slows to a stop.
         var near = nearestLiveZ();
         camFrom = cam;
-        camTo = cam - (near === Infinity ? 0 : Math.max(0, NEUTRAL_Z - near));
+        camTo = cam - Math.max(0.25, near === Infinity ? 0 : NEUTRAL_Z - near);
         animStart = clock;
         state = 'reset';
-        if (camTo < camFrom) soundRollBack();
+        soundRollBack();
+    }
+    function dropCubes() {
+        for (var i = shapes.length - 1; i >= 0; i--) if (shapes[i].kind === 'cube') shapes.splice(i, 1);
     }
 
     // ── Tab: roll all the way back, then a fresh run ──
@@ -1201,6 +1268,7 @@
         settleRun();
         clearTimeout(overTimer);
         shots.length = 0;
+        dropCubes();
         for (var i = shapes.length - 1; i >= 0; i--) if (shapes[i].st !== 'live') shapes.splice(i, 1);
         target = null;
         for (var k = 0; k < shapes.length; k++) shapes[k].typed = 0;
@@ -1229,13 +1297,16 @@
                 if (liveCount() < p.maxAlive && spawnAt(nextSpawnW)) nextSpawnW += p.gap;
                 else nextSpawnW = cam + FADE_FAR + 0.05;
             }
+            updateSoloCubes(dt);
             for (i = shapes.length - 1; i >= 0; i--) {
                 var s = shapes[i];
                 if (s && s.st === 'live' && s.z < IMPACT_Z) {
+                    if (s.kind === 'cube') { cubeGone(s); continue; }
                     startImpact(s);
                     break;
                 }
             }
+            if (state === 'run') autoFire();
             if (state === 'run') {
                 for (i = 0; i < shots.length; i++) {
                     if (clock - shots[i].t >= SHOT_MS) {
@@ -1250,7 +1321,8 @@
         } else if (state === 'reset' || state === 'rewind') {
             var dur = state === 'reset' ? RESET_MS : REWIND_MS;
             var t = Math.min(1, (clock - animStart) / dur);
-            cam = camFrom + (camTo - camFrom) * easeInOut(t);
+            var e = state === 'reset' ? 1 - Math.pow(1 - t, 3) : easeInOut(t);
+            cam = camFrom + (camTo - camFrom) * e;
             syncZ();
             if (t >= 1) {
                 if (state === 'reset') {
@@ -1340,6 +1412,7 @@
         pctx.globalAlpha = 1;
     }
     function drawShape(s) {
+        if (s.kind === 'cube') { drawCube(s); return; }
         var hit = s.st === 'hit';
         var a = hit ? 1 : shapeAlpha(s);
         if (a <= 0) return;
@@ -1428,8 +1501,14 @@
     function drawCannon(c) {
         if (!cannonSprite) buildCannon();
         var hurt = c.mine && clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
-        var pal = hurt ? PAL.hurt.css : c.mine ? PAL.cannon.css : PAL.opp.css;
+        var ice = clock < c.frozen;
+        var pal = hurt ? PAL.hurt.css : ice ? PAL.ice.css : c.mine ? PAL.cannon.css : PAL.opp.css;
         var cx = c.x;
+        // A crash knocks the cart: it dips toward you and settles.
+        var jt = c.mine ? (clock - joltAt) / 260 : 1;
+        var jolt = jt < 1 ? Math.round(Math.sin(jt * Math.PI) * Math.max(2, cannonH * 0.22)) : 0;
+        pctx.save();
+        pctx.translate(0, jolt);
         // Cart: axle, tyres at each side, deck.
         var deckW = Math.round(cannonW * 1.3);
         var dx = Math.round(cx - deckW / 2);
@@ -1442,7 +1521,7 @@
         pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
         pctx.fillStyle = pal[1];
         pctx.fillRect(dx, cannonY - 2, deckW, 2);
-        pctx.drawImage(hurt ? hurtSprite : c.mine ? cannonSprite : oppSprite, Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
+        pctx.drawImage(hurt ? hurtSprite : ice ? iceSprite : c.mine ? cannonSprite : oppSprite, Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
 
         // Barrel: wide at the turret, narrow at the muzzle, so it reads as
         // pointing ahead into the distance rather than straight up.
@@ -1480,6 +1559,7 @@
             pctx.fillStyle = c.mine ? T.primaryCss : T.oppCss;
             pctx.fillRect(Math.round(mx + ux * 3) - 1, Math.round(my + uy * 3) - 1, 3, 3);
         }
+        pctx.restore();
     }
     // Balls fly in a slight arc and shrink with distance.
     function drawShots() {
@@ -1558,7 +1638,9 @@
                 wctx.fillStyle = blockedMe ? T.mutedCss : T.primaryCss;
                 wctx.fillText(done, left, y);
             }
-            wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : blockedMe ? T.mutedCss : s === target ? T.strongCss : T.textCss;
+            var cubeOff = s.kind === 'cube' && held >= 0;
+            wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : blockedMe || cubeOff ? T.mutedCss
+                : s.kind === 'cube' ? T.cubeCss : s === target ? T.strongCss : T.textCss;
             wctx.fillText(rest, left + doneW, y);
         }
         wctx.globalAlpha = 1;
@@ -1566,9 +1648,11 @@
     function byDepth(a, b) { return b.z - a.z; }
     function draw() {
         pctx.clearRect(0, 0, W, H);
-        var shake = clock < shakeUntil ? Math.round((Math.random() - 0.5) * 3) : 0;
+        var shaking = clock < shakeUntil;
+        var shake = shaking ? Math.round((Math.random() - 0.5) * 4) : 0;
+        var shakeY = shaking ? Math.round((Math.random() - 0.5) * 3) : 0;
         pctx.save();
-        pctx.translate(shake, 0);
+        pctx.translate(shake, shakeY);
         drawWorld();
         shapes.sort(byDepth);
         for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
@@ -1577,12 +1661,6 @@
         drawCannon(myCart());
         drawShards();
         pctx.restore();
-        if (clock < redUntil) {
-            pctx.globalAlpha = 0.28 * (redUntil - clock) / 380;
-            pctx.fillStyle = T.errorCss;
-            pctx.fillRect(0, 0, W, H);
-            pctx.globalAlpha = 1;
-        }
         drawWords();
     }
 
@@ -1597,6 +1675,7 @@
         clock = now;
         if (state !== 'paused') update(dt);
         draw();
+        renderPower();
     }
     function startLoop() {
         if (raf) return;
@@ -1619,7 +1698,7 @@
             var secs = Math.ceil(left / 1000);
             el.level.textContent = 'vs ' + match.oppName + ' · first to ' + match.goal + ' · ' +
                 Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-            el.coins.innerHTML = coinHtml(15) + '<span>' + match.coins[me] + '</span>';
+            el.coins.innerHTML = coinHtml(15) + '<span>' + (match.coins[me] + (match.bonus[me] || 0)) + '</span>';
             el.xp.innerHTML = '<span class="ts-xp-tag">XP</span><span>' + match.xp[me] + '</span>';
             el.lives.hidden = true;
             return;
@@ -1660,11 +1739,12 @@
     function renderRules() {
         var li = function (icon, html) { return '<li>' + icon + '<span>' + html + '</span></li>'; };
         el.rules.innerHTML =
-            li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins, 3 XP') +
-            li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins, 5 XP') +
-            li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins, 8 XP') +
+            li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins') +
+            li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
+            li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
+            li('<i class="ts-cube-ico" style="margin:0 0.2rem"></i>', '<b>Green cubes</b>: power-ups. Type the word to grab one, Enter to use it.') +
             li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cart rolls forward. A shape that reaches it crashes in and costs a heart.') +
-            li('', 'Every letter fires a ball; the last one shatters the glass. Tab restarts.');
+            li('', 'Every letter fires a ball and earns 1 XP; the last one shatters the glass. Tab restarts.');
     }
 
     // ── Start / restart ──
@@ -1676,6 +1756,8 @@
         rings = [];
         for (var i = 0; i < PARTICLES; i++) pLife[i] = 0;
         lives = LIVES; level = 1; kills = 0; coins = 0; xp = 0;
+        resetPowers();
+        nextCubeAt = 12000 + Math.random() * 8000;
         killsBy = { tri: 0, dia: 0, orb: 0 };
         correctKeys = 0; wrongKeys = 0; missed = 0; wordsDone = 0; playMs = 0;
         aim = 0; recoil = 0;
@@ -1866,6 +1948,11 @@
             }
             return;
         }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            usePower();
+            return;
+        }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
         e.preventDefault();
         var k = e.key.toLowerCase();
@@ -1874,6 +1961,7 @@
         if (mode === 'match') {
             if (state !== 'run') return;
             clock = performance.now();
+            if (clock < fx.frozen) { shakeUntil = clock + 120; return; }
             onLetterMatch(k);
             return;
         }
@@ -1954,7 +2042,12 @@
             online: !!cfg.online, roomId: cfg.roomId || '', goal: cfg.goal || 100, oppName: cfg.oppName || 'Rival',
             me: 0, list: [], next: 0, st: {}, coins: [0, 0], xp: [0, 0], letters: [0, 0],
             startPerf: 0, bot: null, runId: uuid(), claimed: false, ended: false, done: false, result: null,
-            lastCount: 0, lastSecs: -1,
+            lastCount: 0, lastSecs: -1, bonus: [0, 0], oppHeld: -1,
+            nextCubeMs: 9000 + Math.random() * 6000,
+            rf: {
+                held: [-1, -1], bonus: [0, 0], cubes: {},
+                fx: [{ coins2: 0, xp2: 0, frozen: 0 }, { coins2: 0, xp2: 0, frozen: 0 }],
+            },
         };
         readTheme();
         heartUrl = null;
@@ -1967,6 +2060,7 @@
         rings = [];
         for (var i = 0; i < PARTICLES; i++) pLife[i] = 0;
         level = 1; kills = 0; coins = 0; xp = 0;
+        resetPowers();
         killsBy = { tri: 0, dia: 0, orb: 0 };
         correctKeys = 0; wrongKeys = 0; missed = 0; wordsDone = 0; playMs = 0;
         aim = 0; recoil = 0; cam = 0;
@@ -1988,7 +2082,7 @@
                 // Somewhere around your own speed: some matches it wins, some it loses.
                 wpm: clamp(est * (0.72 + Math.random() * 0.52), 18, 160),
                 err: 0.04 + Math.random() * 0.06,
-                target: null, nextAt: 0, clashes: 0,
+                target: null, nextAt: 0, clashes: 0, useAt: 0, ammoUntil: 0,
             };
             enterMatch({ online: false, goal: goal, oppName: bot.name });
             match.bot = bot;
@@ -2017,6 +2111,9 @@
             if (rival && rival.name) match.oppName = rival.name;
             match.list = Array.isArray(room.shapes) ? room.shapes : [];
             match.st = room.st || {};
+            if (room.bonus) match.bonus = room.bonus.slice();
+            if (room.held) { held = room.held[match.me]; match.oppHeld = room.held[1 - match.me]; }
+            (room.cubes || []).forEach(spawnCube);
             if (room.coins) match.coins = room.coins.slice();
             if (room.xp) match.xp = room.xp.slice();
             if (room.state === 'running') {
@@ -2136,6 +2233,8 @@
                 i--;
             }
         }
+        if (match && !match.online && state === 'run') localCubes(ms);
+        if (match && state === 'run') autoFire();
         if (match && match.bot && state === 'run') botTick();
         if (match && !match.online && !match.done && ms >= MATCH_CAP_MS) {
             var c = match.coins;
@@ -2161,7 +2260,12 @@
         s.gone = true;
         var x = shapeX(s), y = shapeCY(s);
         shatterFx(s);
-        if (s.pop) popReward(x, y, s.pop.c, s.pop.x, s.pop.oc);
+        if (s.kind === 'cube') {
+            if (s.power >= 0) popAt(x, y, esc(POWERS[s.power].name), s.by === meIdx() ? 'is-power' : 'is-opp', 1150);
+        } else if (s.pop) {
+            if (s.pop.c) popCoins(x, y, s.pop.c, '', s.pop.double);
+            if (s.pop.oc) popCoins(x, y, s.pop.oc, 'is-opp', false);
+        }
         removeShape(s);
     }
     // Your next ball meets a ball from the leader's cart halfway: both burst.
@@ -2208,13 +2312,14 @@
             }
         }
         var s = target;
-        correctKeys++;
+        if (!autoTyping) correctKeys++;
         if (s.blocked[me]) {
             clashFx(s, me);
             sendKey(s.id, s.typed + 1);
             return;
         }
         s.typed++;
+        popXp(s, clock < fx.xp2 ? 2 : 1);
         var final = s.typed >= s.word.length;
         fire(s, final);
         if (final) {
@@ -2236,6 +2341,9 @@
     // ── Referee for bot matches (the server does this online; same rules) ──
     function refKey(p, id, count) {
         if (!match || match.done) return;
+        var rf = match.rf;
+        if (clock < rf.fx[p].frozen) return onReject(p, id, curProg(id, p), false, 'frozen');
+        if (id >= CUBE_BASE) return refCube(p, id, count);
         var d = match.list[id];
         if (!d) return;
         var st = match.st[id] || (match.st[id] = { prog: [0, 0], leader: -1, blocked: [false, false], by: -1 });
@@ -2256,13 +2364,13 @@
         }
         var blasted = count >= d.word.length;
         var c = match.coins.slice(), x = match.xp.slice();
+        x[p] += clock < rf.fx[p].xp2 ? 2 : 1;          // XP for every letter
         if (blasted) {
             st.by = p;
             c[p] += KIND[d.kind].coins;
-            x[0] += st.prog[0];
-            x[1] += st.prog[1];
+            if (clock < rf.fx[p].coins2) rf.bonus[p] += KIND[d.kind].coins;   // extra coins, not toward the goal
         }
-        onProg([id, p, count, st.leader, blockedNow, blasted ? 1 : 0, c[0], c[1], x[0], x[1]]);
+        onProg([id, p, count, st.leader, blockedNow, blasted ? 1 : 0, c[0], c[1], x[0], x[1], rf.bonus[0], rf.bonus[1]]);
         if (blasted && c[p] >= match.goal) finishLocal(p, 'goal');
     }
     function finishLocal(winner, reason) {
@@ -2277,6 +2385,7 @@
         var id = a[0], p = a[1], count = a[2], me = match.me;
         match.coins = [a[6], a[7]];
         match.xp = [a[8], a[9]];
+        if (a.length > 10) match.bonus = [a[10] || 0, a[11] || 0];
         var s = byId(id);
         if (s) {
             s.prog[p] = count;
@@ -2307,7 +2416,8 @@
         s.st = 'shot';
         if (target === s) target = null;
         if (match.bot && match.bot.target === s) match.bot.target = null;
-        s.pop = { c: p === me ? c : 0, oc: p === me ? 0 : c, x: s.prog[me] };
+        var double = p === me && clock < fx.coins2;
+        s.pop = { c: p === me ? c * (double ? 2 : 1) : 0, oc: p === me ? 0 : c, double: double };
         if (p === me) {
             kills++;
             killsBy[s.kind]++;
@@ -2328,11 +2438,14 @@
 
     // ── The bot ──
     function botPick() {
-        var list = [];
+        var list = [], cube = null, free = match.rf.held[1] < 0;
         for (var i = 0; i < shapes.length; i++) {
             var s = shapes[i];
-            if (s.st === 'live' && s.by < 0 && !s.blocked[1] && s.z < VIEW_FAR && s.z > IMPACT_Z + 0.12) list.push(s);
+            if (s.st !== 'live' || s.by >= 0 || s.blocked[1] || s.z >= VIEW_FAR || s.z <= IMPACT_Z + 0.12) continue;
+            if (s.kind === 'cube') { if (free) cube = s; continue; }
+            list.push(s);
         }
+        if (cube && Math.random() < 0.65) return cube;
         if (!list.length) return null;
         // Now and then it goes for the word you are on.
         if (target && list.indexOf(target) >= 0 && Math.random() < 0.3) return target;
@@ -2342,9 +2455,13 @@
     function botDelay(b) { return 12000 / b.wpm * (0.55 + Math.random() * 0.9); }
     function botTick() {
         var b = match.bot;
+        var rf = match.rf;
+        if (clock < rf.fx[1].frozen) return;
+        if (rf.held[1] >= 0 && clock >= b.useAt) refUse(1);
         if (clock < b.nextAt) return;
         var s = b.target;
-        if (s && (s.st !== 'live' || s.by >= 0 || shapes.indexOf(s) < 0 || s.z < IMPACT_Z + 0.04)) s = b.target = null;
+        if (s && (s.st !== 'live' || s.by >= 0 || shapes.indexOf(s) < 0 || s.z < IMPACT_Z + 0.04
+            || (s.kind === 'cube' && rf.held[1] >= 0))) s = b.target = null;
         if (!s) {
             s = b.target = botPick();
             b.nextAt = clock + (s ? 180 + Math.random() * 320 : 120);
@@ -2361,12 +2478,12 @@
             }
             return;
         }
-        if (Math.random() < b.err) {
+        if (clock >= b.ammoUntil && Math.random() < b.err) {
             b.nextAt = clock + 250 + Math.random() * 400;
             return;
         }
         refKey(1, s.id, s.prog[1] + 1);
-        b.nextAt = clock + botDelay(b);
+        b.nextAt = clock + (clock < b.ammoUntil ? AUTO_MS : botDelay(b));
         if (s.by >= 0) {
             b.target = null;
             b.nextAt += 150 + Math.random() * 250;
@@ -2380,6 +2497,9 @@
         match.result = res;
         if (res.coins) match.coins = res.coins.slice();
         if (res.xp) match.xp = res.xp.slice();
+        if (res.bonus) match.bonus = res.bonus.slice();
+        held = -1;
+        fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };
         renderHud();
         var me = match.me;
         state = 'over';
@@ -2393,7 +2513,7 @@
         if (!match || match.claimed) return Promise.resolve(null);
         match.claimed = true;
         var me = match.me;
-        var c = match.coins[me] || 0, x = match.xp[me] || 0;
+        var c = (match.coins[me] || 0) + (match.bonus[me] || 0), x = match.xp[me] || 0;
         if (c <= 0 && x <= 0) return Promise.resolve(null);
         return claimRewards({ id: match.runId, coins: c, xp: x, ms: playMs, level: match.bot ? 'bot' : 'duel' }).catch(function (err) {
             console.warn('[type-shooter] match rewards', err);
@@ -2416,7 +2536,7 @@
             : r.reason === 'no_show' ? 'The match did not start'
             : 'First to ' + match.goal + ' coins';
         var stat = function (v, label) { return '<div class="ts-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
-        var earned = match.coins[me], earnedXp = match.xp[me];
+        var earned = match.coins[me] + (match.bonus[me] || 0), earnedXp = match.xp[me];
         el.stats.innerHTML =
             '<div class="ts-stats-kicker' + (won ? ' is-win' : draw ? ' is-draw' : '') + '">' +
                 (won ? 'You win' : draw ? 'Draw' : 'You lose') + '</div>' +
@@ -2623,6 +2743,304 @@
         else m.shooterRequest('shooter:cancel', {}).catch(function () { /* ignore */ });
     }
 
+    // ═════════════════════════ Power-ups ═════════════════════════
+    function resetPowers() {
+        held = -1;
+        fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };
+        opp.frozen = 0;
+        autoAt = 0;
+    }
+    function curProg(id, p) {
+        var s = byId(id);
+        return s && s.prog ? s.prog[p] : 0;
+    }
+    function usedLetters() {
+        var u = {};
+        for (var i = 0; i < shapes.length; i++) {
+            var s = shapes[i];
+            if (s.st !== 'live') continue;
+            u[s.word[0]] = true;
+            if (s.typed < s.word.length) u[s.word[s.typed]] = true;
+        }
+        return u;
+    }
+    function cubeWord() {
+        var b = LISTS[0].buckets || fallback();
+        var pool = b.tri.concat(b.dia.filter(function (w) { return w.length <= 5; }));
+        var avoid = usedLetters();
+        for (var t = 0; t < 50; t++) {
+            var w = pool[(Math.random() * pool.length) | 0];
+            if (w && !avoid[w[0]]) return w;
+        }
+        return null;
+    }
+    function spawnCube(d) {
+        if (!d || byId(d.id)) return;
+        shapes.push({
+            id: d.id, kind: 'cube', word: d.word, typed: 0, wx: d.wx, row: d.row, wz: 0, t: d.t || 0,
+            z: mode === 'match' && match ? FADE_FAR - (clock - match.startPerf - (d.t || 0)) / 1000 * CUBE_SPEED : FADE_FAR,
+            st: 'live', err: 0, born: clock, phase: Math.random() * Math.PI * 2, spin: 0, cracks: [],
+            prog: (d.prog || [0, 0]).slice(), leader: -1, blocked: [false, false], by: -1, byAt: 0,
+            landed: false, gone: false, power: -1,
+        });
+    }
+    function newCubeDef(t) {
+        var word = cubeWord();
+        if (!word) return null;
+        return { id: CUBE_BASE + (++cubeSeq), word: word, row: (Math.random() * ROWS) | 0, wx: Math.random() * 1.5 - 0.75, t: t };
+    }
+    // Solo: a cube now and then while you have no power-up.
+    function updateSoloCubes(dt) {
+        for (var i = 0; i < shapes.length; i++) if (shapes[i].kind === 'cube') shapes[i].z -= CUBE_SPEED * dt;
+        if (playMs < nextCubeAt) return;
+        var has = false;
+        for (var j = 0; j < shapes.length; j++) if (shapes[j].kind === 'cube') has = true;
+        if (held >= 0 || has) { nextCubeAt = playMs + 4000; return; }
+        var d = newCubeDef(0);
+        if (d) spawnCube(d);
+        nextCubeAt = playMs + 15000 + Math.random() * 13000;
+    }
+    // Bot match: same rule as the server. A cube only while someone has a free slot.
+    function localCubes(ms) {
+        if (ms < match.nextCubeMs) return;
+        var rf = match.rf;
+        if (rf.held[0] >= 0 && rf.held[1] >= 0) { match.nextCubeMs = ms + 4000; return; }
+        var d = newCubeDef(ms);
+        if (d) {
+            rf.cubes[d.id] = { prog: [0, 0], by: -1 };
+            spawnCube(d);
+        }
+        match.nextCubeMs = ms + 12000 + Math.random() * 10000;
+    }
+    function cubeGone(s) {
+        var x = shapeX(s), y = shapeCY(s);
+        for (var i = 0; i < 12; i++) {
+            var a = Math.random() * Math.PI * 2, v = 15 + Math.random() * 30;
+            emit(x, y, Math.cos(a) * v, Math.sin(a) * v, 0.3 + Math.random() * 0.2, 1, PAL.cube.css[i % 3]);
+        }
+        if (target === s) target = null;
+        s.gone = true;
+        removeShape(s);
+    }
+    function grabCubeSolo(s) {
+        shatterFx(s);
+        var type = SOLO_POWERS[(Math.random() * SOLO_POWERS.length) | 0];
+        held = type;
+        popAt(shapeX(s), shapeCY(s), esc(POWERS[type].name), 'is-power', 1150);
+        banner(POWERS[type].name + ' · press Enter');
+        tone('triangle', 660, 1320, 0.25, 0.07);
+        removeShape(s);
+    }
+
+    // A green cube that turns in 3D.
+    var CUBE_V = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
+    var CUBE_F = [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [4, 5, 1, 0], [3, 2, 6, 7]];
+    function drawCube(s) {
+        var a = shapeAlpha(s);
+        if (a <= 0) return;
+        var h = shapeH(s.z) * 0.78, cx = shapeX(s), cy = shapeCY(s);
+        var r = h * 0.5;
+        var ay = clock * 0.0024 + s.phase, ax = 0.5 + Math.sin(clock * 0.0013 + s.phase) * 0.15;
+        var cyA = Math.cos(ay), syA = Math.sin(ay), cxA = Math.cos(ax), sxA = Math.sin(ax);
+        var P = CUBE_V.map(function (v) {
+            var x = v[0] * cyA + v[2] * syA, z = -v[0] * syA + v[2] * cyA;
+            var y = v[1] * cxA - z * sxA;
+            z = v[1] * sxA + z * cxA;
+            return [cx + x * r, cy + y * r, z];
+        });
+        var pal = PAL.cube.css;
+        pctx.globalAlpha = a * 0.3;
+        pctx.fillStyle = T.ground;
+        var sw = Math.max(2, Math.round(h * 0.7));
+        pctx.fillRect(Math.round(cx - sw / 2), Math.round(rowY(s.z, 0)), sw, 1);
+        pctx.globalAlpha = a;
+        for (var f = 0; f < CUBE_F.length; f++) {
+            var q = CUBE_F[f];
+            var p0 = P[q[0]], p1 = P[q[1]], p2 = P[q[2]];
+            var cross = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+            if (cross <= 0) continue;                  // facing away
+            var nz = (p0[2] + p1[2] + p2[2] + P[q[3]][2]) / 4;
+            pctx.fillStyle = f === 4 ? pal[3] : nz < -0.3 ? pal[1] : pal[0];
+            pctx.beginPath();
+            pctx.moveTo(Math.round(p0[0]), Math.round(p0[1]));
+            for (var k = 1; k < 4; k++) pctx.lineTo(Math.round(P[q[k]][0]), Math.round(P[q[k]][1]));
+            pctx.closePath();
+            pctx.fill();
+            pctx.strokeStyle = pal[2];
+            pctx.lineWidth = 1;
+            pctx.stroke();
+        }
+        if (s.cracks.length) {
+            pctx.fillStyle = T.whiteCss;
+            for (var c = 0; c < s.cracks.length; c++) {
+                var seg = s.cracks[c];
+                pctx.fillRect(Math.round(cx + seg[2] * h * 0.6), Math.round(cy + seg[3] * h * 0.6), 1, 1);
+            }
+        }
+        if (s === target) {
+            pctx.fillStyle = (clock / 120 | 0) % 2 ? T.cubeCss : T.strongCss;
+            var hw = Math.ceil(r * 1.6) + 2;
+            pctx.fillRect(Math.round(cx - hw), Math.round(cy - hw), 3, 1);
+            pctx.fillRect(Math.round(cx + hw - 2), Math.round(cy + hw), 3, 1);
+        }
+        pctx.globalAlpha = 1;
+    }
+
+    // Enter: use the power-up you hold.
+    function usePower() {
+        if (held < 0 || view !== 'game') return;
+        if (mode === 'match') {
+            if (!match || state !== 'run') return;
+            if (match.online) {
+                var m = mp();
+                if (m && m.shooterUse) m.shooterUse(match.roomId);
+            } else {
+                refUse(match.me);
+            }
+            return;
+        }
+        if (state !== 'run' && state !== 'wait') return;
+        onUsed([0, held, POWERS[held].ms]);
+    }
+    // Local referee: player p uses their power-up.
+    function refUse(p) {
+        var rf = match.rf, type = rf.held[p];
+        if (type < 0) return;
+        rf.held[p] = -1;
+        var ms = POWERS[type].ms;
+        if (type === 0) rf.fx[p].coins2 = clock + ms;
+        else if (type === 1) rf.fx[p].xp2 = clock + ms;
+        else if (type === 2) rf.fx[1 - p].frozen = clock + ms;
+        else if (type === 3 && p !== match.me && match.bot) match.bot.ammoUntil = clock + ms;
+        onUsed([p, type, ms]);
+    }
+    // [player, type, ms]: a power-up went off.
+    function onUsed(a) {
+        var p = a[0], type = a[1], ms = a[2], me = meIdx();
+        var name = POWERS[type] ? POWERS[type].name : 'Power-up';
+        if (p === me) {
+            held = -1;
+            if (type === 0) fx.coins2 = clock + ms;
+            else if (type === 1) fx.xp2 = clock + ms;
+            else if (type === 3) fx.ammo = clock + ms;
+            else if (type === 2) opp.frozen = clock + ms;
+            banner(type === 2 && match ? match.oppName + ' frozen!' : name + '!');
+            tone('triangle', 520, 1560, 0.3, 0.08);
+        } else if (match) {
+            match.oppHeld = -1;
+            if (type === 2) {
+                fx.frozen = clock + ms;
+                target = null;
+                banner('Frozen by ' + match.oppName + '!');
+                tone('sawtooth', 900, 200, 0.35, 0.06);
+            } else {
+                banner(match.oppName + ' used ' + name);
+            }
+        }
+        renderPower();
+    }
+    // [cubeId, player, count, xp0, xp1]: a letter on a cube.
+    function onCprog(a) {
+        if (!match) return;
+        match.xp = [a[3], a[4]];
+        var s = byId(a[0]);
+        if (s) {
+            s.prog[a[1]] = a[2];
+            if (a[1] !== match.me) {
+                if (a[2] < s.word.length) fire(s, false, a[1]);
+            } else if (a[2] > s.typed) s.typed = a[2];
+        }
+        renderHud();
+    }
+    // [player, type, cubeId]: someone grabbed a cube.
+    function onPower(a) {
+        if (!match) return;
+        var p = a[0], type = a[1], me = match.me;
+        if (p === me) {
+            held = type;
+            banner(POWERS[type].name + ' · press Enter');
+            tone('triangle', 660, 1320, 0.25, 0.07);
+        } else {
+            match.oppHeld = type;
+            if (match.bot) match.bot.useAt = clock + 1200 + Math.random() * 3500;
+        }
+        var s = byId(a[2]);
+        if (s) {
+            s.by = p;
+            s.byAt = clock;
+            s.st = 'shot';
+            s.power = type;
+            if (target === s) target = null;
+            if (match.bot && match.bot.target === s) match.bot.target = null;
+            if (p !== me) fire(s, true, p);
+            else if (s.landed) blastMatch(s);
+        }
+    }
+    // Local referee: a letter on a cube. First to finish it gets a random power-up.
+    function refCube(p, id, count) {
+        var rf = match.rf, s = byId(id);
+        var c = rf.cubes[id];
+        if (!c || !s) return onReject(p, id, 0, false, 'gone');
+        if (c.by >= 0) return onReject(p, id, c.prog[p], false, 'gone');
+        if (rf.held[p] >= 0) return onReject(p, id, c.prog[p], false, 'full');
+        if (count !== c.prog[p] + 1 || count > s.word.length) return onReject(p, id, c.prog[p], false, 'seq');
+        c.prog[p] = count;
+        var x = match.xp.slice();
+        x[p] += clock < rf.fx[p].xp2 ? 2 : 1;
+        onCprog([id, p, count, x[0], x[1]]);
+        if (count >= s.word.length) {
+            c.by = p;
+            var type = (Math.random() * POWERS.length) | 0;
+            rf.held[p] = type;
+            onPower([p, type, id]);
+        }
+    }
+    // Unlimited ammo: the cannon types for you, nearest shape first.
+    function autoFire() {
+        if (!(clock < fx.ammo) || clock < autoAt || clock < fx.frozen) return;
+        autoAt = clock + AUTO_MS;
+        var me = meIdx();
+        var s = target;
+        if (!s || s.st !== 'live' || s.kind === 'cube' || shapes.indexOf(s) < 0 || (s.blocked && s.blocked[me])) {
+            s = null;
+            for (var i = 0; i < shapes.length; i++) {
+                var c = shapes[i];
+                if (c.st !== 'live' || c.kind === 'cube' || c.z >= VIEW_FAR || c.z <= IMPACT_Z) continue;
+                if (c.blocked && c.blocked[me]) continue;
+                if (!s || c.z < s.z) s = c;
+            }
+        }
+        if (!s) return;
+        target = s;
+        autoTyping = true;
+        if (mode === 'match') onLetterMatch(s.word[s.typed]);
+        else onLetter(s.word[s.typed]);
+        autoTyping = false;
+    }
+    // The strip in the field's corner: what you hold, what is running.
+    function renderPower() {
+        if (!el || !el.power) return;
+        var parts = [];
+        var left = function (until) { return Math.max(1, Math.ceil((until - clock) / 1000)) + 's'; };
+        if (view === 'game' && state !== 'over' && state !== 'idle') {
+            if (held >= 0) parts.push('<span class="ts-pw"><i class="ts-cube-ico"></i>' + esc(POWERS[held].name) + ' <kbd>Enter</kbd></span>');
+            if (clock < fx.coins2) parts.push('<span class="ts-pw">2x coins · ' + left(fx.coins2) + '</span>');
+            if (clock < fx.xp2) parts.push('<span class="ts-pw">2x XP · ' + left(fx.xp2) + '</span>');
+            if (clock < fx.ammo) parts.push('<span class="ts-pw">Unlimited ammo · ' + left(fx.ammo) + '</span>');
+            if (clock < fx.frozen) parts.push('<span class="ts-pw is-frozen">Frozen · ' + left(fx.frozen) + '</span>');
+            if (mode === 'match' && match) {
+                var oh = match.online ? match.oppHeld : match.rf.held[1 - match.me];
+                if (oh >= 0) parts.push('<span class="ts-pw is-opp">' + esc(match.oppName) + ' holds a power-up</span>');
+                if (clock < opp.frozen) parts.push('<span class="ts-pw is-frozen">' + esc(match.oppName) + ' frozen · ' + left(opp.frozen) + '</span>');
+            }
+        }
+        var html = parts.join('');
+        if (html === powerHtml) return;
+        powerHtml = html;
+        el.power.innerHTML = html;
+        el.power.hidden = !html;
+    }
+
     // ── Mount / unmount / destroy ──
     var styleEl = null;
     function mount(root) {
@@ -2645,7 +3063,7 @@
             banner: q('ts-banner'), hint: q('ts-hint'),
             hudMid: q('ts-hud-mid'), hudRight: q('ts-hud-right'),
             score: q('ts-score'), level: q('ts-level'), coins: q('ts-coins'), xp: q('ts-xp'), lives: q('ts-lives'),
-            pops: q('ts-pops'),
+            pops: q('ts-pops'), power: q('ts-power'),
         };
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
@@ -2688,6 +3106,10 @@
             if (sh) clashFx(sh, d[1]);
         });
         onMp('shooter-end', function (d) { if (match && match.online && d && d.roomId === match.roomId) endMatch(d); });
+        onMp('shooter-cube', function (d) { if (match && match.online && d) spawnCube(d); });
+        onMp('shooter-cprog', function (d) { if (match && match.online && Array.isArray(d)) onCprog(d); });
+        onMp('shooter-power', function (d) { if (match && match.online && Array.isArray(d)) onPower(d); });
+        onMp('shooter-used', function (d) { if (match && match.online && Array.isArray(d)) onUsed(d); });
         onMp('shooter-declined', function (d) {
             if (!waiting || waiting.kind !== 'invite' || !d || d.inviteId !== waiting.inviteId) return;
             clearWaiting();
@@ -2734,6 +3156,7 @@
         if (!el) return;
         if (match) leaveMatch();
         settleRun();
+        powerHtml = '';
         stopLoop();
         if (abort) abort.abort();
         abort = null;
@@ -2778,7 +3201,8 @@
                 xp: match.xp.slice(), next: match.next, total: match.list.length, bot: match.bot ? Math.round(match.bot.wpm) : null,
                 result: match.result,
             } : null,
-            waiting: waiting,
+            waiting: waiting, held: held, fx: fx, bonus: match ? match.bonus : null,
+            rf: match ? { held: match.rf.held, bonus: match.rf.bonus } : null,
             shapes: shapes.map(function (s) {
                 return {
                     id: s.id, word: s.word, kind: s.kind, row: s.row, z: Math.round(s.z * 100) / 100, st: s.st, typed: s.typed,

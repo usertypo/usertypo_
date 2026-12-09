@@ -31,7 +31,12 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
   `shooter:start {startAt, serverNow}`. Each correct letter is an emit
   `shooter:key [roomId, shapeId, count]`; accepted letters are broadcast as
   `shooter:prog`, refused ones go back as `shooter:reject`, and a shut-out
-  player's letter is broadcast as `shooter:clash`. `shooter:end` on the goal,
+  player's letter is broadcast as `shooter:clash`. Power-ups: every 12-22 s, while a
+  player has a free slot, `shooter:cube {id, word, row, wx, t}` (ids from
+  `CUBE_BASE`); letters on it come back as `shooter:cprog`, the grab as
+  `shooter:power [player, type, cubeId]`. The emit `shooter:use [roomId]`
+  answers `shooter:used [player, type, ms]`. Frozen players' keys are refused;
+  2x coins adds bonus coins that don't count toward the goal. `shooter:end` on the goal,
   time-up (5 min), a leave or a disconnect past the grace period.
 - Rewards are claimed by each client through `claim_minigame_rewards`.
 
