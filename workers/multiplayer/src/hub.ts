@@ -38,6 +38,24 @@ import {
   type ShooterRoom,
 } from './shooter';
 import {
+  TUG_CAP_MS,
+  applyTugKey,
+  buildTugWords,
+  createTugRoom,
+  finishTug,
+  finishTugByTime,
+  tugEndPayload,
+  tugRoomPayload,
+  type TugRoom,
+} from './tug';
+
+/** A match on a match DO: Type Shooter or Tug of Type (they share the lobby and plumbing). */
+type MatchRoom = ShooterRoom | TugRoom;
+type MiniGame = 'shooter' | 'tug';
+function miniGame(raw: unknown): MiniGame {
+  return raw === 'tug' ? 'tug' : 'shooter';
+}
+import {
   MIN_ACTIVE_WORDS,
   SUSPECT_WPM,
   duelPayout,
@@ -211,6 +229,7 @@ interface ShooterListing {
   name: string;
   avatarUrl: string;
   goal: number;
+  game?: MiniGame;
   createdAt: number;
 }
 
@@ -220,13 +239,14 @@ interface ShooterInvite {
   fromUserId: string;
   toUserId: string;
   goal: number;
+  game?: MiniGame;
   createdAt: number;
 }
 
 interface HubSnapshot {
   shooterListings?: ShooterListing[];
   shooterInvites?: ShooterInvite[];
-  shooterRooms?: ShooterRoom[];
+  shooterRooms?: MatchRoom[];
   profiles: Record<string, Profile>;
   listings: Listing[];
   invites: Invite[];
@@ -348,9 +368,9 @@ export class MultiplayerHub implements DurableObject {
   /** Type Shooter: open matches and friend invites (lobby), match state (race DO). */
   private shooterListings = new Map<string, ShooterListing>();
   private shooterInvites = new Map<string, ShooterInvite>();
-  private shooterRooms = new Map<string, ShooterRoom>();
+  private shooterRooms = new Map<string, MatchRoom>();
   /** Lobby: rematch asks after a match, keyed "from>to". Short-lived, not persisted. */
-  private shooterRematch = new Map<string, { goal: number; at: number }>();
+  private shooterRematch = new Map<string, { goal: number; game: MiniGame; at: number }>();
   private userToRoom = new Map<string, string>();
   /** Lobby only: join code → roomId for custom rooms. */
   private roomCodes = new Map<string, string>();
@@ -903,7 +923,7 @@ export class MultiplayerHub implements DurableObject {
     }
 
     if (url.pathname === '/internal/init-shooter' && request.method === 'POST') {
-      const room = await request.json() as ShooterRoom;
+      const room = await request.json() as MatchRoom;
       if (!room || !room.id) return Response.json({ ok: false, error: 'invalid_room' }, { status: 400 });
       this.role = 'race';
       this.boundRoomId = room.id;
@@ -4396,7 +4416,9 @@ export class MultiplayerHub implements DurableObject {
   private shooterListingsPayload() {
     return [...this.shooterListings.values()]
       .sort((a, b) => a.createdAt - b.createdAt)
-      .map((l) => ({ id: l.id, userId: l.userId, name: l.name, avatarUrl: l.avatarUrl, goal: l.goal, createdAt: l.createdAt }));
+      .map((l) => ({
+        id: l.id, userId: l.userId, name: l.name, avatarUrl: l.avatarUrl, goal: l.goal, game: l.game || 'shooter', createdAt: l.createdAt,
+      }));
   }
 
   private broadcastShooterListings() {
@@ -4417,23 +4439,31 @@ export class MultiplayerHub implements DurableObject {
   }
 
   /** Lobby: pair two players, build the field, start the match DO, tell both. */
-  private async startShooterMatch(a: string, b: string, goal: number) {
+  private async startShooterMatch(a: string, b: string, goal: number, game: MiniGame = 'shooter') {
     this.dropShooterListingsFor(a);
     this.dropShooterListingsFor(b);
     for (const [id, inv] of this.shooterInvites) {
       if ([a, b].includes(inv.fromUserId) || [a, b].includes(inv.toUserId)) this.shooterInvites.delete(id);
     }
     const origin = this.env.PUBLIC_SITE_URL || 'https://usertypo.com';
-    const [early, later] = await Promise.all([loadWordList(origin, 'english'), loadWordList(origin, 'english_1k')]);
-    const id = 'ts_' + shortId();
-    const room = createShooterRoom(id, goal, [this.shooterPlayer(a), this.shooterPlayer(b)], buildShapes(early, later));
+    const players: [ShooterPlayer, ShooterPlayer] = [this.shooterPlayer(a), this.shooterPlayer(b)];
+    let id: string;
+    let room: MatchRoom;
+    if (game === 'tug') {
+      id = 'tt_' + shortId();
+      room = createTugRoom(id, players, buildTugWords(await loadWordList(origin, 'english')));
+    } else {
+      const [early, later] = await Promise.all([loadWordList(origin, 'english'), loadWordList(origin, 'english_1k')]);
+      id = 'ts_' + shortId();
+      room = createShooterRoom(id, goal, players, buildShapes(early, later));
+    }
     const res = await this.raceStub(id).fetch('https://race-do/internal/init-shooter', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(room),
     });
     if (!res.ok) throw new Error('shooter_init_failed');
-    const base = { roomId: id, goal };
+    const base = { roomId: id, goal, game };
     this.emitToUser(a, 'shooter:ready', { ...base, opponent: { name: room.players[1].name, avatarUrl: room.players[1].avatarUrl } });
     this.emitToUser(b, 'shooter:ready', { ...base, opponent: { name: room.players[0].name, avatarUrl: room.players[0].avatarUrl } });
     await this.persist();
@@ -4452,18 +4482,19 @@ export class MultiplayerHub implements DurableObject {
       return;
     }
     if (event === 'shooter:host') {
-      const goal = normalizeGoal(body.goal);
+      const game = miniGame(body.game);
+      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
       this.dropShooterListingsFor(userId);
       const match = [...this.shooterListings.values()]
-        .filter((l) => l.goal === goal && l.userId !== userId && this.isOnline(l.userId))
+        .filter((l) => (l.game || 'shooter') === game && l.goal === goal && l.userId !== userId && this.isOnline(l.userId))
         .sort((x, y) => x.createdAt - y.createdAt)[0];
       if (match) {
-        const roomId = await this.startShooterMatch(match.userId, userId, goal);
+        const roomId = await this.startShooterMatch(match.userId, userId, goal, game);
         safeAck(ws, reqId, { ok: true, matched: true, roomId });
         return;
       }
       const me = this.shooterPlayer(userId);
-      const listing: ShooterListing = { id: shortId(), userId, name: me.name, avatarUrl: me.avatarUrl, goal, createdAt: Date.now() };
+      const listing: ShooterListing = { id: shortId(), userId, name: me.name, avatarUrl: me.avatarUrl, goal, game, createdAt: Date.now() };
       this.shooterListings.set(listing.id, listing);
       this.scheduleAlarm(SHOOTER_LISTING_TTL_MS, { kind: 'shooter-listing-expire', listingId: listing.id });
       this.broadcastShooterListings();
@@ -4475,7 +4506,7 @@ export class MultiplayerHub implements DurableObject {
       const listing = this.shooterListings.get(String(body.listingId || ''));
       if (!listing || !this.isOnline(listing.userId)) throw new Error('listing_gone');
       if (listing.userId === userId) throw new Error('own_listing');
-      const roomId = await this.startShooterMatch(listing.userId, userId, listing.goal);
+      const roomId = await this.startShooterMatch(listing.userId, userId, listing.goal, listing.game || 'shooter');
       safeAck(ws, reqId, { ok: true, roomId });
       return;
     }
@@ -4492,15 +4523,16 @@ export class MultiplayerHub implements DurableObject {
       if (!this.isOnline(toUserId)) throw new Error('friend_offline');
       if (await areBlocked(this.env, userId, toUserId)) throw new Error('blocked');
       if (!(await areFriends(this.env, userId, toUserId))) throw new Error('not_friends');
-      const goal = normalizeGoal(body.goal);
-      const invite: ShooterInvite = { id: shortId(), fromUserId: userId, toUserId, goal, createdAt: Date.now() };
+      const game = miniGame(body.game);
+      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
+      const invite: ShooterInvite = { id: shortId(), fromUserId: userId, toUserId, goal, game, createdAt: Date.now() };
       this.shooterInvites.set(invite.id, invite);
       this.scheduleAlarm(SHOOTER_INVITE_TTL_MS, { kind: 'shooter-invite-expire', inviteId: invite.id });
       const from = this.shooterPlayer(userId);
       let fromAvatarUrl = from.avatarUrl;
       if (fromAvatarUrl && await hasBlocked(this.env, userId, toUserId)) fromAvatarUrl = '';
       this.emitToUser(toUserId, 'shooter:incoming', {
-        inviteId: invite.id, fromUserId: userId, fromName: from.name, fromAvatarUrl, goal, createdAt: invite.createdAt,
+        inviteId: invite.id, fromUserId: userId, fromName: from.name, fromAvatarUrl, goal, game, createdAt: invite.createdAt,
       });
       safeAck(ws, reqId, { ok: true, inviteId: invite.id });
       await this.persist();
@@ -4519,7 +4551,7 @@ export class MultiplayerHub implements DurableObject {
         return;
       }
       if (!this.isOnline(invite.fromUserId)) throw new Error('friend_offline');
-      const roomId = await this.startShooterMatch(invite.fromUserId, userId, invite.goal);
+      const roomId = await this.startShooterMatch(invite.fromUserId, userId, invite.goal, invite.game || 'shooter');
       safeAck(ws, reqId, { ok: true, accepted: true, roomId });
       return;
     }
@@ -4531,12 +4563,13 @@ export class MultiplayerHub implements DurableObject {
       if (theirs) {
         this.shooterRematch.delete(withUserId + '>' + userId);
         this.shooterRematch.delete(userId + '>' + withUserId);
-        const roomId = await this.startShooterMatch(withUserId, userId, theirs.goal);
+        const roomId = await this.startShooterMatch(withUserId, userId, theirs.goal, theirs.game);
         safeAck(ws, reqId, { ok: true, started: true, roomId });
         return;
       }
-      const goal = normalizeGoal(body.goal);
-      this.shooterRematch.set(userId + '>' + withUserId, { goal, at: Date.now() });
+      const game = miniGame(body.game);
+      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
+      this.shooterRematch.set(userId + '>' + withUserId, { goal, game, at: Date.now() });
       this.scheduleAlarm(60_000, { kind: 'shooter-rematch-expire', userId, toUserId: withUserId });
       this.emitToUser(withUserId, 'shooter:rematch-ask', { fromUserId: userId, name: this.shooterPlayer(userId).name });
       safeAck(ws, reqId, { ok: true, waiting: true });
@@ -4570,6 +4603,17 @@ export class MultiplayerHub implements DurableObject {
     if (p < 0) throw new Error('forbidden');
     room.joined[p] = true;
     const now = Date.now();
+    if (room.game === 'tug') {
+      if (room.state === 'waiting' && room.joined[0] && room.joined[1]) {
+        room.state = 'running';
+        room.startAt = now + SHOOTER_COUNTDOWN_MS;
+        this.scheduleAlarm(SHOOTER_COUNTDOWN_MS + TUG_CAP_MS, { kind: 'shooter-time-up', roomId: room.id });
+        this.emitShooter(room, 'shooter:start', { startAt: room.startAt, serverNow: now });
+      }
+      safeAck(ws, reqId, { ok: true, you: p, serverNow: now, room: tugRoomPayload(room) });
+      await this.persist();
+      return;
+    }
     if (room.state === 'waiting' && room.joined[0] && room.joined[1]) {
       room.state = 'running';
       room.startAt = now + SHOOTER_COUNTDOWN_MS;
@@ -4590,12 +4634,12 @@ export class MultiplayerHub implements DurableObject {
     await this.persist();
   }
 
-  private emitShooter(room: ShooterRoom, event: string, payload: unknown) {
+  private emitShooter(room: MatchRoom, event: string, payload: unknown) {
     for (const pl of room.players) this.emitToUser(pl.userId, event, payload);
   }
 
-  private async endShooter(room: ShooterRoom) {
-    this.emitShooter(room, 'shooter:end', endPayload(room));
+  private async endShooter(room: MatchRoom) {
+    this.emitShooter(room, 'shooter:end', room.game === 'tug' ? tugEndPayload(room) : endPayload(room));
     this.scheduleAlarm(5 * 60_000, { kind: 'shooter-dispose', roomId: room.id });
     await this.persist();
   }
@@ -4606,18 +4650,49 @@ export class MultiplayerHub implements DurableObject {
       const p = room.players.findIndex((pl) => pl.userId === userId);
       if (p >= 0 && (room.state === 'running' || room.state === 'waiting')) {
         room.left[p] = true;
-        finishShooter(room, 1 - p, 'left');
+        this.finishMatch(room, 1 - p, 'left');
         await this.endShooter(room);
       }
     }
     safeAck(ws, reqId, { ok: true });
   }
 
+  private finishMatch(room: MatchRoom, winner: number, reason: string) {
+    if (room.game === 'tug') finishTug(room, winner, reason);
+    else finishShooter(room, winner, reason);
+  }
+
+  /** Tug of Type match DO: one correct letter [roomId, wordIndex, count]. The result is broadcast. */
+  private async tugKey(ws: WebSocket, userId: string, payload: unknown) {
+    if (this.role !== 'race') return;
+    const room = this.shooterRooms.get(this.boundRoomId);
+    if (!room || room.game !== 'tug') return;
+    const arr = Array.isArray(payload) ? payload : [];
+    const idx = Math.floor(Number(arr[1]));
+    const count = Math.floor(Number(arr[2]));
+    const p = room.players.findIndex((pl) => pl.userId === userId);
+    if (p < 0 || !Number.isFinite(idx) || !Number.isFinite(count)) return;
+    const r = applyTugKey(room, p, idx, count, Date.now());
+    if (!r.ok) {
+      try { ws.send(JSON.stringify({ t: 'ev', e: 'tug:reject', p: [idx, r.prog ?? 0, r.reason] })); } catch { /* ignore */ }
+      return;
+    }
+    if (!r.pulled) {
+      // [wordIndex, player, count, xp0, xp1]
+      this.emitShooter(room, 'tug:prog', [idx, p, r.count, room.xp[0], room.xp[1]]);
+      return;
+    }
+    // [wordIndex, player, pos, wins0, wins1, xp0, xp1, coins0, coins1]
+    this.emitShooter(room, 'tug:pull', [idx, p, room.pos, room.wins[0], room.wins[1], room.xp[0], room.xp[1], room.coins[0], room.coins[1]]);
+    if (r.finished) await this.endShooter(room);
+    else await this.persist();
+  }
+
   /** Match DO: one correct letter. Fire-and-forget from the client; the result is broadcast. */
   private async shooterKey(ws: WebSocket, userId: string, payload: unknown) {
     if (this.role !== 'race') return;
     const room = this.shooterRooms.get(this.boundRoomId);
-    if (!room) return;
+    if (!room || room.game === 'tug') return;
     const p = room.players.findIndex((pl) => pl.userId === userId);
     if (p < 0) return;
     const arr = Array.isArray(payload) ? payload : [];
@@ -4684,11 +4759,11 @@ export class MultiplayerHub implements DurableObject {
     if (!room) return;
     if (payload.kind === 'shooter-join-expire') {
       if (room.state === 'waiting') {
-        finishShooter(room, room.joined[0] && !room.joined[1] ? 0 : room.joined[1] && !room.joined[0] ? 1 : -1, 'no_show');
+        this.finishMatch(room, room.joined[0] && !room.joined[1] ? 0 : room.joined[1] && !room.joined[0] ? 1 : -1, 'no_show');
         await this.endShooter(room);
       }
     } else if (payload.kind === 'shooter-cube') {
-      if (room.state !== 'running') return;
+      if (room.state !== 'running' || room.game === 'tug') return;
       const cube = spawnCube(room, Date.now());
       if (cube) {
         this.emitShooter(room, 'shooter:cube', { id: cube.id, word: cube.word, row: cube.row, wx: cube.wx, t: cube.t });
@@ -4698,7 +4773,8 @@ export class MultiplayerHub implements DurableObject {
       await this.persist();
     } else if (payload.kind === 'shooter-time-up') {
       if (room.state === 'running') {
-        finishByTime(room);
+        if (room.game === 'tug') finishTugByTime(room);
+        else finishByTime(room);
         await this.endShooter(room);
       }
     } else if (payload.kind === 'shooter-disconnect' && payload.userId) {
@@ -4706,7 +4782,7 @@ export class MultiplayerHub implements DurableObject {
       const p = room.players.findIndex((pl) => pl.userId === payload.userId);
       if (p >= 0 && (room.state === 'running' || room.state === 'waiting')) {
         room.left[p] = true;
-        finishShooter(room, 1 - p, 'left');
+        this.finishMatch(room, 1 - p, 'left');
         await this.endShooter(room);
       }
     } else if (payload.kind === 'shooter-dispose') {
@@ -4721,10 +4797,14 @@ export class MultiplayerHub implements DurableObject {
       await this.shooterKey(_ws, userId, payload);
       return;
     }
+    if (event === 'tug:key') {
+      await this.tugKey(_ws, userId, payload);
+      return;
+    }
     if (event === 'shooter:use') {
       if (this.role !== 'race') return;
       const room = this.shooterRooms.get(this.boundRoomId);
-      if (!room) return;
+      if (!room || room.game === 'tug') return;
       const p = room.players.findIndex((pl) => pl.userId === userId);
       if (p < 0) return;
       const used = usePower(room, p, Date.now());

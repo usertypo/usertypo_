@@ -47,6 +47,9 @@
         orb: { coins: 8, min: 7, max: 14, label: 'Spiky orb' },
     };
     var KILLS_PER_LEVEL = 8;
+    // Bombs: never type them. Finish one and it flies into your cart.
+    var BOMB_CHANCE = 0.07;
+    var BOMB_FREEZE_MS = 3000;     // 2-player: the cart that set it off is frozen this long
     var ROWS = 3;
     var DEPTH = 4;          // perspective: a shape at the cannon is 5x its size at the far end
     var NEAR_SIZE = 0.17;   // shape height at the cannon, as a share of the field height
@@ -126,7 +129,7 @@
     // ── Page CSS and markup (injected on mount, removed on destroy) ──
     var CSS = `
 .ts-page {
-    position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+    position: relative; flex: 1 0 auto; display: flex; flex-direction: column;
     width: 100%; max-width: 96rem; margin: 0 auto; padding: 1rem 3rem 1.5rem; user-select: none;
 }
 .ts-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.2rem 0 0.8rem; }
@@ -180,7 +183,8 @@
 .ts-pw.is-opp { background: rgba(255, 138, 61, 0.12); border-color: rgba(255, 138, 61, 0.45); }
 .ts-cube-ico { display: inline-block; width: 0.6rem; height: 0.6rem; flex-shrink: 0; background: rgb(46, 204, 113); transform: rotate(45deg);
     box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.25), inset 2px 2px 0 rgba(255, 255, 255, 0.35); }
-.ts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ts-view { flex: 1 0 auto; display: flex; flex-direction: column; }
+#ts-game { flex: 0 0 auto; height: clamp(24rem, calc(100svh - 12.5rem), 60rem); }
 .ts-view[hidden] { display: none !important; }
 .ts-field { position: relative; flex: 1; min-height: 14rem; overflow: hidden; }
 .ts-field canvas { position: absolute; left: 0; top: 0; }
@@ -201,7 +205,7 @@
     80% { opacity: 1; }
     100% { opacity: 0; transform: translate(-50%, -60%); }
 }
-.ts-intro { align-items: center; justify-content: safe center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; overflow-y: auto; }
+.ts-intro { align-items: center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; }
 .ts-intro h2 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
 .ts-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 3rem; width: min(62rem, 100%); text-align: left; }
 .ts-guide h4 { margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
@@ -504,6 +508,8 @@
         PAL.hurt = palette(T.error);
         PAL.opp = palette(OPP_RGB);
         PAL.cube = palette([46, 204, 113]);
+        PAL.bomb = palette([235, 45, 40]);
+        T.bombCss = css([255, 72, 60]);
         PAL.ice = palette([120, 190, 255]);
         T.cubeCss = css([70, 226, 136]);
         T.oppCss = css(OPP_RGB);
@@ -663,8 +669,55 @@
         g.putImageData(img, 0, 0);
         return c;
     }
+    // The bomb: a black ball with a red rim and glint, a grey cap and a fuse.
+    // The spark at the fuse's tip is drawn live (see drawBomb).
+    function buildBomb(h) {
+        var w = h;
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        var r = h * 0.36, cx = w * 0.46, cy = h * 0.6;
+        var body = [22, 20, 24], shade = [44, 40, 46], rim = [225, 38, 34], glint = [255, 120, 110];
+        var put = function (x, y, col) { g.fillStyle = css(col); g.fillRect(x, y, 1, 1); };
+        var x, y;
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                var dx = x + 0.5 - cx, dy = y + 0.5 - cy, d = Math.sqrt(dx * dx + dy * dy);
+                if (d > r) continue;
+                if (d > r - Math.max(1, h * 0.05)) put(x, y, rim);
+                else if (Math.abs(dy - r * 0.05) < Math.max(0.6, h * 0.035)) put(x, y, [150, 22, 22]);   // red band
+                else put(x, y, dx + dy < -r * 0.5 ? shade : body);
+            }
+        }
+        // Glint.
+        var gx = Math.round(cx - r * 0.45), gy = Math.round(cy - r * 0.5);
+        put(gx, gy, glint);
+        if (h >= 14) { put(gx + 1, gy, glint); put(gx, gy + 1, glint); }
+        // Cap.
+        var capW = Math.max(2, Math.round(r * 0.6)), capH = Math.max(2, Math.round(h * 0.09));
+        var capX = Math.round(cx + r * 0.42 - capW / 2), capY = Math.round(cy - r * 0.92 - capH / 2);
+        g.fillStyle = css([110, 110, 118]);
+        g.fillRect(capX, capY, capW, capH);
+        g.fillStyle = css([160, 160, 168]);
+        g.fillRect(capX, capY, capW, 1);
+        // Fuse: a short curl up and to the right.
+        var fx0 = capX + capW / 2, fy0 = capY, len = Math.max(3, Math.round(h * 0.2));
+        var tipX = fx0, tipY = fy0;
+        g.fillStyle = css([200, 170, 120]);
+        for (var i = 1; i <= len; i++) {
+            var t = i / len;
+            tipX = fx0 + t * h * 0.16;
+            tipY = fy0 - Math.sin(t * Math.PI * 0.8) * h * 0.14 - t * h * 0.02;
+            g.fillRect(Math.round(tipX), Math.round(tipY), 1, 1);
+        }
+        c.tipX = tipX;
+        c.tipY = tipY;
+        return c;
+    }
     function sprite(kind, h, frame) {
         h = Math.max(3, Math.min(160, Math.round(h)));
+        if (kind === 'bomb') return spriteCache['bomb' + h] || (spriteCache['bomb' + h] = buildBomb(h));
         if (kind === 'dia') {
             frame = frame | 0;
             var gk = 'dia' + h + '_' + frame;
@@ -766,6 +819,26 @@
     function soundShot() { tone('square', 700, 260, 0.07, 0.05); }
     function soundChip() { tone('triangle', 2600 + Math.random() * 600, 1900, 0.05, 0.05, SHOT_MS / 1000); }
     function soundMiss() { tone('square', 140, 55, 0.22, 0.16); }
+    function soundBoom() {
+        if (!ensureAudio()) return;
+        var t = audio.currentTime;
+        var src = audio.createBufferSource();
+        src.buffer = noise;
+        var lp = audio.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1800, t);
+        lp.frequency.exponentialRampToValueAtTime(120, t + 0.6);
+        var g = audio.createGain();
+        g.gain.setValueAtTime(0.55, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        src.connect(lp);
+        lp.connect(g);
+        g.connect(master);
+        src.start(t);
+        src.stop(t + 0.75);
+        tone('sine', 140, 38, 0.55, 0.32);
+        tone('square', 90, 40, 0.3, 0.08);
+    }
     function soundRollBack() { tone('sawtooth', 220, 70, 0.45, 0.05); }
     function soundShatter() {
         if (!ensureAudio()) return;
@@ -1005,10 +1078,20 @@
         }
         return null;
     }
+    function bombWord() {
+        var w = '';
+        for (var t = 0; t < 20 && !w; t++) {
+            var k = Math.random() < 0.5 ? 'tri' : 'dia';
+            var c = pickWord(k);
+            if (c && c.length >= 4) w = c;
+        }
+        return w;
+    }
     function spawnAt(wz) {
         var p = levelParams(level);
         var kind = pickKind(p);
-        var word = pickWord(kind);
+        if (kills >= 2 && Math.random() < BOMB_CHANCE) kind = 'bomb';
+        var word = kind === 'bomb' ? bombWord() : pickWord(kind);
         if (!word) return false;
         var row = 0, wx = 0;
         for (var tries = 0; tries < 16; tries++) {
@@ -1081,16 +1164,18 @@
         }
         target.typed++;
         if (!autoTyping) correctKeys++;
-        var gx = clock < fx.xp2 ? 2 : 1;
-        xp += gx;
-        popXp(target, gx);
+        if (target.kind !== 'bomb') {
+            var gx = clock < fx.xp2 ? 2 : 1;
+            xp += gx;
+            popXp(target, gx);
+        }
         renderHud();
         var final = target.typed >= target.word.length;
         fire(target, final);
         if (final) {
+            if (target.kind !== 'bomb') wordsDone++;
             target.st = 'shot';
             target = null;
-            wordsDone++;
         }
     }
     // '\\': let go of the word you are on, to pick another (a power-up cube, say).
@@ -1235,6 +1320,14 @@
             return;
         }
         if (shapes.indexOf(b.shape) < 0) return;
+        if (b.shape.kind === 'bomb') {
+            if (!b.final) chip(b.shape);
+            else if (mode !== 'match' && b.shape.st === 'shot' && state === 'run') {
+                b.shape.bomb = true;
+                startImpact(b.shape);
+            }
+            return;
+        }
         if (mode !== 'match' && b.shape.kind === 'cube') {
             if (b.final) grabCubeSolo(b.shape); else chip(b.shape);
             return;
@@ -1263,6 +1356,7 @@
 
     // ── A shape reached the cart: it flies in and crashes into it ──
     function startImpact(s) {
+        s.st = 'hit';
         landFinalShots();
         target = null;
         s.st = 'hit';
@@ -1277,8 +1371,23 @@
     }
     // A crashing shape speeds from where it was into the turret, growing.
     function impactPos(s) {
-        var t = clamp((clock - animStart) / IMPACT_MS, 0, 1), e = t * t;
-        return { x: s.hx + (cannonX - s.hx) * e, y: s.hy + (pivotY() - 2 - s.hy) * e, h: s.hh * (1 + 0.7 * e) };
+        var t0 = s.hitAt != null ? s.hitAt : animStart;
+        var tx = s.hitX != null ? s.hitX : cannonX;
+        var t = clamp((clock - t0) / IMPACT_MS, 0, 1), e = t * t;
+        return { x: s.hx + (tx - s.hx) * e, y: s.hy + (pivotY() - 2 - s.hy) * e, h: s.hh * (1 + 0.7 * e) };
+    }
+    // A big red and orange blast at a cart (a bomb went off).
+    function boomAt(x, y) {
+        for (var i = 0; i < 90; i++) {
+            var a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 140;
+            emit(x + (Math.random() - 0.5) * cannonW * 0.6, y + (Math.random() - 0.5) * cannonH * 0.5,
+                Math.cos(a) * v, Math.sin(a) * v - 25, 0.45 + Math.random() * 0.7, 1 + ((Math.random() * 4) | 0),
+                i % 4 === 0 ? T.whiteCss : i % 4 === 1 ? 'rgb(255,170,40)' : i % 4 === 2 ? PAL.bomb.css[0] : 'rgb(30,28,32)');
+        }
+        rings.push({ x: x, y: y, r: cannonW * 0.2, max: cannonW * 2.4, life: 1 });
+        rings.push({ x: x, y: y, r: cannonW * 0.1, max: cannonW * 1.4, life: 0.8 });
+        shakeUntil = Math.max(shakeUntil, clock + 520);
+        soundBoom();
     }
     function finishImpact() {
         var s = impactShape;
@@ -1293,6 +1402,7 @@
                 i % 3 === 0 ? T.whiteCss : i % 3 === 1 ? PAL.hurt.css[1] : pal[i % 2]);
         }
         rings.push({ x: x, y: y, r: cannonW * 0.3, max: cannonW * 1.6, life: 1 });
+        if (s && s.kind === 'bomb') boomAt(x, y);
         if (s) removeShape(s);
         recoil = 1;
         aim = (Math.random() - 0.5) * 0.8;
@@ -1318,6 +1428,18 @@
         animStart = clock;
         state = 'reset';
         soundRollBack();
+    }
+    // A bomb nobody set off: a puff of smoke, no harm done.
+    function fizzle(s) {
+        var x = shapeX(s), y = shapeCY(s);
+        for (var i = 0; i < 14; i++) {
+            var a = Math.random() * Math.PI * 2, v = 10 + Math.random() * 25;
+            emit(x, y, Math.cos(a) * v, Math.sin(a) * v - 12, 0.4 + Math.random() * 0.3, 1, i % 2 ? 'rgb(90,90,96)' : 'rgb(50,48,54)');
+        }
+        if (target === s) target = null;
+        if (match && match.bot && match.bot.target === s) match.bot.target = null;
+        s.gone = true;
+        removeShape(s);
     }
     function dropCubes() {
         for (var i = shapes.length - 1; i >= 0; i--) if (shapes[i].kind === 'cube') shapes.splice(i, 1);
@@ -1364,6 +1486,7 @@
                 var s = shapes[i];
                 if (s && s.st === 'live' && s.z < IMPACT_Z) {
                     if (s.kind === 'cube') { cubeGone(s); continue; }
+                    if (s.kind === 'bomb') { fizzle(s); continue; }
                     startImpact(s);
                     break;
                 }
@@ -1387,7 +1510,11 @@
             cam = camFrom + (camTo - camFrom) * e;
             syncZ();
             if (t >= 1) {
-                if (state === 'reset') {
+                if (state === 'reset' && nearestLiveZ() > VIEW_FAR) {
+                    // Nothing in sight to type (a bomb went off far out): roll on.
+                    state = 'run';
+                    setHint('');
+                } else if (state === 'reset') {
                     state = 'wait';
                     setHint('Type to keep rolling', true);
                 } else {
@@ -1475,6 +1602,7 @@
     }
     function drawShape(s) {
         if (s.kind === 'cube') { drawCube(s); return; }
+        if (s.kind === 'bomb') { drawBomb(s); return; }
         var hit = s.st === 'hit';
         var a = hit ? 1 : shapeAlpha(s);
         if (a <= 0) return;
@@ -1704,7 +1832,7 @@
             }
             var cubeOff = s.kind === 'cube' && held >= 0;
             wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : blockedMe || cubeOff ? T.mutedCss
-                : s.kind === 'cube' ? T.cubeCss : s === target ? T.strongCss : T.textCss;
+                : s.kind === 'cube' ? T.cubeCss : s.kind === 'bomb' ? T.bombCss : s === target ? T.strongCss : T.textCss;
             wctx.fillText(rest, left + doneW, y);
         }
         wctx.globalAlpha = 1;
@@ -1837,6 +1965,8 @@
                 li(shape('dia', 2.1), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
                 li(shape('orb', 4.2), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
                 li(shape('cube', 1.3), '<b>Green cubes</b>: faster than the rest. Type the word to grab a power-up.') +
+                li(shape('bomb', 2.8), '<b style="color:rgb(255,72,60)">Bombs: don\u2019t type them!</b> Finish one and it blows up your cart: ' +
+                    'a heart in solo, frozen for 3 seconds in 2-player. Leave it and it rolls past.') +
             '</ul></section>' +
             '<section><h4>Power-ups</h4><ul class="ts-rules">' +
                 li(pu('2x'), '<b>2x coins</b> for 15 seconds') +
@@ -1872,6 +2002,26 @@
             var cx = c.width / 2, cy = c.height / 2 + Math.sin(now * 0.0017 + ph) * h * 0.09;
             if (k === 'cube') {
                 cubeAt(g, cx, cy, h * 0.36, ph, 1);
+                continue;
+            }
+            if (k === 'bomb') {
+                var bs = sprite('bomb', h), pulse = 0.5 + 0.5 * Math.sin(now * 0.014);
+                g.globalAlpha = 0.16 + 0.22 * pulse;
+                g.fillStyle = PAL.bomb.css[0];
+                g.beginPath();
+                g.arc(cx - bs.width * 0.04, cy + bs.height * 0.1, bs.height * (0.46 + 0.08 * pulse), 0, Math.PI * 2);
+                g.fill();
+                g.globalAlpha = 1;
+                g.save();
+                g.translate(Math.round(cx + (Math.random() - 0.5)), Math.round(cy));
+                g.rotate(Math.sin(now * 0.02) * 0.12);
+                g.drawImage(bs, -(bs.width >> 1), -(bs.height >> 1));
+                var bx = bs.tipX - (bs.width >> 1), by = bs.tipY - (bs.height >> 1);
+                for (var q = 0; q < 3; q++) {
+                    g.fillStyle = ['rgb(255,240,150)', 'rgb(255,170,40)', 'rgb(255,80,40)'][(Math.random() * 3) | 0];
+                    g.fillRect(Math.round(bx + (Math.random() - 0.5) * 3), Math.round(by - Math.random() * 2), 1, 1);
+                }
+                g.restore();
                 continue;
             }
             var spin = 0.0013 * (ph > 3 ? -1 : 1), sx = 1, rot, spr;
@@ -2158,6 +2308,8 @@
         while (wz < end && out.length < 2000) {
             var lv = 1 + Math.floor(Math.max(0, wz - FADE_FAR) / LEVEL_SPAN);
             var kind = pickKind(levelParams(lv));
+            var bomb = id >= 4 && Math.random() < BOMB_CHANCE;
+            if (bomb) kind = Math.random() < 0.5 ? 'tri' : 'dia';
             var pools = [a[kind].length ? a[kind] : fallback()[kind]];
             if (lv >= 3 && b && b[kind].length) pools.push(b[kind]);
             var recent = {};
@@ -2169,6 +2321,8 @@
                 if (w && !recent[w[0]]) word = w;
             }
             if (!word) word = pools[0][(Math.random() * pools[0].length) | 0] || 'type';
+            if (bomb && word.length < 4) word = word + word.slice(-1);
+            if (bomb) kind = 'bomb';
             var row = 0, wx = 0;
             for (var r = 0; r < 16; r++) {
                 row = (Math.random() * ROWS) | 0;
@@ -2286,7 +2440,7 @@
         });
     }
     function onShooterReady(info) {
-        if (!info || !info.roomId) return;
+        if (!info || !info.roomId || info.game === 'tug') return;
         if (match && match.roomId === info.roomId) return;
         if (match && match.rematch) match.rematch.done = true;
         window.__usertypoShooterMatch = null;
@@ -2412,6 +2566,16 @@
         for (i = shapes.length - 1; i >= 0; i--) {
             var s = shapes[i];
             if (!s) continue;
+            if (s.kind === 'bomb' && s.st === 'hit') {
+                if (clock - s.hitAt >= IMPACT_MS) {
+                    var bx = s.hitX, by = pivotY();
+                    s.gone = true;
+                    removeShape(s);
+                    boomAt(bx, by);
+                }
+                continue;
+            }
+            if (s.kind === 'bomb' && s.st === 'live' && s.z < IMPACT_Z) { fizzle(s); continue; }
             if (s.by >= 0) { if (!s.gone && clock - s.byAt > 520) blastMatch(s); }
             else if (s.st !== 'hit' && s.z < IMPACT_Z) bumpShape(s);
         }
@@ -2508,7 +2672,7 @@
             return;
         }
         s.typed++;
-        popXp(s, clock < fx.xp2 ? 2 : 1);
+        if (s.kind !== 'bomb') popXp(s, clock < fx.xp2 ? 2 : 1);
         var final = s.typed >= s.word.length;
         fire(s, final);
         if (final) {
@@ -2544,6 +2708,16 @@
         if (count !== st.prog[p] + 1 || count > d.word.length) return onReject(p, id, st.prog[p], false, 'seq');
         st.prog[p] = count;
         match.letters[p]++;
+        if (d.kind === 'bomb') {
+            // A bomb: no lead, no XP. Whoever finishes it is frozen.
+            var boom = count >= d.word.length;
+            if (boom) {
+                st.by = p;
+                rf.fx[p].frozen = clock + BOMB_FREEZE_MS;
+            }
+            onProg([id, p, count, -1, -1, boom ? 1 : 0, match.coins[0], match.coins[1], match.xp[0], match.xp[1], rf.bonus[0], rf.bonus[1]]);
+            return;
+        }
         var q = 1 - p, blockedNow = -1;
         if (st.leader < 0) st.leader = p;
         else if (st.leader === q && st.prog[p] > st.prog[q]) {
@@ -2599,6 +2773,7 @@
         renderHud();
     }
     function onBlast(s, p) {
+        if (s.kind === 'bomb') { bombGoesOff(s, p); return; }
         var me = match.me, c = KIND[s.kind].coins;
         s.by = p;
         s.byAt = clock;
@@ -2614,6 +2789,31 @@
             if (s.landed) blastMatch(s);
         } else {
             fire(s, true, p);   // their last ball; it shatters the shape when it lands
+        }
+    }
+    // 2-player: the bomb flies into the cart of whoever finished it; that cart is frozen.
+    function bombGoesOff(s, p) {
+        var me = match.me;
+        s.by = p;
+        s.byAt = clock;
+        if (target === s) target = null;
+        if (match.bot && match.bot.target === s) match.bot.target = null;
+        if (p !== me) fire(s, true, p);
+        s.st = 'hit';
+        s.hx = shapeX(s);
+        s.hy = shapeCY(s);
+        s.hh = shapeH(s.z) * 1.2;
+        s.hitAt = clock;
+        s.hitX = cartOf(p).x;
+        s.hitP = p;
+        tone('sawtooth', 300, 900, IMPACT_MS / 1000, 0.05);
+        if (p === me) {
+            fx.frozen = clock + BOMB_FREEZE_MS;
+            target = null;
+            banner('Bomb! Frozen for 3 seconds');
+        } else {
+            opp.frozen = clock + BOMB_FREEZE_MS;
+            banner(match.oppName + ' hit a bomb!');
         }
     }
     function onReject(p, id, prog, blocked, reason) {
@@ -2632,6 +2832,7 @@
             var s = shapes[i];
             if (s.st !== 'live' || s.by >= 0 || s.blocked[1] || s.z >= VIEW_FAR || s.z <= IMPACT_Z + 0.12) continue;
             if (s.kind === 'cube') { if (free) cube = s; continue; }
+            if (s.kind === 'bomb') continue;          // the bot knows better
             list.push(s);
         }
         if (cube && Math.random() < 0.65) return cube;
@@ -2817,12 +3018,16 @@
         });
         el.open.innerHTML = rows.length ? rows.join('') : '<p class="ts-empty">No open matches. Find a random player to open one.</p>';
     }
+    // The lobby lists Tug of Type matches too; only ours here.
+    function ownGame(list) {
+        return list.filter(function (l) { return !l.game || l.game === 'shooter'; });
+    }
     function loadOpen() {
         var m = mp();
         if (!m) { renderOpen('Multiplayer is not available right now.'); return; }
         if (!openList.length) renderOpen('Loading…');
         m.shooterRequest('shooter:list', {}).then(function (res) {
-            openList = (res && res.listings) || [];
+            openList = ownGame((res && res.listings) || []);
             if (el && !el.duo.hidden) renderOpen();
         }).catch(function (err) {
             if (el && !el.duo.hidden) renderOpen('Could not reach the multiplayer server.');
@@ -3046,6 +3251,63 @@
     }
 
     // A green cube that turns in 3D.
+    // The bomb shakes, pulses a red glow and its fuse spits sparks.
+    function drawBomb(s) {
+        var hit = s.st === 'hit';
+        var a = hit ? 1 : shapeAlpha(s);
+        if (a <= 0) return;
+        var h, cx, cy;
+        if (hit) {
+            var ip = impactPos(s);
+            h = ip.h; cx = Math.round(ip.x); cy = Math.round(ip.y);
+        } else {
+            h = shapeH(s.z) * 1.2; cx = Math.round(shapeX(s)); cy = Math.round(shapeCY(s));
+        }
+        var spr = sprite('bomb', h);
+        var pulse = 0.5 + 0.5 * Math.sin(clock * 0.014 + s.phase);
+        if (!hit) {
+            pctx.globalAlpha = a * 0.3;
+            pctx.fillStyle = T.ground;
+            var sw = Math.max(2, Math.round(spr.width * 0.6));
+            pctx.fillRect(cx - (sw >> 1), Math.round(rowY(s.z, 0)), sw, 1);
+        }
+        // Red danger glow.
+        pctx.globalAlpha = a * (0.16 + 0.22 * pulse);
+        pctx.fillStyle = PAL.bomb.css[0];
+        pctx.beginPath();
+        pctx.arc(cx - spr.width * 0.04, cy + spr.height * 0.1, spr.height * (0.46 + 0.08 * pulse), 0, Math.PI * 2);
+        pctx.fill();
+        // Nervous shake.
+        var jx = Math.round((Math.random() - 0.5) * Math.max(1, h * 0.05));
+        var rot = Math.sin(clock * 0.02 + s.phase) * 0.12;
+        pctx.globalAlpha = a;
+        pctx.save();
+        pctx.translate(cx + jx, cy);
+        pctx.rotate(rot);
+        pctx.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+        // Sparks at the fuse.
+        var tx = spr.tipX - (spr.width >> 1), ty = spr.tipY - (spr.height >> 1);
+        var cols = ['rgb(255,240,150)', 'rgb(255,170,40)', 'rgb(255,80,40)', '#fff'];
+        for (var i = 0; i < 4; i++) {
+            pctx.fillStyle = cols[(Math.random() * 4) | 0];
+            pctx.fillRect(Math.round(tx + (Math.random() - 0.5) * 4), Math.round(ty - Math.random() * 3), 1, 1);
+        }
+        pctx.restore();
+        if (s.cracks.length) {
+            pctx.fillStyle = PAL.bomb.css[3];
+            for (var c = 0; c < s.cracks.length; c++) {
+                var seg = s.cracks[c];
+                pctx.fillRect(Math.round(cx + seg[2] * h * 0.5), Math.round(cy + seg[3] * h * 0.5), 1, 1);
+            }
+        }
+        if (s === target) {
+            var hw = Math.ceil(spr.width / 2) + 2, hh = Math.ceil(spr.height / 2) + 2;
+            pctx.fillStyle = (clock / 90 | 0) % 2 ? T.bombCss : T.whiteCss;
+            pctx.fillRect(cx - hw, cy - hh, 3, 1); pctx.fillRect(cx - hw, cy - hh, 1, 3);
+            pctx.fillRect(cx + hw - 2, cy + hh, 3, 1); pctx.fillRect(cx + hw, cy + hh - 2, 1, 3);
+        }
+        pctx.globalAlpha = 1;
+    }
     var CUBE_V = [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]];
     var CUBE_F = [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [4, 5, 1, 0], [3, 2, 6, 7]];
     function cubeAt(g, cx, cy, r, phase, a) {
@@ -3219,11 +3481,11 @@
         autoAt = clock + AUTO_MS;
         var me = meIdx();
         var s = target;
-        if (!s || s.st !== 'live' || s.kind === 'cube' || shapes.indexOf(s) < 0 || (s.blocked && s.blocked[me])) {
+        if (!s || s.st !== 'live' || s.kind === 'cube' || s.kind === 'bomb' || shapes.indexOf(s) < 0 || (s.blocked && s.blocked[me])) {
             s = null;
             for (var i = 0; i < shapes.length; i++) {
                 var c = shapes[i];
-                if (c.st !== 'live' || c.kind === 'cube' || c.z >= VIEW_FAR || c.z <= IMPACT_Z) continue;
+                if (c.st !== 'live' || c.kind === 'cube' || c.kind === 'bomb' || c.z >= VIEW_FAR || c.z <= IMPACT_Z) continue;
                 if (c.blocked && c.blocked[me]) continue;
                 if (!s || c.z < s.z) s = c;
             }
@@ -3358,7 +3620,7 @@
             toast('Your Type Shooter invite expired');
         });
         onMp('shooter-listings', function (d) {
-            openList = Array.isArray(d) ? d : [];
+            openList = ownGame(Array.isArray(d) ? d : []);
             if (!el.duo.hidden) renderOpen();
         });
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });

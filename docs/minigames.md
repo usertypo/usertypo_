@@ -11,8 +11,11 @@ calls `mount()` / `unmount()` on it.
 | Game | Route | Page | Modes |
 |------|-------|------|-------|
 | Tile Type | `/minigames/tile-type` | `pages/minigames/tile-type.html` | Solo |
-| Tug of Type | `/minigames/tug-of-type` | `pages/minigames/coming-soon.html` | vs bot, 2 player online |
-| Type Shooter | `/minigames/type-shooter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
+| Tug of Type | `/minigames/tug-of-type` | `pages/minigames/tug-of-type.html` | vs bot, 2 player online |
+| Type Shooter | `/minigames/type-shooter` | `pages/minigames/type-shooter.html` | Solo, 2 player online |
+
+Type Shooter and Tug of Type use `compact: false` routes: the whole page
+scrolls, with the header and footer in the normal flow (no inner scroll box).
 | Type Fighter | `/minigames/type-fighter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
 
 A new game route also goes in `SPA_ROUTES` (`server.js`, local dev) and
@@ -30,6 +33,8 @@ Accepted games: `tile-type`, and `type-shooter` since
 `20261225_type_shooter_rewards.sql`. For `type-shooter`, XP is capped by play
 time like coins, not by the coins (`20261226_type_shooter_match_xp.sql`), since a
 2-player loser earns XP without coins. `p_level_id` is `solo`, `bot` or `duel`.
+`tug-of-type` is accepted since `20261227_tug_of_type_rewards.sql`, with the
+same play-time XP cap.
 
 ## Tile Type
 
@@ -114,6 +119,12 @@ two round buttons, Solo and 2-player.
   you are in a game or its results, the top-left back link reads "Rules" and
   goes back there; on the rules it goes to Minigames. Leaving an online match
   that way forfeits it (the rival wins).
+- Bombs (black and red, glowing, wobbling, a lit fuse): about 7% of shapes
+  once the run is going (`BOMB_CHANCE`), with a 4+ letter word. Don't type
+  them. Finishing one makes it fly into your cart and blow up: a heart in
+  solo, frozen for 3 s in 2-player (`BOMB_FREEZE_MS`; the server refuses your
+  keys). No coins or XP for its letters. A bomb nobody finishes fizzles out
+  harmlessly. The bot never types bombs.
 - Beside "Level N" a bar shows the progress to the next level
   (`KILLS_PER_LEVEL` blasts per level).
 - The cart rolls fast from the start. Difficulty comes from spacing: level 1
@@ -182,6 +193,35 @@ two round buttons, Solo and 2-player.
   runs, x0.72-1.24), makes small pauses, sometimes goes for your word, so it
   wins some and loses some. Keep `shooter.ts` and the game's copies of
   `camAt`/`gapFor`/the referee in step.
+
+## Tug of Type
+
+Code: `minigames/src/tug-of-type/game.js`, loaded and removed like Type
+Shooter's (`destroy()`). 2-player only: against a bot or a real player.
+
+- Two pixel characters (yours always on the left, in the theme colour; the
+  rival in orange) stand on a stone platform holding a rope. The rope runs
+  past their hands and drops to a coil behind them; a red flag hangs from its
+  middle and white tape marks sit near each hand. The platform is marked in 8
+  spaces, 4 per side, with a red middle line.
+- A 3-2-1 countdown, then both lean back and heave (lean, shuffling legs). The
+  same word shows under both characters, each with that player's progress.
+- First to type the word pulls the rope one space their way: everything
+  slides one space toward the winner (the winner yanks back, the other
+  stumbles), and the next word shows at once. A wrong letter doesn't count;
+  type the right one.
+- Pull the rival onto the middle line (4 net pulls) to win. After 3 minutes
+  the side the rope is on wins; dead even is a draw.
+- Words: the home page's `english` list, 3-9 letters.
+- Rewards: 1 XP per correct letter, 2 coins per word won, 20 for the match.
+- Bot: types at about your speed (rolling WPM, falls back to the Type
+  Shooter estimate) x0.72-1.24, with a short pause per new word and the odd
+  slip, so it wins some and loses some.
+- Online: same 2-player box and lobby as Type Shooter (random player, open
+  matches, friends), with `game: 'tug'`. Rematch with Enter (both must press
+  it online); leaving a match forfeits it. Letters you type after finishing
+  a word, before the server says who won it, carry over to the next word.
+- `usertypoTugOfType.peek()` returns a snapshot for debugging.
 
 ## Keeping the games and the site smooth
 

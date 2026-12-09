@@ -45,6 +45,25 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
   expires after 60 s. Asks are kept in memory only.
 - Rewards are claimed by each client through `claim_minigame_rewards`.
 
+## Tug of Type matches
+
+`src/tug.ts` (rules) and the shared match plumbing in `src/hub.ts`.
+
+- Lobby: the same `shooter:*` events with `game: 'tug'` on `shooter:host`,
+  `shooter:invite` and `shooter:rematch` (no goal). Listings, invites and
+  `shooter:ready` carry `game`; a host only matches listings of its own game,
+  and each page shows only its own game's listings. The client sends
+  `shooter:ready {game:'tug'}` to `/minigames/tug-of-type`.
+- Match (`/ws?room=tt_…`, `/internal/init-shooter` with a `TugRoom`):
+  `shooter:join` returns `{words, idx, prog, pos, ...}` (400 words from the
+  `english` list); `shooter:start` after both join. Each correct letter is an
+  emit `tug:key [roomId, wordIndex, count]`. Broadcasts: `tug:prog [idx,
+  player, count, xp0, xp1]`, and when a word is finished first `tug:pull [idx,
+  player, pos, wins0, wins1, xp0, xp1, coins0, coins1]`. `pos` goes + toward
+  player 0. Refused letters come back as `tug:reject [idx, prog, reason]`
+  (`seq`, `stale`). `shooter:end {game:'tug', winner, reason, coins, xp, wins,
+  pos}` at |pos| = 4, after 3 minutes, on a leave or a disconnect.
+
 ## Secrets
 
 From `workers/multiplayer`:

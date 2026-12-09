@@ -18,6 +18,8 @@
  *  - green power-up cubes (ids from CUBE_BASE) come now and then while at
  *    least one player has a free slot; the first to type a cube's word gets a
  *    random power-up, used with `shooter:use`;
+ *  - bombs (kind 'bomb') pay nothing; whoever finishes one is frozen for
+ *    BOMB_FREEZE_MS (their keys are refused);
  *  - the first player to reach the goal wins. After SHOOTER_CAP_MS the one
  *    with more coins wins (a tie is a draw).
  *
@@ -26,7 +28,7 @@
  * thing locally for matches against the bot.
  */
 
-export type ShapeKind = 'tri' | 'dia' | 'orb';
+export type ShapeKind = 'tri' | 'dia' | 'orb' | 'bomb';
 
 export const SHOOTER_GOALS = [50, 100, 200, 300];
 export const SHOOTER_DEFAULT_GOAL = 100;
@@ -36,13 +38,16 @@ export const SHOOTER_LISTING_TTL_MS = 15 * 60_000;
 export const SHOOTER_INVITE_TTL_MS = 60_000;
 export const SHOOTER_JOIN_TTL_MS = 60_000;
 
-const KIND_COINS: Record<ShapeKind, number> = { tri: 3, dia: 5, orb: 8 };
+const KIND_COINS: Record<ShapeKind, number> = { tri: 3, dia: 5, orb: 8, bomb: 0 };
+/** Bombs: never type them. Whoever finishes one is frozen for BOMB_FREEZE_MS. */
+export const BOMB_CHANCE = 0.07;
+export const BOMB_FREEZE_MS = 3000;
 
 export const CUBE_BASE = 100000;
 export const CUBE_SPEED = 0.42;           // world units per second
 /** 0: 2x coins, 1: 2x XP, 2: freeze the rival, 3: unlimited ammo (client side). */
 export const POWER_MS = [15000, 15000, 3000, 5000];
-const KIND_LEN: Record<ShapeKind, [number, number]> = { tri: [3, 4], dia: [5, 6], orb: [7, 14] };
+const KIND_LEN: Record<ShapeKind, [number, number]> = { tri: [3, 4], dia: [5, 6], orb: [7, 14], bomb: [4, 6] };
 
 /** World units per level: the cart levels up every LEVEL_SPAN it rolls. */
 export const LEVEL_SPAN = 4;
@@ -112,6 +117,7 @@ export interface ShooterPlayer {
 }
 
 export interface ShooterRoom {
+  game?: 'shooter';
   id: string;
   goal: number;
   players: [ShooterPlayer, ShooterPlayer];
@@ -140,10 +146,10 @@ export function normalizeGoal(raw: unknown): number {
 }
 
 function bucketWords(words: string[]): Record<ShapeKind, string[]> {
-  const out: Record<ShapeKind, string[]> = { tri: [], dia: [], orb: [] };
+  const out: Record<ShapeKind, string[]> = { tri: [], dia: [], orb: [], bomb: [] };
   for (const w of words) {
     if (typeof w !== 'string' || !/^[a-z]+$/.test(w)) continue;
-    for (const k of ['tri', 'dia', 'orb'] as ShapeKind[]) {
+    for (const k of ['tri', 'dia', 'orb', 'bomb'] as ShapeKind[]) {
       const [min, max] = KIND_LEN[k];
       if (w.length >= min && w.length <= max) out[k].push(w);
     }
@@ -166,7 +172,8 @@ export function buildShapes(early: string[], later: string[]): ShooterShape[] {
     const level = 1 + Math.floor(Math.max(0, wz - FADE_FAR) / LEVEL_SPAN);
     const mix = mixFor(level);
     const r = Math.random();
-    const kind: ShapeKind = r < mix[0] ? 'tri' : r < mix[0] + mix[1] ? 'dia' : 'orb';
+    const bomb = id >= 4 && Math.random() < BOMB_CHANCE;
+    const kind: ShapeKind = bomb ? 'bomb' : r < mix[0] ? 'tri' : r < mix[0] + mix[1] ? 'dia' : 'orb';
     const pools = [a[kind]];
     if (level >= 3 && b[kind].length) pools.push(b[kind]);
     // Shapes close together never share a first letter, so the first key picks one.
@@ -178,7 +185,7 @@ export function buildShapes(early: string[], later: string[]): ShooterShape[] {
       if (w && !recent.has(w[0])) word = w;
     }
     if (!word) {
-      const list = pools[0].length ? pools[0] : a.tri;
+      const list = pools[0].length ? pools[0] : a.dia;
       word = list[Math.floor(Math.random() * list.length)] || 'type';
     }
     let row = 0;
@@ -328,6 +335,15 @@ export function applyKey(room: ShooterRoom, p: number, shapeId: number, count: n
 
   st.prog[p] = count;
   room.letters[p] += 1;
+  if (shape.kind === 'bomb') {
+    // No lead, no XP. Whoever finishes it is frozen.
+    const boom = count >= shape.word.length;
+    if (boom) {
+      st.by = p;
+      room.fx[p].frozen = now + BOMB_FREEZE_MS;
+    }
+    return { ok: true, count, leader: -1, blockedNow: -1, blasted: boom, finished: false };
+  }
   room.xp[p] += now < room.fx[p].xp2 ? 2 : 1;
   const q = 1 - p;
   let blockedNow = -1;
@@ -353,7 +369,7 @@ export function applyKey(room: ShooterRoom, p: number, shapeId: number, count: n
   return { ok: true, count, leader: st.leader, blockedNow, blasted, finished };
 }
 
-export function finishShooter(room: ShooterRoom, winner: number, reason: string) {
+export function finishShooter(room: Pick<ShooterRoom, 'state' | 'winner' | 'reason'>, winner: number, reason: string) {
   if (room.state === 'finished' || room.state === 'disposed') return;
   room.state = 'finished';
   room.winner = winner;

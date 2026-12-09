@@ -394,6 +394,12 @@
         socket.emit('shooter:use', [String(roomId)]);
     }
 
+    /** One correct letter in a Tug of Type match (the result comes back as tug:prog / tug:pull). */
+    function tugKey(roomId, idx, count) {
+        if (!socket || !roomId) return;
+        socket.emit('tug:key', [String(roomId), idx, count]);
+    }
+
     function shooterLeaveSocket() {
         if (socket && typeof socket.closeRace === 'function') socket.closeRace();
     }
@@ -560,8 +566,8 @@
             notify({
                 id: 'shooter-invite:' + invite.inviteId,
                 type: 'duel_request',
-                title: (invite.fromName || 'A friend') + ' invited you to Type Shooter',
-                body: 'First to ' + (invite.goal || 100) + ' coins wins.',
+                title: (invite.fromName || 'A friend') + ' invited you to ' + (invite.game === 'tug' ? 'Tug of Type' : 'Type Shooter'),
+                body: invite.game === 'tug' ? 'Out-type them to pull the rope your way.' : 'First to ' + (invite.goal || 100) + ' coins wins.',
                 data: { inviteId: invite.inviteId },
                 _actions: [
                     {
@@ -583,10 +589,13 @@
         activeSocket.on('shooter:ready', function (match) {
             if (!match || !match.roomId) return;
             window.__usertypoShooterMatch = match;
-            var onPage = /^\/minigames\/type-shooter\/?$/.test(window.location.pathname)
-                && window.usertypoTypeShooter && window.usertypoTypeShooter.isMounted && window.usertypoTypeShooter.isMounted();
+            var tug = match.game === 'tug';
+            var gamePath = tug ? '/minigames/tug-of-type' : '/minigames/type-shooter';
+            var gameApi = tug ? window.usertypoTugOfType : window.usertypoTypeShooter;
+            var onPage = window.location.pathname.replace(/\/$/, '') === gamePath
+                && gameApi && gameApi.isMounted && gameApi.isMounted();
             if (!onPage) {
-                var url = '/minigames/type-shooter?' + new URLSearchParams({ match: match.roomId }).toString();
+                var url = gamePath + '?' + new URLSearchParams({ match: match.roomId }).toString();
                 if (typeof window.navigateTo === 'function') window.navigateTo(url);
                 else window.location.href = url;
             }
@@ -594,7 +603,8 @@
         });
         ['shooter:listings', 'shooter:declined', 'shooter:expired', 'shooter:start', 'shooter:prog',
             'shooter:reject', 'shooter:clash', 'shooter:end', 'shooter:cube', 'shooter:cprog', 'shooter:power',
-            'shooter:used', 'shooter:rematch-ask', 'shooter:rematch-off'].forEach(function (name) {
+            'shooter:used', 'shooter:rematch-ask', 'shooter:rematch-off',
+            'tug:prog', 'tug:pull', 'tug:reject'].forEach(function (name) {
             activeSocket.on(name, function (payload) {
                 dispatch(name.replace(':', '-'), payload);
             });
@@ -826,7 +836,7 @@
         if (window.usertypoMultiplayerCf) return Promise.resolve();
         return new Promise(function (resolve, reject) {
             var script = document.createElement('script');
-            script.src = '/js/api/multiplayer-cf-transport.js?v=15';
+            script.src = '/js/api/multiplayer-cf-transport.js?v=16';
             script.async = true;
             script.onload = function () {
                 if (window.usertypoMultiplayerCf) resolve();
@@ -1418,6 +1428,7 @@
         shooterRequest: shooterRequest,
         shooterKey: shooterKey,
         shooterUse: shooterUse,
+        tugKey: tugKey,
         shooterLeaveSocket: shooterLeaveSocket,
         getReadyState: function () { return readyState; },
         getAvailability: getAvailability,

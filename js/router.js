@@ -99,7 +99,10 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=9'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=7'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=9'));
+        }
+        if (path === '/minigames/tug-of-type') {
+            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=1'));
         }
         return Promise.all(jobs);
     }
@@ -211,12 +214,12 @@ window.usertypoFirstBarVisit = (function () {
             compact: true,
         },
         '/minigames/tug-of-type': {
-            page: 'pages/minigames/coming-soon.html',
+            page: 'pages/minigames/tug-of-type.html',
             title: 'Tug of Type | usertypo_ Minigames',
             description: 'Out-type your rival to pull the rope to your side.',
-            robots: 'noindex, follow',
+            robots: 'index, follow',
             navId: 'nav-minigames',
-            compact: true,
+            compact: false,   // the whole page scrolls
         },
         '/minigames/type-shooter': {
             page: 'pages/minigames/type-shooter.html',
@@ -224,7 +227,7 @@ window.usertypoFirstBarVisit = (function () {
             description: 'Type words to fire and blast what comes at you.',
             robots: 'index, follow',
             navId: 'nav-minigames',
-            compact: true,
+            compact: false,   // the whole page scrolls
         },
         '/minigames/type-fighter': {
             page: 'pages/minigames/coming-soon.html',
