@@ -91,8 +91,9 @@ Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
   distance is `wz - cam`. Seen from behind, the tyres are upright bands whose
   tread slides upward as the cart rolls forward. The barrel tapers toward the
   muzzle so it reads as pointing ahead.
-- Triangle: 3-4 letter word, 3 coins. Diamond: 5-6 letters, 5 coins. Spiky
-  orb: 7+ letters, 8 coins.
+- Triangle: 3-4 letter word, 3 coins. Diamond (always blue, a faceted gem
+  that turns in 3D; `buildGem` pre-draws its turn steps per size): 5-6
+  letters, 5 coins. Spiky orb: 7+ letters, 8 coins.
 - Every correct letter fires a ball that cracks the glass; the last letter's
   ball shatters it into spinning shards.
 - Words: only the home page's English lists. Levels 1-2 use `english`, then
@@ -101,11 +102,15 @@ Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
   list, so the small early list keeps showing up.
 - The first letter locks onto the nearest shape with that first letter (shapes
   on screen never share one). Backspace steps back.
-- Every 8 blasts is a level: the cart rolls faster, shapes are closer together,
-  and longer words show up more. Level 1 is mostly triangles.
-- 3 hearts. Rolling past a shape costs one; the cart rolls back until the
-  nearest shape is 0.72 away and waits until the player types. Tab rolls all
-  the way back (the shapes fade out in the distance) and starts again. Esc
+- The cart rolls fast from the start. Difficulty comes from spacing: level 1
+  has few shapes far apart (`gap`, `maxAlive` in `levelParams`); every 8
+  blasts the shapes come closer together, the cart speeds up a little, and
+  longer words show up more. Level 1 is mostly triangles.
+- 3 hearts. A shape that gets close (`IMPACT_Z`) flies into the cart and
+  crashes: shards, a red flash, the cart blinks red and shakes, and a heart is
+  lost. Then the cart rolls back until the nearest shape is 0.72 away and waits
+  until the player types. Tab rolls quickly a long way back (at least
+  `REWIND_BACK`; the shapes fade out in the distance) and starts again. Esc
   pauses.
 - Plain canvas, no Phaser: sprites are rasterised once per size into a cache and
   drawn on a low-resolution canvas scaled up with crisp pixels; words go on a

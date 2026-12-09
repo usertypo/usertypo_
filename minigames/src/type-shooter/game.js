@@ -52,9 +52,14 @@
     var VIEW_FAR = 1;
     var FADE_FAR = 1.18;    // shapes fade in between FADE_FAR and VIEW_FAR
     var NEUTRAL_Z = 0.72;
-    var MISS_Z = -0.05;
+    var IMPACT_Z = 0.06;    // this close, a shape stops waiting and flies into the cart
+    var IMPACT_MS = 340;    // its flight into the cart
+    var HURT_MS = 650;      // the cart blinks red after a hit
     var RESET_MS = 750;
-    var REWIND_MS = 750;
+    var REWIND_MS = 560;
+    var REWIND_BACK = 1.6;  // Tab rolls back at least this far (world units)
+    var GEM_FACETS = 8;     // the diamond is a faceted gem that turns in 3D
+    var GEM_FRAMES = 12;    // pre-drawn turn steps per facet (the turn repeats every facet)
     var FADE_IN_MS = 300;
     var SHOT_MS = 150;
     var PARTICLES = 500;
@@ -73,10 +78,12 @@
 
     function levelParams(level) {
         var l = level - 1;
+        // The cart rolls fast from the start; difficulty comes from how close
+        // together the shapes are, which starts sparse and tightens per level.
         return {
-            travel: Math.max(4.2, 13 * Math.pow(0.9, l)),   // s to roll from the far end to a shape
-            spawn: Math.max(0.85, 3.0 * Math.pow(0.9, l)),  // s of rolling between shapes
-            maxAlive: Math.min(9, 3 + l),
+            travel: Math.max(3.2, 6.5 * Math.pow(0.93, l)), // s to roll from the far end to a shape
+            gap: Math.max(0.16, 0.62 * Math.pow(0.86, l)),  // world units between shapes
+            maxAlive: Math.min(9, 2 + l),
             mix: l === 0 ? [0.75, 0.25, 0] : l === 1 ? [0.6, 0.3, 0.1] : l < 5 ? [0.45, 0.35, 0.2] : [0.35, 0.38, 0.27],
         };
     }
@@ -279,9 +286,10 @@
         T.strong = parseColor(cs.getPropertyValue('--theme-fg-strong'), '#ffffff');
         T.bg = parseColor(cs.getPropertyValue('--theme-bg'), '#111111');
         PAL.tri = palette(T.primary);
-        PAL.dia = palette(mix(T.primary, WHITE, 0.45));
+        PAL.dia = palette([64, 140, 255]);          // always blue
         PAL.orb = palette(T.error);
         PAL.cannon = palette(mix(T.primary, T.text, 0.35));
+        PAL.hurt = palette(T.error);
         T.primaryCss = css(T.primary);
         T.textCss = css(T.text);
         T.strongCss = css(T.strong);
@@ -294,6 +302,7 @@
         T.tread = css(mix(T.text, BLACK, 0.35));
         spriteCache = {};
         cannonSprite = null;
+        hurtSprite = null;
     }
 
     // ── Pixel sprites, rasterised per size ──
@@ -347,18 +356,6 @@
                 if (Math.abs(x - (w * 0.35 + y * 0.12)) < 0.8 && y < h * 0.6) return 4; // glint
                 return x < w / 2 ? 2 : 1;
             });
-        } else if (kind === 'dia') {
-            w = Math.max(3, Math.round(h * 0.56));
-            var mid = h * 0.36;
-            cls = rasterise(w, h, function (x, y) {
-                var half = y < mid ? (w / 2) * (y / mid) : (w / 2) * (1 - (y - mid) / (h - mid));
-                return Math.abs(x - w / 2) <= half + 0.25;
-            }, function (x, y) {
-                if (Math.abs(y - mid) < 0.6) return 4;              // girdle line
-                if (y < mid) return x < w / 2 ? 4 : 2;
-                if (Math.abs(x - w / 2) < 0.6) return 2;            // facet line
-                return x < w / 2 ? 2 : 1;
-            });
         } else {
             w = h;
             var cx = w / 2, cy = h / 2;
@@ -386,10 +383,81 @@
         }
         return paint(cls, w, h, PAL[kind], true);
     }
-    function sprite(kind, h) {
+    // The diamond: a faceted gem (crown on top, long pavilion below) seen
+    // turning about its upright axis. Each pixel is mapped to the facet it
+    // shows at turn `frame`, shaded by how that facet faces the light, with
+    // bright lines where facets meet. Drawn once per size and turn step.
+    function buildGem(h, frame) {
+        var w = Math.max(3, Math.round(h * 0.62));
+        var mid = h * 0.34;
+        var step = Math.PI * 2 / GEM_FACETS;
+        var theta = frame / GEM_FRAMES * step;
+        var pal = PAL.dia;
+        var n = w * h;
+        var idx = new Int16Array(n).fill(-1);
+        var lum = new Float32Array(n);
+        var x, y, i;
+        for (y = 0; y < h; y++) {
+            var py = y + 0.5;
+            var hw = py < mid ? (w / 2) * (py / mid) : (w / 2) * (1 - (py - mid) / (h - mid));
+            for (x = 0; x < w; x++) {
+                var dx = x + 0.5 - w / 2;
+                if (Math.abs(dx) > hw + 0.25) continue;
+                var u = clamp(dx / Math.max(hw, 0.5), -1, 1);
+                var k = Math.floor((Math.asin(u) + theta + 20 * Math.PI) / step);
+                var top = py < mid;
+                i = y * w + x;
+                idx[i] = (k % GEM_FACETS) * 2 + (top ? 1 : 0);
+                var facing = Math.cos((k + 0.5) * step - theta - 20 * Math.PI + 0.8); // light from the upper left
+                lum[i] = top ? 0.45 + 0.55 * (0.5 + 0.5 * facing) : 0.12 + 0.6 * (0.5 + 0.5 * facing);
+            }
+        }
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        var img = g.createImageData(w, h);
+        var rim = mix(pal[0], WHITE, 0.65);
+        var seam = mix(pal[0], WHITE, 0.4);
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                i = y * w + x;
+                if (idx[i] < 0) continue;
+                var outer = x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
+                    idx[i - 1] < 0 || idx[i + 1] < 0 || idx[i - w] < 0 || idx[i + w] < 0;
+                var joint = !outer && (idx[i + 1] !== idx[i] || idx[i + w] !== idx[i]);
+                var col, a;
+                if (outer) { col = rim; a = 255; }
+                else if (joint) { col = seam; a = 225; }
+                else {
+                    var b = lum[i];
+                    col = b < 0.5 ? mix(pal[2], pal[0], b * 2) : mix(pal[0], pal[3], (b - 0.5) * 2);
+                    a = Math.round(140 + 95 * b);
+                }
+                img.data[i * 4] = col[0];
+                img.data[i * 4 + 1] = col[1];
+                img.data[i * 4 + 2] = col[2];
+                img.data[i * 4 + 3] = a;
+            }
+        }
+        g.putImageData(img, 0, 0);
+        return c;
+    }
+    function sprite(kind, h, frame) {
         h = Math.max(3, Math.min(160, Math.round(h)));
+        if (kind === 'dia') {
+            frame = frame | 0;
+            var gk = 'dia' + h + '_' + frame;
+            return spriteCache[gk] || (spriteCache[gk] = buildGem(h, frame));
+        }
         var key = kind + h;
         return spriteCache[key] || (spriteCache[key] = buildSprite(kind, h));
+    }
+    function gemFrame(s) {
+        var step = Math.PI * 2 / GEM_FACETS;
+        var a = clock * s.spin * 1.6 + s.phase;
+        var m = ((a % step) + step) % step;
+        return Math.floor(m / step * GEM_FRAMES) % GEM_FRAMES;
     }
 
     var HEART = [
@@ -535,7 +603,7 @@
 
     // ── Run state ──
     var view = 'intro';     // intro | game | stats
-    var state = 'idle';     // run | reset | rewind | wait | paused | over | idle
+    var state = 'idle';     // run | impact | reset | rewind | wait | paused | over | idle
     var pausedFrom = null;
     var pausedAt = 0;
     var shapes = [];        // { kind, word, typed, wx, row, wz, z, st: live|shot, err, born, phase, spin, cracks }
@@ -579,6 +647,9 @@
     var cannonX = 0, cannonY = 0, wheelR = 0;
     var pctx = null, wctx = null;
     var fontStack = 'monospace';
+    var hurtSprite = null;
+    var hurtUntil = 0, redUntil = 0;
+    var impactShape = null;
     var cannonSprite = null, cannonW = 0, cannonH = 0, barrelLen = 0, barrelW = 0;
     var P_FAR = 1 / (1 + DEPTH);
     function persp(z) { return 1 / (1 + DEPTH * Math.max(z, -0.15)); }
@@ -638,6 +709,7 @@
             return x < w / 2 ? 4 : 2;
         });
         cannonSprite = paint(cls, w, h, PAL.cannon, false);
+        hurtSprite = paint(cls, w, h, PAL.hurt, false);
     }
 
     // ── Spawning: shapes are placed ahead in the world and stay put ──
@@ -846,20 +918,53 @@
         if (i >= 0) shapes.splice(i, 1);
     }
 
-    // ── Rolled past a shape: lose a heart, roll back, wait ──
-    function missShape(s) {
+    // ── A shape reached the cart: it flies in and crashes into it ──
+    function startImpact(s) {
+        landFinalShots();
+        target = null;
+        s.st = 'hit';
+        s.hx = shapeX(s);
+        s.hy = shapeCY(s);
+        s.hh = shapeH(s.z);
+        impactShape = s;
+        animStart = clock;
+        state = 'impact';
+        setHint('');
+        tone('sawtooth', 300, 900, IMPACT_MS / 1000, 0.04);
+    }
+    // A crashing shape speeds from where it was into the turret, growing.
+    function impactPos(s) {
+        var t = clamp((clock - animStart) / IMPACT_MS, 0, 1), e = t * t;
+        return { x: s.hx + (cannonX - s.hx) * e, y: s.hy + (pivotY() - 2 - s.hy) * e, h: s.hh * (1 + 0.7 * e) };
+    }
+    function finishImpact() {
+        var s = impactShape;
+        impactShape = null;
+        var x = cannonX, y = pivotY();
+        var pal = s ? PAL[s.kind].css : PAL.hurt.css;
+        for (var i = 0; i < 60; i++) {
+            var a = -Math.PI * Math.random();             // up and sideways
+            var v = 40 + Math.random() * 90;
+            emit(x + (Math.random() - 0.5) * cannonW, y + (Math.random() - 0.5) * cannonH,
+                Math.cos(a) * v, Math.sin(a) * v, 0.5 + Math.random() * 0.6, 1 + ((Math.random() * 4) | 0),
+                i % 3 === 0 ? T.whiteCss : i % 3 === 1 ? PAL.hurt.css[1] : pal[i % 2]);
+        }
+        rings.push({ x: x, y: y, r: cannonW * 0.3, max: cannonW * 1.6, life: 1 });
+        if (s) removeShape(s);
+        recoil = 1;
+        aim = (Math.random() - 0.5) * 0.8;
+        hurtUntil = clock + HURT_MS;
+        redUntil = clock + 380;
+        shakeUntil = clock + 420;
+        soundMiss();
+        soundShatter();
         lives--;
         missed++;
-        soundMiss();
-        shakeUntil = clock + 300;
-        removeShape(s);
-        if (target === s) target = null;
         renderHud();
         if (lives <= 0) {
             gameOver();
             return;
         }
-        landFinalShots();
         target = null;
         for (var k = 0; k < shapes.length; k++) shapes[k].typed = 0;
         var near = nearestLiveZ();
@@ -868,12 +973,12 @@
         animStart = clock;
         state = 'reset';
         if (camTo < camFrom) soundRollBack();
-        setHint('');
     }
 
     // ── Tab: roll all the way back, then a fresh run ──
     function rewind() {
         if (state === 'rewind') return;
+        if (impactShape) { removeShape(impactShape); impactShape = null; }
         settleRun();
         clearTimeout(overTimer);
         shots.length = 0;
@@ -882,7 +987,7 @@
         for (var k = 0; k < shapes.length; k++) shapes[k].typed = 0;
         var near = nearestLiveZ();
         camFrom = cam;
-        camTo = cam - Math.max(0.4, near === Infinity ? 0 : FADE_FAR + 0.02 - near);
+        camTo = cam - Math.max(REWIND_BACK, near === Infinity ? 0 : FADE_FAR + 0.3 - near);
         animStart = performance.now();
         state = 'rewind';
         soundRollBack();
@@ -900,14 +1005,14 @@
             cam += speed * dt;
             syncZ();
             if (cam + FADE_FAR >= nextSpawnW) {
-                if (liveCount() < p.maxAlive && spawnAt(nextSpawnW)) nextSpawnW += p.spawn * want;
+                if (liveCount() < p.maxAlive && spawnAt(nextSpawnW)) nextSpawnW += p.gap;
                 else nextSpawnW = cam + FADE_FAR + 0.05;
             }
             for (i = shapes.length - 1; i >= 0; i--) {
                 var s = shapes[i];
-                if (s && s.st === 'live' && s.z < MISS_Z) {
-                    missShape(s);
-                    if (state !== 'run') break;
+                if (s && s.st === 'live' && s.z < IMPACT_Z) {
+                    startImpact(s);
+                    break;
                 }
             }
             if (state === 'run') {
@@ -919,6 +1024,8 @@
                     }
                 }
             }
+        } else if (state === 'impact') {
+            if (clock - animStart >= IMPACT_MS) finishImpact();
         } else if (state === 'reset' || state === 'rewind') {
             var dur = state === 'reset' ? RESET_MS : REWIND_MS;
             var t = Math.min(1, (clock - animStart) / dur);
@@ -1003,22 +1110,32 @@
         pctx.globalAlpha = 1;
     }
     function drawShape(s) {
-        var a = shapeAlpha(s);
+        var hit = s.st === 'hit';
+        var a = hit ? 1 : shapeAlpha(s);
         if (a <= 0) return;
-        var h = shapeH(s.z);
-        var spr = sprite(s.kind, h);
-        var cx = Math.round(shapeX(s));
-        var cy = Math.round(shapeCY(s));
-        // Shadow on the floor.
-        pctx.globalAlpha = a * (s.row ? 0.22 : 0.3);
-        pctx.fillStyle = T.ground;
-        var sw = Math.max(2, Math.round(spr.width * 0.7));
-        pctx.fillRect(cx - (sw >> 1), Math.round(rowY(s.z, 0)), sw, 1);
+        var h, cx, cy;
+        if (hit) {
+            var ip = impactPos(s);
+            h = ip.h; cx = Math.round(ip.x); cy = Math.round(ip.y);
+        } else {
+            h = shapeH(s.z); cx = Math.round(shapeX(s)); cy = Math.round(shapeCY(s));
+        }
+        var spr = sprite(s.kind, h, s.kind === 'dia' ? gemFrame(s) : 0);
+        if (!hit) {
+            // Shadow on the floor.
+            pctx.globalAlpha = a * (s.row ? 0.22 : 0.3);
+            pctx.fillStyle = T.ground;
+            var sw = Math.max(2, Math.round(spr.width * 0.7));
+            pctx.fillRect(cx - (sw >> 1), Math.round(rowY(s.z, 0)), sw, 1);
+        }
 
-        // Triangles and diamonds turn about their upright axis; orbs roll.
+        // Orbs roll; the diamond turns through its pre-drawn 3D steps;
+        // triangles turn about their upright axis.
         var sx = 1, rot;
         if (s.kind === 'orb') {
             rot = clock * s.spin;
+        } else if (s.kind === 'dia') {
+            rot = Math.sin(clock * 0.0011 + s.phase) * 0.1;
         } else {
             var c = Math.cos(clock * s.spin + s.phase);
             sx = (c < 0 ? -1 : 1) * (0.22 + 0.78 * Math.abs(c));
@@ -1042,7 +1159,7 @@
                 var n = Math.max(2, Math.round(h * 0.3));
                 for (var j = 0; j <= n; j++) {
                     var t = j / n;
-                    var lx = (seg[0] + (seg[2] - seg[0]) * t) * h * sx * (s.kind === 'orb' ? 1 : 0.6);
+                    var lx = (seg[0] + (seg[2] - seg[0]) * t) * h * sx * (s.kind === 'tri' ? 0.6 : s.kind === 'dia' ? 0.62 : 1);
                     var ly = (seg[1] + (seg[3] - seg[1]) * t) * h;
                     pctx.fillRect(Math.round(cx + lx * cr - ly * sr), Math.round(cy + lx * sr + ly * cr), 1, 1);
                 }
@@ -1080,7 +1197,8 @@
     }
     function drawCannon() {
         if (!cannonSprite) buildCannon();
-        var pal = PAL.cannon.css;
+        var hurt = clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
+        var pal = hurt ? PAL.hurt.css : PAL.cannon.css;
         // Cart: axle, tyres at each side, deck.
         var deckW = Math.round(cannonW * 1.3);
         var dx = Math.round(cannonX - deckW / 2);
@@ -1093,7 +1211,7 @@
         pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
         pctx.fillStyle = pal[1];
         pctx.fillRect(dx, cannonY - 2, deckW, 2);
-        pctx.drawImage(cannonSprite, Math.round(cannonX - cannonW / 2), cannonY - 2 - cannonH);
+        pctx.drawImage(hurt ? hurtSprite : cannonSprite, Math.round(cannonX - cannonW / 2), cannonY - 2 - cannonH);
 
         // Barrel: wide at the turret, narrow at the muzzle, so it reads as
         // pointing ahead into the distance rather than straight up.
@@ -1214,6 +1332,12 @@
         drawCannon();
         drawShards();
         pctx.restore();
+        if (clock < redUntil) {
+            pctx.globalAlpha = 0.28 * (redUntil - clock) / 380;
+            pctx.fillStyle = T.errorCss;
+            pctx.fillRect(0, 0, W, H);
+            pctx.globalAlpha = 1;
+        }
         drawWords();
     }
 
@@ -1221,6 +1345,7 @@
     var raf = 0;
     var lastFrame = 0;
     function frame(now) {
+        if (!el) { raf = 0; return; }
         raf = requestAnimationFrame(frame);
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
@@ -1277,7 +1402,7 @@
             li(spriteImg('tri', 14), '<b>Triangles</b>: 3-4 letter words · 3 coins') +
             li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
             li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
-            li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cannon rolls forward. Roll past a shape and you lose a heart.') +
+            li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cart rolls forward. A shape that reaches it crashes in and costs a heart.') +
             li('', 'Every letter fires a ball; the last one shatters the glass. Tab restarts.');
     }
 
@@ -1297,7 +1422,7 @@
         var p = levelParams(1);
         speed = 1 / p.travel;
         spawnAt(0.95);
-        nextSpawnW = 0.95 + p.spawn * speed;
+        nextSpawnW = 0.95 + p.gap;
         runId = uuid();
         claimed = false;
         ensureLists();
@@ -1320,7 +1445,7 @@
         });
     }
     function pause() {
-        if (state !== 'run' && state !== 'reset' && state !== 'rewind') return;
+        if (state !== 'run' && state !== 'impact' && state !== 'reset' && state !== 'rewind') return;
         pausedFrom = state;
         pausedAt = performance.now();
         state = 'paused';
