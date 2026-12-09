@@ -79,19 +79,28 @@ right (70%), results in place of the game.
 Code: `minigames/src/type-shooter/game.js`, page `pages/minigames/type-shooter.html`,
 loaded only on `/minigames/type-shooter`. Two players (online) comes later.
 
-- Shapes fly from the far end of the field toward the cannon at the bottom, in
-  perspective. Triangle: 3-4 letter word, 3 coins. Diamond: 5-6 letters, 5
-  coins. Spiky orb: 7+ letters, 8 coins. Words come from `lang/english_1k.json`.
+- A cannon on a wheeled cart rolls forward toward shapes that stand still, at
+  three heights (ground, middle, top). Each shape has a fixed depth; the camera
+  moves (`cam`), so a shape's distance is `wz - cam`.
+- Triangle: 3-4 letter word, 3 coins. Diamond: 5-6 letters, 5 coins. Spiky
+  orb: 7+ letters, 8 coins.
+- Words: only the home page's English lists. Levels 1-2 use `english`, then
+  `english_1k` from level 3, `_2k` from 5, `_5k` from 7, `_10k` from 9. Each
+  list is fetched one level band early. A word is drawn from a random unlocked
+  list, so the small early list keeps showing up.
 - The first letter locks onto the nearest shape with that first letter (shapes
   on screen never share one); finishing the word fires. Backspace steps back.
-- Every 8 blasts is a level: shapes travel faster, spawn more often, and longer
-  words show up more. Level 1 is mostly triangles.
-- 3 hearts. A shape that gets past the cannon costs one; the other shapes slide
-  back to the far end and the game waits until the player types. Esc pauses,
-  Tab restarts.
+- Every 8 blasts is a level: the cart rolls faster, shapes are closer together,
+  and longer words show up more. Level 1 is mostly triangles.
+- 3 hearts. Rolling past a shape costs one; the cart rolls back until the
+  nearest shape is 0.72 away and waits until the player types. Tab rolls all
+  the way back (the shapes fade out in the distance) and starts again. Esc
+  pauses.
 - Plain canvas, no Phaser: sprites are rasterised once per size into a cache and
   drawn on a low-resolution canvas scaled up with crisp pixels; words go on a
   full-resolution canvas on top. Particles live in typed arrays.
+- `usertypoTypeShooter.peek()` in the console returns a read-only snapshot of
+  the run (state, level, lives, shapes) for debugging.
 
 ## Keeping the games and the site smooth
 

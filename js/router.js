@@ -94,7 +94,7 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=9'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=1'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=2'));
         }
         return Promise.all(jobs);
     }
