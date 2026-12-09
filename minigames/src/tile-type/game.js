@@ -36,7 +36,7 @@
     var LIVES = 3;
     var BONUS_MS = 5000;
     var LAP_SPEED = [1, 1.2, 1.4, 1.6, 1.8, 2.0]; // floor per lap: stars 1-3, crowns 1-3
-    var CATCH_UP_LEAD = 1.25; // rows: when the next tile is higher than this, the field catches up
+    var CATCH_UP_LEAD = 1.25; // bonus round: cells the front column stops short of the line when typing ahead
     var CATCH_UP_RATE = 14;   // how quickly it catches up (per second; ~70 ms to close the gap)
     var FALL_SPEED = 5;       // rows per second while the tiles run down after a lost heart
     var AFTER_BONUS_MS = 1000; // pause between the bonus round and the crown laps
@@ -492,13 +492,15 @@
         rate += (base - rate) * Math.min(1, dt * 2);
         if (rate < song.minSpeed) rate = song.minSpeed;
     }
-    // Typing ahead: bring the next tile down to CATCH_UP_LEAD rows above the line
+    // Typing ahead: bring the next tile to the middle of the field, so fast
+    // typing keeps the tiles mid-field instead of near the line.
     // almost at once, instead of letting the field go empty.
     function catchUp(dt) {
         var t = tiles[next];
         if (!t || !armed) return;
         var lead = t.row - scroll;
-        if (lead > CATCH_UP_LEAD) scroll += (lead - CATCH_UP_LEAD) * Math.min(1, dt * CATCH_UP_RATE);
+        var mid = Math.max(CATCH_UP_LEAD, visible / 2);
+        if (lead > mid) scroll += (lead - mid) * Math.min(1, dt * CATCH_UP_RATE);
         else armed = false;
     }
 

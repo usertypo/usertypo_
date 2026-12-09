@@ -26,6 +26,8 @@ XP for a run and records it in `minigame_runs`. It is idempotent per run id and
 caps the claim by play time (at most 15 tiles a second, and no more time than
 has passed since the user's last claim). Guests get nothing. XP goes through the
 daily soft cap and level rewards like typing tests, but does not count as a test.
+Accepted games: `tile-type`, and `type-shooter` since
+`20261225_type_shooter_rewards.sql` (coins only, `p_xp_tiles = 0`).
 
 ## Tile Type
 
@@ -54,8 +56,10 @@ right (70%), results in place of the game.
   or a rest (`R:2` in `songs.js`) adds one silent tile per extra unit, so pauses
   in the melody last as long as they do in the song.
 - Speed: each lap raises the floor (`LAP_SPEED`). When the player types ahead,
-  the field catches up at once (`CATCH_UP_LEAD`), so the song plays as fast as
-  they type; it never goes below the floor.
+  the field catches up until the next tile is back at the middle of the field
+  (not at the line), so fast typing keeps the tiles mid-field and the song
+  plays as fast as they type; it never goes below the floor. The bonus round
+  still catches up to `CATCH_UP_LEAD`.
 - 3 hearts. A wrong key or a tile reaching the tape costs one. The tiles run
   down until that tile sits on the line, then wait for the right letter.
 - Esc (or leaving the tab) freezes the tiles; the next letter or Esc goes on.
@@ -68,8 +72,26 @@ right (70%), results in place of the game.
   (footer volume button) and master volume.
 - Bests are saved per song in localStorage (`usertypo_mg_tile_type`).
 - Plain canvas, no engine: it only draws rectangles and letters, so Phaser's
-  ~350 KB would buy nothing here. Phaser is still the plan for the shooter and
-  fighting games.
+  ~350 KB would buy nothing here.
+
+## Type Shooter (solo)
+
+Code: `minigames/src/type-shooter/game.js`, page `pages/minigames/type-shooter.html`,
+loaded only on `/minigames/type-shooter`. Two players (online) comes later.
+
+- Shapes fly from the far end of the field toward the cannon at the bottom, in
+  perspective. Triangle: 3-4 letter word, 3 coins. Diamond: 5-6 letters, 5
+  coins. Spiky orb: 7+ letters, 8 coins. Words come from `lang/english_1k.json`.
+- The first letter locks onto the nearest shape with that first letter (shapes
+  on screen never share one); finishing the word fires. Backspace steps back.
+- Every 8 blasts is a level: shapes travel faster, spawn more often, and longer
+  words show up more. Level 1 is mostly triangles.
+- 3 hearts. A shape that gets past the cannon costs one; the other shapes slide
+  back to the far end and the game waits until the player types. Esc pauses,
+  Tab restarts.
+- Plain canvas, no Phaser: sprites are rasterised once per size into a cache and
+  drawn on a low-resolution canvas scaled up with crisp pixels; words go on a
+  full-resolution canvas on top. Particles live in typed arrays.
 
 ## Keeping the games and the site smooth
 

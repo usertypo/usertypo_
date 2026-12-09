@@ -91,7 +91,10 @@ window.usertypoFirstBarVisit = (function () {
         // Minigame code loads only when that game is opened (never with the site).
         if (path === '/minigames/tile-type') {
             jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=5'));
-            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=8'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=9'));
+        }
+        if (path === '/minigames/type-shooter') {
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=1'));
         }
         return Promise.all(jobs);
     }
@@ -211,10 +214,10 @@ window.usertypoFirstBarVisit = (function () {
             compact: true,
         },
         '/minigames/type-shooter': {
-            page: 'pages/minigames/coming-soon.html',
+            page: 'pages/minigames/type-shooter.html',
             title: 'Type Shooter | usertypo_ Minigames',
             description: 'Type words to fire and blast what comes at you.',
-            robots: 'noindex, follow',
+            robots: 'index, follow',
             navId: 'nav-minigames',
             compact: true,
         },
