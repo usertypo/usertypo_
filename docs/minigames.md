@@ -76,20 +76,31 @@ right (70%), results in place of the game.
 
 ## Type Shooter (solo)
 
-Code: `minigames/src/type-shooter/game.js`, page `pages/minigames/type-shooter.html`,
-loaded only on `/minigames/type-shooter`. Two players (online) comes later.
+Code: `minigames/src/type-shooter/game.js`. Inspired by Smash Hit. Two players
+(online) comes later.
 
-- A cannon on a wheeled cart rolls forward toward shapes that stand still, at
-  three heights (ground, middle, top). Each shape has a fixed depth; the camera
-  moves (`cam`), so a shape's distance is `wz - cam`.
+- Loading: the router loads the script only on `/minigames/type-shooter`. The
+  page fragment (`pages/minigames/type-shooter.html`) is an empty `<main>`; the
+  script injects its own CSS and markup. Leaving the page calls `destroy()`,
+  which removes the CSS, markup, audio context, sprite caches, word lists, the
+  global and its own `<script>` tag. `loadScriptOnce` (js/router.js) loads a
+  script again when its tag is gone.
+- A cannon on a wheeled cart rolls forward through a corridor of gates toward
+  glass shapes that stand still at three heights (ground, middle, top), spin
+  and bob. Each shape has a fixed depth; the camera moves (`cam`), so a shape's
+  distance is `wz - cam`. Seen from behind, the tyres are upright bands whose
+  tread slides upward as the cart rolls forward. The barrel tapers toward the
+  muzzle so it reads as pointing ahead.
 - Triangle: 3-4 letter word, 3 coins. Diamond: 5-6 letters, 5 coins. Spiky
   orb: 7+ letters, 8 coins.
+- Every correct letter fires a ball that cracks the glass; the last letter's
+  ball shatters it into spinning shards.
 - Words: only the home page's English lists. Levels 1-2 use `english`, then
   `english_1k` from level 3, `_2k` from 5, `_5k` from 7, `_10k` from 9. Each
   list is fetched one level band early. A word is drawn from a random unlocked
   list, so the small early list keeps showing up.
 - The first letter locks onto the nearest shape with that first letter (shapes
-  on screen never share one); finishing the word fires. Backspace steps back.
+  on screen never share one). Backspace steps back.
 - Every 8 blasts is a level: the cart rolls faster, shapes are closer together,
   and longer words show up more. Level 1 is mostly triangles.
 - 3 hearts. Rolling past a shape costs one; the cart rolls back until the
@@ -98,7 +109,7 @@ loaded only on `/minigames/type-shooter`. Two players (online) comes later.
   pauses.
 - Plain canvas, no Phaser: sprites are rasterised once per size into a cache and
   drawn on a low-resolution canvas scaled up with crisp pixels; words go on a
-  full-resolution canvas on top. Particles live in typed arrays.
+  full-resolution canvas on top. Shards live in typed arrays.
 - `usertypoTypeShooter.peek()` in the console returns a read-only snapshot of
   the run (state, level, lives, shapes) for debugging.
 

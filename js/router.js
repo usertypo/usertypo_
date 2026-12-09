@@ -30,6 +30,11 @@ window.usertypoFirstBarVisit = (function () {
     var scriptLoadCache = Object.create(null);
 
     function loadScriptOnce(src) {
+        // A game script may remove its own tag when its page is left (to
+        // free everything); then it has to be loaded again.
+        if (scriptLoadCache[src] && !document.querySelector('script[data-usertypo-lazy="' + src + '"]')) {
+            delete scriptLoadCache[src];
+        }
         if (scriptLoadCache[src]) return scriptLoadCache[src];
         scriptLoadCache[src] = new Promise(function (resolve, reject) {
             var existing = document.querySelector('script[data-usertypo-lazy="' + src + '"]');
@@ -94,7 +99,7 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=9'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=2'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=3'));
         }
         return Promise.all(jobs);
     }

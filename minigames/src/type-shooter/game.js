@@ -1,28 +1,34 @@
 /**
- * Type Shooter (solo): a cannon on wheels rolls forward toward shapes that
- * stand still at three heights (ground, middle, top). Each shape carries a
- * word; typing it fires the cannon and blasts it. Rolling past a shape costs
- * a heart. Loaded by the router only on /minigames/type-shooter
- * (ensureRouteScripts); pages/minigames/type-shooter.html calls mount() /
- * unmount().
+ * Type Shooter (solo), in the spirit of Smash Hit: a cannon on a wheeled cart
+ * rolls forward through a corridor of gates toward glass shapes that float,
+ * spin and wait at three heights (ground, middle, top). Each shape carries a
+ * word. Every correct letter fires a ball that cracks the glass; the last
+ * letter shatters it. Rolling past a shape costs a heart.
  *
  *   triangle  3-4 letters  3 coins
  *   diamond   5-6 letters  5 coins
  *   spiky orb 7+ letters   8 coins
  *
- * World: every shape has a fixed depth `wz`; the camera (the cannon) sits at
- * `cam` and moves forward, so a shape's distance is z = wz - cam (1 = far end,
- * 0 = the cannon). The rolling speed rises with the level. After a lost heart
- * the cannon rolls back until the nearest shape is well away, then waits for
- * the player to type. Tab rolls all the way back and starts again.
+ * Loading: the router loads this file only on /minigames/type-shooter
+ * (ensureRouteScripts). The page fragment is an empty <main>; this file brings
+ * its own CSS and markup. destroy() (called by the page cleanup when you leave)
+ * removes the CSS, markup, audio, caches, word lists, the global and the
+ * <script> tag itself, so nothing of the game stays behind; loadScriptOnce in
+ * js/router.js loads it again on the next visit.
+ *
+ * World: each shape has a fixed depth `wz`; the camera (the cannon) sits at
+ * `cam` and moves forward, so a shape's distance is z = wz - cam (1 = far
+ * end, 0 = the cannon). After a lost heart the cart rolls back until the
+ * nearest shape is well away and waits for typing; Tab rolls all the way back
+ * and starts again.
  *
  * Words: the home page's English lists only. Level 1 uses `english`; later
- * levels add english_1k, _2k, _5k and _10k (each fetched when first needed).
+ * levels add english_1k, _2k, _5k and _10k (each fetched shortly before it is
+ * needed).
  *
- * Rendering: shapes, cannon, ground, shots and blasts are drawn on a
- * low-resolution canvas scaled up with crisp pixels; words go on a
- * full-resolution canvas on top. Sprites are rasterised once per size and
- * cached. One requestAnimationFrame loop.
+ * Rendering: everything but the words is drawn on a low-resolution canvas
+ * scaled up with crisp pixels; words go on a full-resolution canvas on top.
+ * Sprites are rasterised once per size and cached. One rAF loop.
  */
 (function () {
     'use strict';
@@ -30,6 +36,7 @@
     if (window.usertypoTypeShooter) return;
 
     var GAME_ID = 'type-shooter';
+    var SCRIPT_MATCH = 'type-shooter/game.js';
     var STORE_KEY = 'usertypo_mg_type_shooter';
     var LIVES = 3;
     var KINDS = ['tri', 'dia', 'orb'];
@@ -39,20 +46,21 @@
         orb: { coins: 8, min: 7, max: 14, label: 'Spiky orb' },
     };
     var KILLS_PER_LEVEL = 8;
-    var ROWS = 3;           // ground, middle, top
+    var ROWS = 3;
     var DEPTH = 4;          // perspective: a shape at the cannon is 5x its size at the far end
     var NEAR_SIZE = 0.17;   // shape height at the cannon, as a share of the field height
-    var VIEW_FAR = 1;       // shapes are fully visible from here in
-    var FADE_FAR = 1.18;    // and fade in between here and VIEW_FAR
-    var NEUTRAL_Z = 0.72;   // after a lost heart, the nearest shape ends up this far away
-    var MISS_Z = -0.05;     // rolled past
+    var VIEW_FAR = 1;
+    var FADE_FAR = 1.18;    // shapes fade in between FADE_FAR and VIEW_FAR
+    var NEUTRAL_Z = 0.72;
+    var MISS_Z = -0.05;
     var RESET_MS = 750;
     var REWIND_MS = 750;
     var FADE_IN_MS = 300;
-    var SHOT_MS = 140;
-    var PARTICLES = 420;
-    var GROUND_STEP = 0.1;  // world spacing of the ground lines
-    var WHEEL_TURN = 55;    // wheel radians per world unit rolled
+    var SHOT_MS = 150;
+    var PARTICLES = 500;
+    var GROUND_STEP = 0.1;
+    var GATE_STEP = 0.6;
+    var TREAD_SPEED = 140;  // tyre tread pixels per world unit rolled
     var LISTS = [
         { file: 'english', from: 1 },
         { file: 'english_1k', from: 3 },
@@ -73,6 +81,137 @@
         };
     }
 
+    // ── Page CSS and markup (injected on mount, removed on destroy) ──
+    var CSS = `
+.ts-page {
+    position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+    width: 100%; max-width: 96rem; margin: 0 auto; padding: 1rem 3rem 1.5rem; user-select: none;
+}
+.ts-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.2rem 0 0.8rem; }
+.ts-title { display: flex; flex-direction: column; gap: 0.15rem; }
+.ts-back { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; font-weight: 600;
+    color: var(--theme-text-muted, #94a3b8); transition: color 0.2s ease; }
+.ts-back:hover, .ts-back:focus-visible { color: var(--theme-primary, #fff); outline: none; }
+.ts-back .material-symbols-outlined { font-size: 0.95rem; }
+.ts-title h1 { margin: 0; font-size: 1.3rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-hud-mid { text-align: center; }
+.ts-score { font-size: 2.1rem; font-weight: 800; line-height: 1; color: var(--theme-primary, #fff); font-variant-numeric: tabular-nums; }
+.ts-level { margin-top: 0.2rem; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--theme-text-muted, #94a3b8); }
+.ts-hud-right { display: flex; align-items: center; justify-content: flex-end; gap: 1rem; }
+.ts-lives { display: flex; gap: 3px; }
+.ts-lives img { display: block; image-rendering: pixelated; }
+.ts-lives img.is-lost { opacity: 0.2; }
+.ts-coins { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; font-weight: 700;
+    color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
+.ts-hud-right[hidden], .ts-hud-mid[hidden] { visibility: hidden; }
+.ts-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ts-view[hidden] { display: none !important; }
+.ts-field { position: relative; flex: 1; min-height: 14rem; overflow: hidden; }
+.ts-field canvas { position: absolute; left: 0; top: 0; }
+.ts-pixels { image-rendering: pixelated; image-rendering: crisp-edges; }
+.ts-hint { flex-shrink: 0; height: 1.1rem; line-height: 1.1rem; margin: 0.6rem 0 0; overflow: hidden; white-space: nowrap;
+    font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); text-align: center; }
+.ts-hint.is-alert { color: var(--theme-error, #ff4444); font-weight: 700; }
+.ts-banner { position: absolute; left: 50%; top: 30%; padding: 0.5rem 1.1rem; font-size: 1.05rem; font-weight: 800; white-space: nowrap;
+    color: var(--theme-fg-strong, #fff); border-radius: var(--theme-box-radius, 1.375rem);
+    background: var(--theme-menu-bg, rgba(68, 68, 68, 0.4)); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.2); transform: translate(-50%, -50%);
+    pointer-events: none; opacity: 0; }
+.ts-banner.is-on { animation: tsBanner 1.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes tsBanner {
+    0% { opacity: 0; transform: translate(-50%, -30%) scale(0.9); }
+    15% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+    25% { transform: translate(-50%, -50%) scale(1); }
+    80% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -60%); }
+}
+.ts-intro { align-items: center; justify-content: center; gap: 1.2rem; text-align: center; }
+.ts-intro h2 { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-rules { display: grid; gap: 0.6rem; margin: 0; padding: 0; list-style: none; text-align: left; font-size: 0.85rem;
+    color: var(--theme-text, #cbd5e1); }
+.ts-rules li { display: flex; align-items: center; gap: 0.7rem; }
+.ts-rules img { image-rendering: pixelated; flex-shrink: 0; }
+.ts-rules b { color: var(--theme-fg-strong, #fff); }
+.ts-modes { display: flex; gap: 0.6rem; margin-top: 0.4rem; }
+.ts-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.5rem 1.1rem;
+    border-radius: 9999px; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+    color: var(--theme-text, #cbd5e1); background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04);
+    border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.14);
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, filter 0.2s ease; }
+.ts-btn:hover, .ts-btn:focus-visible { outline: none; color: var(--theme-primary, #fff);
+    background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08); border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.35); }
+.ts-btn.is-primary { color: var(--theme-on-primary, #000); background: var(--theme-primary, #fff); border-color: var(--theme-primary, #fff); }
+.ts-btn.is-primary:hover, .ts-btn.is-primary:focus-visible { color: var(--theme-on-primary, #000); filter: brightness(1.08); }
+.ts-btn:disabled { cursor: default; opacity: 0.45; filter: none; }
+.ts-btn kbd { font: inherit; font-size: 0.62rem; opacity: 0.7; }
+.ts-stats { align-items: center; justify-content: center; padding: 1rem 0; text-align: center; overflow-y: auto;
+    animation: tsStatsIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes tsStatsIn { from { opacity: 0; transform: translate3d(0, 0.6rem, 0); } to { opacity: 1; transform: none; } }
+.ts-stats-kicker { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-error, #ff4444); }
+.ts-stats-sub { margin: 0.3rem 0 0.9rem; font-size: 1.3rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-stats-score { font-size: 4.2rem; font-weight: 800; line-height: 1; color: var(--theme-primary, #fff); font-variant-numeric: tabular-nums; }
+.ts-stats-best { min-height: 1.1rem; margin-top: 0.35rem; font-size: 0.75rem; font-weight: 700; color: var(--theme-text-muted, #94a3b8); }
+.ts-stats-best.is-new { color: var(--theme-primary, #fff); }
+.ts-stats-kills { display: flex; justify-content: center; gap: 1.6rem; margin: 1.1rem 0 0.9rem; }
+.ts-stats-kills span { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 1rem; font-weight: 800;
+    color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
+.ts-stats-kills img { image-rendering: pixelated; }
+.ts-stats-rewards { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.5rem 1.4rem; min-height: 1.6rem;
+    font-size: 1rem; font-weight: 800; color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
+.ts-stats-rewards span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ts-stats-rewards small { font-size: 0.72rem; font-weight: 600; color: var(--theme-text-muted, #94a3b8); }
+.ts-stats-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: min(36rem, 100%); margin: 1.6rem 0 0; padding: 1rem 0;
+    border-top: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1); border-bottom: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1); }
+.ts-stat { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+.ts-stat + .ts-stat { border-left: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08); }
+.ts-stat b { font-size: 1.4rem; font-weight: 800; color: var(--theme-fg-strong, #fff); font-variant-numeric: tabular-nums; }
+.ts-stat span { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--theme-text-muted, #94a3b8); }
+.ts-stats-actions { display: flex; justify-content: center; gap: 0.6rem; margin-top: 1.6rem; }
+@media (max-width: 700px) {
+    .ts-page { padding: 0.6rem 1rem 1rem; }
+    .ts-stats-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1rem; }
+    .ts-stat:nth-child(4) { border-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ts-banner.is-on { animation-duration: 0.01s; opacity: 1; }
+    .ts-stats { animation: none; }
+}
+`;
+    var MARKUP = `
+<div class="ts-top">
+    <div class="ts-title">
+        <a href="/minigames" data-spa-link class="ts-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>Minigames</a>
+        <h1>Type Shooter</h1>
+    </div>
+    <div id="ts-hud-mid" class="ts-hud-mid" hidden>
+        <div id="ts-score" class="ts-score">0</div>
+        <div id="ts-level" class="ts-level">Level 1</div>
+    </div>
+    <div id="ts-hud-right" class="ts-hud-right" hidden>
+        <span id="ts-coins" class="ts-coins" title="Coins this run"></span>
+        <div id="ts-lives" class="ts-lives" aria-label="Lives"></div>
+    </div>
+</div>
+<div id="ts-intro" class="ts-view ts-intro">
+    <h2>Smash them before you roll past</h2>
+    <ul id="ts-rules" class="ts-rules"></ul>
+    <div class="ts-modes">
+        <button type="button" class="ts-btn is-primary" id="ts-solo">Solo <kbd>Enter</kbd></button>
+        <button type="button" class="ts-btn" disabled title="Coming soon">2 players · soon</button>
+    </div>
+</div>
+<div id="ts-game" class="ts-view" hidden>
+    <div id="ts-field" class="ts-field">
+        <canvas id="ts-pixels" class="ts-pixels" aria-hidden="true"></canvas>
+        <canvas id="ts-words" aria-label="Shapes and their words"></canvas>
+        <div id="ts-banner" class="ts-banner" aria-live="polite"></div>
+    </div>
+    <p id="ts-hint" class="ts-hint" aria-live="polite"></p>
+</div>
+<div id="ts-stats" class="ts-view ts-stats" hidden aria-live="polite"></div>
+`;
+
     // ── Words: the English lists, unlocked by level ──
     function loadList(i) {
         var L = LISTS[i];
@@ -90,7 +229,7 @@
                             if (w.length >= d.min && w.length <= d.max) b[KINDS[k]].push(w);
                         }
                     });
-                    L.buckets = b;
+                    if (L.promise) L.buckets = b;
                 });
         }
         return L.promise;
@@ -101,7 +240,6 @@
         return n;
     }
     function ensureLists() {
-        // The unlocked lists, plus the next one so it is ready in time.
         var n = Math.min(LISTS.length, unlockedLists() + 1);
         for (var i = 0; i < n; i++) loadList(i);
     }
@@ -127,7 +265,12 @@
     var WHITE = [255, 255, 255];
     var BLACK = [0, 0, 0];
     var T = {};
-    var PAL = {};           // per-kind palettes: [base, light, dark, highlight]
+    var PAL = {};           // palettes: [base, light, dark, highlight] (+ .css)
+    function palette(base) {
+        var p = [base, mix(base, WHITE, 0.35), mix(base, BLACK, 0.45), mix(base, WHITE, 0.75)];
+        p.css = p.map(function (c) { return css(c); });
+        return p;
+    }
     function readTheme() {
         var cs = getComputedStyle(document.documentElement);
         T.primary = parseColor(cs.getPropertyValue('--theme-primary'), '#ffffff');
@@ -135,15 +278,10 @@
         T.text = parseColor(cs.getPropertyValue('--theme-text'), '#cccccc');
         T.strong = parseColor(cs.getPropertyValue('--theme-fg-strong'), '#ffffff');
         T.bg = parseColor(cs.getPropertyValue('--theme-bg'), '#111111');
-        var pal = function (base) {
-            var p = [base, mix(base, WHITE, 0.35), mix(base, BLACK, 0.45), mix(base, WHITE, 0.75)];
-            p.css = p.map(function (c) { return css(c); });
-            return p;
-        };
-        PAL.tri = pal(T.primary);
-        PAL.dia = pal(mix(T.primary, WHITE, 0.45));
-        PAL.orb = pal(T.error);
-        PAL.cannon = pal(mix(T.primary, T.text, 0.35));
+        PAL.tri = palette(T.primary);
+        PAL.dia = palette(mix(T.primary, WHITE, 0.45));
+        PAL.orb = palette(T.error);
+        PAL.cannon = palette(mix(T.primary, T.text, 0.35));
         T.primaryCss = css(T.primary);
         T.textCss = css(T.text);
         T.strongCss = css(T.strong);
@@ -151,12 +289,15 @@
         T.whiteCss = css(WHITE);
         T.outline = css(T.bg, 0.85);
         T.ground = css(T.text);
+        T.gate = css(mix(T.primary, T.text, 0.5));
+        T.tyre = css(mix(T.text, BLACK, 0.7));
+        T.tread = css(mix(T.text, BLACK, 0.35));
         spriteCache = {};
         cannonSprite = null;
     }
 
     // ── Pixel sprites, rasterised per size ──
-    // Each pixel is classed: 0 empty, 1 base, 2 light, 3 dark (outline), 4 highlight.
+    // Each pixel is classed: 0 empty, 1 base, 2 light, 3 edge, 4 highlight.
     var spriteCache = {};
     function rasterise(w, h, inside, shade) {
         var grid = new Uint8Array(w * h);
@@ -174,19 +315,23 @@
         }
         return out;
     }
-    function paint(cls, w, h, pal) {
+    // Glass: see-through body, bright edges and glints. Solid: the cannon.
+    function paint(cls, w, h, pal, glass) {
         var c = document.createElement('canvas');
         c.width = w;
         c.height = h;
         var g = c.getContext('2d');
         var img = g.createImageData(w, h);
+        var edge = glass ? mix(pal[0], WHITE, 0.55) : pal[2];
+        var alpha = glass ? [0, 105, 150, 255, 245] : [0, 255, 255, 255, 255];
         for (var i = 0; i < cls.length; i++) {
-            if (!cls[i]) continue;
-            var col = cls[i] === 1 ? pal[0] : cls[i] === 2 ? pal[1] : cls[i] === 3 ? pal[2] : pal[3];
+            var k = cls[i];
+            if (!k) continue;
+            var col = k === 1 ? pal[0] : k === 2 ? pal[1] : k === 3 ? edge : pal[3];
             img.data[i * 4] = col[0];
             img.data[i * 4 + 1] = col[1];
             img.data[i * 4 + 2] = col[2];
-            img.data[i * 4 + 3] = 255;
+            img.data[i * 4 + 3] = alpha[k];
         }
         g.putImageData(img, 0, 0);
         return c;
@@ -194,27 +339,27 @@
     function buildSprite(kind, h) {
         var w, cls;
         if (kind === 'tri') {
-            // Long triangle pointing down at the player.
             w = Math.max(3, Math.round(h * 0.58));
             cls = rasterise(w, h, function (x, y) {
                 return Math.abs(x - w / 2) <= (w / 2) * (1 - y / h) + 0.25;
             }, function (x, y) {
                 if (y < Math.max(2, h * 0.12)) return 4;
+                if (Math.abs(x - (w * 0.35 + y * 0.12)) < 0.8 && y < h * 0.6) return 4; // glint
                 return x < w / 2 ? 2 : 1;
             });
         } else if (kind === 'dia') {
-            // Long diamond: short top facet, long lower point.
             w = Math.max(3, Math.round(h * 0.56));
             var mid = h * 0.36;
             cls = rasterise(w, h, function (x, y) {
                 var half = y < mid ? (w / 2) * (y / mid) : (w / 2) * (1 - (y - mid) / (h - mid));
                 return Math.abs(x - w / 2) <= half + 0.25;
             }, function (x, y) {
+                if (Math.abs(y - mid) < 0.6) return 4;              // girdle line
                 if (y < mid) return x < w / 2 ? 4 : 2;
+                if (Math.abs(x - w / 2) < 0.6) return 2;            // facet line
                 return x < w / 2 ? 2 : 1;
             });
         } else {
-            // Spiky orb: a round core with eight spikes.
             w = h;
             var cx = w / 2, cy = h / 2;
             var core = h * 0.3;
@@ -239,7 +384,7 @@
                 return 1;
             });
         }
-        return paint(cls, w, h, PAL[kind]);
+        return paint(cls, w, h, PAL[kind], true);
     }
     function sprite(kind, h) {
         h = Math.max(3, Math.min(160, Math.round(h)));
@@ -310,9 +455,9 @@
         master.gain.value = 0.5 * (isFinite(vol) ? Math.max(0, Math.min(100, vol)) : 50) / 100;
         return true;
     }
-    function tone(type, f0, f1, dur, gain) {
+    function tone(type, f0, f1, dur, gain, delay) {
         if (!ensureAudio()) return;
-        var t = audio.currentTime;
+        var t = audio.currentTime + (delay || 0);
         var o = audio.createOscillator();
         var g = audio.createGain();
         o.type = type;
@@ -325,28 +470,30 @@
         o.start(t);
         o.stop(t + dur + 0.02);
     }
-    function soundShot() { tone('square', 980, 180, 0.13, 0.09); }
-    function soundKey() { tone('triangle', 1250, 1100, 0.035, 0.05); }
+    function soundShot() { tone('square', 700, 260, 0.07, 0.05); }
+    function soundChip() { tone('triangle', 2600 + Math.random() * 600, 1900, 0.05, 0.05, SHOT_MS / 1000); }
     function soundMiss() { tone('square', 140, 55, 0.22, 0.16); }
     function soundRollBack() { tone('sawtooth', 220, 70, 0.45, 0.05); }
-    function soundBlast(size) {
+    function soundShatter() {
         if (!ensureAudio()) return;
         var t = audio.currentTime;
         var src = audio.createBufferSource();
         src.buffer = noise;
-        var lp = audio.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.setValueAtTime(2600 + size * 600, t);
-        lp.frequency.exponentialRampToValueAtTime(120, t + 0.45);
+        var hp = audio.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.value = 2200;
         var g = audio.createGain();
-        g.gain.setValueAtTime(0.35, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
-        src.connect(lp);
-        lp.connect(g);
+        g.gain.setValueAtTime(0.3, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        src.connect(hp);
+        hp.connect(g);
         g.connect(master);
         src.start(t);
-        src.stop(t + 0.5);
-        tone('sine', 160, 45, 0.3, 0.2);
+        src.stop(t + 0.4);
+        for (var i = 0; i < 4; i++) {
+            var f = 2200 + Math.random() * 2600;
+            tone('sine', f, f * 0.98, 0.12 + Math.random() * 0.12, 0.05, i * 0.03 + Math.random() * 0.03);
+        }
     }
 
     // ── Bests ──
@@ -391,9 +538,9 @@
     var state = 'idle';     // run | reset | rewind | wait | paused | over | idle
     var pausedFrom = null;
     var pausedAt = 0;
-    var shapes = [];        // { kind, word, typed, wx, row, wz, z, st: live|shot, err, born }
+    var shapes = [];        // { kind, word, typed, wx, row, wz, z, st: live|shot, err, born, phase, spin, cracks }
     var target = null;
-    var shots = [];         // { shape, sx, sy, t }
+    var shots = [];         // { shape, sx, sy, t, final }
     var lives = LIVES;
     var level = 1;
     var kills = 0;
@@ -404,8 +551,8 @@
     var missed = 0;
     var wordsDone = 0;
     var playMs = 0;
-    var cam = 0;            // how far the cannon has rolled
-    var speed = 0;          // world units per second
+    var cam = 0;
+    var speed = 0;
     var camFrom = 0, camTo = 0, animStart = 0;
     var nextSpawnW = 0;
     var overTimer = 0;
@@ -415,12 +562,14 @@
     var recoil = 0;
     var flashUntil = 0;
     var shakeUntil = 0;
+    var clock = 0;          // time of the current frame (ms)
 
-    // particles: flat typed arrays (no allocation per blast)
+    // Shards: flat typed arrays, no allocation per hit.
     var pX = new Float32Array(PARTICLES), pY = new Float32Array(PARTICLES);
     var pVX = new Float32Array(PARTICLES), pVY = new Float32Array(PARTICLES);
     var pLife = new Float32Array(PARTICLES), pMax = new Float32Array(PARTICLES);
-    var pSize = new Uint8Array(PARTICLES), pCol = new Array(PARTICLES);
+    var pAng = new Float32Array(PARTICLES), pSpin = new Float32Array(PARTICLES);
+    var pLen = new Uint8Array(PARTICLES), pCol = new Array(PARTICLES);
     var pNext = 0;
     var rings = [];
 
@@ -435,12 +584,14 @@
     function persp(z) { return 1 / (1 + DEPTH * Math.max(z, -0.15)); }
     function nearness(z) { return clamp((persp(z) - P_FAR) / (1 - P_FAR), 0, 1.3); }
     function fadeOf(z) { return clamp((FADE_FAR - z) / (FADE_FAR - VIEW_FAR), 0, 1); }
-    // Screen y of the bottom of a shape at depth z in a row (0 ground .. 2 top).
+    // Screen y of the floor line of a row (0 ground .. 2 top) at depth z.
     function rowY(z, row) { return horizonY + (groundY - horizonY - row * rowStep) * persp(z); }
     function shapeH(z) { return nearH * persp(z); }
     function shapeX(s) { return W / 2 + s.wx * spreadX * persp(s.z); }
-    function shapeCY(s) { return rowY(s.z, s.row) - shapeH(s.z) / 2; }
-    function shapeAlpha(s, now) { return fadeOf(s.z) * Math.min(1, (now - s.born) / FADE_IN_MS); }
+    function bob(s) { return Math.sin(clock * 0.0017 + s.phase) * shapeH(s.z) * 0.07; }
+    // Centre of a shape: it hovers a little above its row line and bobs.
+    function shapeCY(s) { var h = shapeH(s.z); return rowY(s.z, s.row) - h * 0.6 + bob(s); }
+    function shapeAlpha(s) { return fadeOf(s.z) * Math.min(1, (clock - s.born) / FADE_IN_MS); }
 
     function resize() {
         if (!el) return;
@@ -463,19 +614,18 @@
         horizonY = Math.round(H * 0.36);
         groundY = Math.round(H * 0.84);
         nearH = Math.max(10, Math.round(H * NEAR_SIZE));
-        rowStep = (groundY - H * 0.27) / 2;   // top row bottoms out at 27% of the field up close
+        rowStep = (groundY - H * 0.29) / 2;
         spreadX = W * 0.5;
         cannonW = clamp(Math.round(W * 0.07), 16, 44);
         cannonH = Math.round(cannonW * 0.55);
         wheelR = Math.max(3, Math.round(cannonH * 0.34));
         cannonX = Math.round(W / 2);
-        cannonY = H - 2 - wheelR;           // the cart's deck, level with the wheel hubs
-        barrelLen = Math.round(cannonW * 0.7);
+        cannonY = H - 2 - wheelR;
+        barrelLen = Math.round(cannonW * 0.62);
         barrelW = Math.max(3, Math.round(cannonW * 0.2));
         cannonSprite = null;
     }
 
-    // Turret: a dome on a plinth; it sits on the cart's deck.
     function buildCannon() {
         var w = cannonW, h = cannonH;
         var cls = rasterise(w, h, function (x, y) {
@@ -487,7 +637,7 @@
             if (y > h * 0.72) return 1;
             return x < w / 2 ? 4 : 2;
         });
-        cannonSprite = paint(cls, w, h, PAL.cannon);
+        cannonSprite = paint(cls, w, h, PAL.cannon, false);
     }
 
     // ── Spawning: shapes are placed ahead in the world and stay put ──
@@ -521,14 +671,13 @@
         }
         var used = activeFirstLetters();
         for (var tries = 0; tries < 40; tries++) {
-            // A random unlocked list first, so the small early list still shows up later.
             var list = pools[(Math.random() * pools.length) | 0];
             var w = list[(Math.random() * list.length) | 0];
             if (w && !used[w[0]]) return w;
         }
-        return null; // every first letter is taken right now
+        return null;
     }
-    function spawnAt(wz, now) {
+    function spawnAt(wz) {
         var p = levelParams(level);
         var kind = pickKind(p);
         var word = pickWord(kind);
@@ -544,7 +693,12 @@
             }
             if (ok) break;
         }
-        shapes.push({ kind: kind, word: word, typed: 0, wx: wx, row: row, wz: wz, z: wz - cam, st: 'live', err: 0, born: now });
+        shapes.push({
+            kind: kind, word: word, typed: 0, wx: wx, row: row, wz: wz, z: wz - cam, st: 'live', err: 0, born: clock,
+            phase: Math.random() * Math.PI * 2,
+            spin: (0.0009 + Math.random() * 0.0008) * (Math.random() < 0.5 ? -1 : 1),
+            cracks: [],
+        });
         return true;
     }
     function liveCount() {
@@ -561,7 +715,7 @@
         for (var i = 0; i < shapes.length; i++) shapes[i].z = shapes[i].wz - cam;
     }
 
-    // ── Typing ──
+    // ── Typing: every correct letter fires a ball ──
     function lockOn(k) {
         var best = null;
         for (var i = 0; i < shapes.length; i++) {
@@ -570,26 +724,31 @@
         }
         return best;
     }
-    function onLetter(k, now) {
+    function onLetter(k) {
         if (target && target.st !== 'live') target = null;
         if (!target) {
             target = lockOn(k);
             if (!target) {
                 wrongKeys++;
-                shakeUntil = now + 160;
+                shakeUntil = clock + 160;
                 return;
             }
             target.typed = 0;
         }
         if (target.word[target.typed] !== k) {
             wrongKeys++;
-            target.err = now;
+            target.err = clock;
             return;
         }
         target.typed++;
         correctKeys++;
-        if (target.typed >= target.word.length) fire(target, now);
-        else soundKey();
+        var final = target.typed >= target.word.length;
+        fire(target, final);
+        if (final) {
+            target.st = 'shot';
+            target = null;
+            wordsDone++;
+        }
     }
     function backspace() {
         if (!target) return;
@@ -600,41 +759,66 @@
         }
     }
     function pivotY() { return cannonY - cannonH * 0.72; }
-    function muzzleX() { return cannonX + Math.sin(aim) * barrelLen * (1 - recoil * 0.25); }
-    function muzzleY() { return pivotY() - Math.cos(aim) * barrelLen * (1 - recoil * 0.25); }
-    function fire(s, now) {
-        s.st = 'shot';
-        target = null;
-        wordsDone++;
-        shots.push({ shape: s, sx: muzzleX(), sy: muzzleY(), t: now });
-        recoil = 1;
-        flashUntil = now + 70;
+    function barrelReach() { return barrelLen * (1 - recoil * 0.22); }
+    function muzzleX() { return cannonX + Math.sin(aim) * barrelReach(); }
+    function muzzleY() { return pivotY() - Math.cos(aim) * barrelReach(); }
+    function fire(s, final) {
+        shots.push({ shape: s, sx: muzzleX(), sy: muzzleY(), t: clock, final: final });
+        recoil = final ? 1 : 0.6;
+        flashUntil = clock + 60;
         soundShot();
+        if (!final) soundChip();
     }
 
-    function blast(s) {
+    function emit(x, y, vx, vy, life, len, col) {
+        var j = pNext;
+        pNext = (pNext + 1) % PARTICLES;
+        pX[j] = x; pY[j] = y; pVX[j] = vx; pVY[j] = vy;
+        pMax[j] = pLife[j] = life;
+        pLen[j] = len;
+        pAng[j] = Math.random() * Math.PI;
+        pSpin[j] = (Math.random() - 0.5) * 14;
+        pCol[j] = col;
+    }
+    // A ball hit the glass: a crack and a few chips.
+    function chip(s) {
+        var h = shapeH(s.z);
+        var x = shapeX(s), y = shapeCY(s);
+        var last = s.cracks.length ? s.cracks[s.cracks.length - 1] : null;
+        var ox = last ? last[2] : (Math.random() - 0.5) * 0.2;
+        var oy = last ? last[3] : (Math.random() - 0.5) * 0.2;
+        for (var c = 0; c < 2; c++) {
+            var a = Math.random() * Math.PI * 2, l = 0.12 + Math.random() * 0.16;
+            var ex = clamp(ox + Math.cos(a) * l, -0.32, 0.32), ey = clamp(oy + Math.sin(a) * l, -0.38, 0.38);
+            s.cracks.push([ox, oy, ex, ey]);
+            if (c === 0) { ox = ex; oy = ey; }
+        }
+        var pal = PAL[s.kind].css;
+        for (var i = 0; i < 5; i++) {
+            var an = Math.random() * Math.PI * 2, v = 20 + h * 1.2 * Math.random();
+            emit(x, y, Math.cos(an) * v, Math.sin(an) * v - 10, 0.25 + Math.random() * 0.2, 1, i % 2 ? T.whiteCss : pal[3]);
+        }
+    }
+    // The last ball: the shape shatters into spinning shards.
+    function shatter(s) {
         var x = shapeX(s), y = shapeCY(s), h = shapeH(s.z);
         var pal = PAL[s.kind].css;
-        var n = s.kind === 'orb' ? 46 : s.kind === 'dia' ? 36 : 28;
-        var sp = 30 + h * 2.2;
+        var n = s.kind === 'orb' ? 56 : s.kind === 'dia' ? 44 : 34;
+        var sp = 30 + h * 2.4;
+        var maxLen = clamp(Math.round(h / 6), 2, 6);
         for (var i = 0; i < n; i++) {
             var a = Math.random() * Math.PI * 2;
-            var v = sp * (0.35 + Math.random() * 0.75);
-            var j = pNext;
-            pNext = (pNext + 1) % PARTICLES;
-            pX[j] = x + (Math.random() - 0.5) * h * 0.4;
-            pY[j] = y + (Math.random() - 0.5) * h * 0.4;
-            pVX[j] = Math.cos(a) * v;
-            pVY[j] = Math.sin(a) * v;
-            pMax[j] = pLife[j] = 0.35 + Math.random() * 0.45;
-            pSize[j] = Math.random() < 0.25 ? 2 : 1;
-            pCol[j] = i % 5 === 0 ? T.whiteCss : pal[i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : 3];
+            var v = sp * (0.3 + Math.random() * 0.8);
+            emit(x + (Math.random() - 0.5) * h * 0.5, y + (Math.random() - 0.5) * h * 0.5,
+                Math.cos(a) * v, Math.sin(a) * v - sp * 0.25, 0.45 + Math.random() * 0.55,
+                1 + ((Math.random() * maxLen) | 0),
+                i % 4 === 0 ? T.whiteCss : pal[i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : 3]);
         }
         rings.push({ x: x, y: y, r: h * 0.2, max: h * 1.1, life: 1 });
         kills++;
         killsBy[s.kind]++;
         coins += KIND[s.kind].coins;
-        soundBlast(KINDS.indexOf(s.kind));
+        soundShatter();
         var newLevel = 1 + Math.floor(kills / KILLS_PER_LEVEL);
         if (newLevel > level) {
             var listsBefore = unlockedLists();
@@ -644,11 +828,17 @@
         }
         renderHud();
     }
-    function landShots() {
-        for (var i = 0; i < shots.length; i++) {
-            blast(shots[i].shape);
-            removeShape(shots[i].shape);
+    function landShot(b) {
+        if (shapes.indexOf(b.shape) < 0) return;
+        if (b.final) {
+            shatter(b.shape);
+            removeShape(b.shape);
+        } else {
+            chip(b.shape);
         }
+    }
+    function landFinalShots() {
+        for (var i = 0; i < shots.length; i++) if (shots[i].final) landShot(shots[i]);
         shots.length = 0;
     }
     function removeShape(s) {
@@ -657,11 +847,11 @@
     }
 
     // ── Rolled past a shape: lose a heart, roll back, wait ──
-    function missShape(s, now) {
+    function missShape(s) {
         lives--;
         missed++;
         soundMiss();
-        shakeUntil = now + 300;
+        shakeUntil = clock + 300;
         removeShape(s);
         if (target === s) target = null;
         renderHud();
@@ -669,13 +859,13 @@
             gameOver();
             return;
         }
-        landShots();
+        landFinalShots();
         target = null;
         for (var k = 0; k < shapes.length; k++) shapes[k].typed = 0;
         var near = nearestLiveZ();
         camFrom = cam;
         camTo = cam - (near === Infinity ? 0 : Math.max(0, NEUTRAL_Z - near));
-        animStart = now;
+        animStart = clock;
         state = 'reset';
         if (camTo < camFrom) soundRollBack();
         setHint('');
@@ -700,7 +890,7 @@
     }
 
     // ── Update ──
-    function update(dt, now) {
+    function update(dt) {
         var i;
         if (state === 'run') {
             playMs += dt * 1000;
@@ -710,26 +900,28 @@
             cam += speed * dt;
             syncZ();
             if (cam + FADE_FAR >= nextSpawnW) {
-                if (liveCount() < p.maxAlive && spawnAt(nextSpawnW, now)) nextSpawnW += p.spawn * want;
+                if (liveCount() < p.maxAlive && spawnAt(nextSpawnW)) nextSpawnW += p.spawn * want;
                 else nextSpawnW = cam + FADE_FAR + 0.05;
             }
             for (i = shapes.length - 1; i >= 0; i--) {
                 var s = shapes[i];
                 if (s && s.st === 'live' && s.z < MISS_Z) {
-                    missShape(s, now);
+                    missShape(s);
                     if (state !== 'run') break;
                 }
             }
-            for (i = shots.length - 1; i >= 0; i--) {
-                if (now - shots[i].t >= SHOT_MS) {
-                    blast(shots[i].shape);
-                    removeShape(shots[i].shape);
-                    shots.splice(i, 1);
+            if (state === 'run') {
+                for (i = 0; i < shots.length; i++) {
+                    if (clock - shots[i].t >= SHOT_MS) {
+                        landShot(shots[i]);
+                        shots.splice(i, 1);
+                        i--;
+                    }
                 }
             }
         } else if (state === 'reset' || state === 'rewind') {
             var dur = state === 'reset' ? RESET_MS : REWIND_MS;
-            var t = Math.min(1, (now - animStart) / dur);
+            var t = Math.min(1, (clock - animStart) / dur);
             cam = camFrom + (camTo - camFrom) * easeInOut(t);
             syncZ();
             if (t >= 1) {
@@ -742,22 +934,23 @@
             }
         }
 
-        // The cannon follows the target (or the shape it just shot), else faces ahead.
+        // The barrel turns to the target (or the shape it is shooting), else points ahead.
         var aimAt = target || (shots.length ? shots[shots.length - 1].shape : null);
         var wantAim = 0;
         if (aimAt && (state === 'run' || state === 'over')) {
             wantAim = clamp(Math.atan2(shapeX(aimAt) - cannonX, pivotY() - shapeCY(aimAt)), -1.35, 1.35);
         }
-        aim += (wantAim - aim) * Math.min(1, dt * 14);
-        recoil = Math.max(0, recoil - dt * 6);
+        aim += (wantAim - aim) * Math.min(1, dt * 16);
+        recoil = Math.max(0, recoil - dt * 7);
 
         for (i = 0; i < PARTICLES; i++) {
             if (pLife[i] <= 0) continue;
             pLife[i] -= dt;
             pX[i] += pVX[i] * dt;
             pY[i] += pVY[i] * dt;
-            pVX[i] *= 1 - dt * 2.2;
-            pVY[i] = pVY[i] * (1 - dt * 2.2) + 22 * dt;
+            pVX[i] *= 1 - dt * 1.6;
+            pVY[i] = pVY[i] * (1 - dt * 1.6) + 70 * dt;
+            pAng[i] += pSpin[i] * dt;
         }
         for (i = rings.length - 1; i >= 0; i--) {
             rings[i].life -= dt * 3.2;
@@ -767,11 +960,11 @@
     }
 
     // ── Draw ──
-    function drawGround() {
-        // Two edge lines toward the far end, and cross lines that slide toward
-        // you as the cannon rolls.
+    function drawWorld() {
+        var i, z, pz, y;
+        // Floor edges and cross lines that slide toward you as the cart rolls.
         pctx.fillStyle = T.ground;
-        var steps = 70, i, z, pz, y;
+        var steps = 70;
         for (i = 0; i <= steps; i++) {
             z = FADE_FAR - i * (FADE_FAR + 0.15) / steps;
             pz = persp(z);
@@ -790,30 +983,78 @@
             pctx.globalAlpha = (0.04 + 0.12 * nearness(z)) * fadeOf(z);
             pctx.fillRect(Math.round(W / 2) - half, y, half * 2, 1);
         }
+        // Gates the cart rolls through.
+        pctx.fillStyle = T.gate;
+        first = Math.ceil((cam - 0.12) / GATE_STEP);
+        last = Math.floor((cam + FADE_FAR) / GATE_STEP);
+        for (i = first; i <= last; i++) {
+            z = i * GATE_STEP - cam;
+            pz = persp(z);
+            var gx0 = Math.round(W / 2 - spreadX * 1.06 * pz);
+            var gx1 = Math.round(W / 2 + spreadX * 1.06 * pz);
+            var gy0 = Math.round(rowY(z, 2.75));
+            var gy1 = Math.round(rowY(z, 0));
+            var th = Math.max(1, Math.round(2 * pz));
+            pctx.globalAlpha = (0.06 + 0.3 * Math.min(1, nearness(z))) * fadeOf(z);
+            pctx.fillRect(gx0, gy0, gx1 - gx0 + th, th);
+            pctx.fillRect(gx0, gy0, th, gy1 - gy0);
+            pctx.fillRect(gx1, gy0, th, gy1 - gy0);
+        }
         pctx.globalAlpha = 1;
     }
-    function drawShape(s, now) {
-        var a = shapeAlpha(s, now);
+    function drawShape(s) {
+        var a = shapeAlpha(s);
         if (a <= 0) return;
         var h = shapeH(s.z);
         var spr = sprite(s.kind, h);
-        var cx = shapeX(s);
-        var bottom = rowY(s.z, s.row);
-        var x = Math.round(cx - spr.width / 2);
-        var y = Math.round(bottom - spr.height);
-        // Shadow on the ground under raised shapes.
-        if (s.row > 0) {
-            pctx.globalAlpha = a * 0.25;
-            pctx.fillStyle = T.ground;
-            var sw = Math.max(2, Math.round(spr.width * 0.7));
-            pctx.fillRect(Math.round(cx - sw / 2), Math.round(rowY(s.z, 0)), sw, 1);
+        var cx = Math.round(shapeX(s));
+        var cy = Math.round(shapeCY(s));
+        // Shadow on the floor.
+        pctx.globalAlpha = a * (s.row ? 0.22 : 0.3);
+        pctx.fillStyle = T.ground;
+        var sw = Math.max(2, Math.round(spr.width * 0.7));
+        pctx.fillRect(cx - (sw >> 1), Math.round(rowY(s.z, 0)), sw, 1);
+
+        // Triangles and diamonds turn about their upright axis; orbs roll.
+        var sx = 1, rot;
+        if (s.kind === 'orb') {
+            rot = clock * s.spin;
+        } else {
+            var c = Math.cos(clock * s.spin + s.phase);
+            sx = (c < 0 ? -1 : 1) * (0.22 + 0.78 * Math.abs(c));
+            rot = Math.sin(clock * 0.0011 + s.phase) * 0.12;
         }
         pctx.globalAlpha = a;
-        pctx.drawImage(spr, x, y);
+        pctx.save();
+        pctx.translate(cx, cy);
+        pctx.rotate(rot);
+        pctx.scale(sx, 1);
+        pctx.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+        pctx.restore();
+
+        // Cracks, in the same turn as the glass.
+        if (s.cracks.length) {
+            var cr = Math.cos(rot), sr = Math.sin(rot);
+            pctx.fillStyle = T.whiteCss;
+            pctx.globalAlpha = a * 0.9;
+            for (var k = 0; k < s.cracks.length; k++) {
+                var seg = s.cracks[k];
+                var n = Math.max(2, Math.round(h * 0.3));
+                for (var j = 0; j <= n; j++) {
+                    var t = j / n;
+                    var lx = (seg[0] + (seg[2] - seg[0]) * t) * h * sx * (s.kind === 'orb' ? 1 : 0.6);
+                    var ly = (seg[1] + (seg[3] - seg[1]) * t) * h;
+                    pctx.fillRect(Math.round(cx + lx * cr - ly * sr), Math.round(cy + lx * sr + ly * cr), 1, 1);
+                }
+            }
+        }
+
         if (s === target) {
-            var pad = 2, len = Math.max(2, Math.round(spr.height * 0.18));
-            var x0 = x - pad, y0 = y - pad, x1 = x + spr.width + pad - 1, y1 = y + spr.height + pad - 1;
-            pctx.fillStyle = (now / 120 | 0) % 2 ? T.primaryCss : T.strongCss;
+            var hw = Math.ceil(spr.width / 2) + 2, hh = Math.ceil(spr.height / 2) + 2;
+            var len = Math.max(2, Math.round(spr.height * 0.18));
+            var x0 = cx - hw, y0 = cy - hh, x1 = cx + hw, y1 = cy + hh;
+            pctx.globalAlpha = 1;
+            pctx.fillStyle = (clock / 120 | 0) % 2 ? T.primaryCss : T.strongCss;
             pctx.fillRect(x0, y0, len, 1); pctx.fillRect(x0, y0, 1, len);
             pctx.fillRect(x1 - len + 1, y0, len, 1); pctx.fillRect(x1, y0, 1, len);
             pctx.fillRect(x0, y1, len, 1); pctx.fillRect(x0, y1 - len + 1, 1, len);
@@ -821,108 +1062,127 @@
         }
         pctx.globalAlpha = 1;
     }
-    function drawWheel(cx, cy, r, ang, pal) {
-        var n = Math.max(16, Math.round(r * 8));
-        var k, a, i;
-        pctx.fillStyle = pal[2];
-        for (k = 0; k < n; k++) {
-            a = k / n * Math.PI * 2;
-            pctx.fillRect(Math.round(cx + Math.cos(a) * r - 0.5), Math.round(cy + Math.sin(a) * r - 0.5), 1, 1);
-            pctx.fillRect(Math.round(cx + Math.cos(a) * (r - 1) - 0.5), Math.round(cy + Math.sin(a) * (r - 1) - 0.5), 1, 1);
+    // A tyre seen from behind: a narrow upright band. Its back face moves up
+    // as the cart rolls forward, so the tread lines slide upward.
+    function drawTyre(x, top) {
+        var tw = Math.max(3, Math.round(wheelR * 0.9));
+        var th = wheelR * 2;
+        pctx.fillStyle = T.tyre;
+        pctx.fillRect(x + 1, top, tw - 2, 1);
+        pctx.fillRect(x, top + 1, tw, th - 2);
+        pctx.fillRect(x + 1, top + th - 1, tw - 2, 1);
+        pctx.fillStyle = T.tread;
+        var gap = 3;
+        var off = ((cam * TREAD_SPEED) % gap + gap) % gap;
+        for (var y = gap - off; y < th - 1; y += gap) {
+            pctx.fillRect(x + 1, top + Math.round(y), tw - 2, 1);
         }
-        pctx.fillStyle = pal[0];
-        for (k = 0; k < 3; k++) {
-            a = ang + k * Math.PI / 3;
-            var c = Math.cos(a), s = Math.sin(a);
-            for (i = -(r - 2); i <= r - 2; i++) pctx.fillRect(Math.round(cx + c * i - 0.5), Math.round(cy + s * i - 0.5), 1, 1);
-        }
-        pctx.fillStyle = pal[3];
-        pctx.fillRect(Math.round(cx) - 1, Math.round(cy) - 1, 2, 2);
     }
-    function drawCannon(now) {
+    function drawCannon() {
         if (!cannonSprite) buildCannon();
         var pal = PAL.cannon.css;
-        var px0 = cannonX, py0 = pivotY();
-        var len = barrelLen * (1 - recoil * 0.25);
-        var sx = Math.sin(aim), cy = -Math.cos(aim);
-        var i;
+        // Cart: axle, tyres at each side, deck.
+        var deckW = Math.round(cannonW * 1.3);
+        var dx = Math.round(cannonX - deckW / 2);
+        var tw = Math.max(3, Math.round(wheelR * 0.9));
+        pctx.fillStyle = pal[2];
+        pctx.fillRect(dx - tw, cannonY - 1, deckW + tw * 2, 2);
+        drawTyre(dx - tw - 1, cannonY - wheelR);
+        drawTyre(dx + deckW + 1, cannonY - wheelR);
+        pctx.fillStyle = pal[2];
+        pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
+        pctx.fillStyle = pal[1];
+        pctx.fillRect(dx, cannonY - 2, deckW, 2);
+        pctx.drawImage(cannonSprite, Math.round(cannonX - cannonW / 2), cannonY - 2 - cannonH);
+
+        // Barrel: wide at the turret, narrow at the muzzle, so it reads as
+        // pointing ahead into the distance rather than straight up.
+        var px0 = cannonX, py0 = pivotY() - 2;
+        var len = barrelReach();
+        var ux = Math.sin(aim), uy = -Math.cos(aim);
+        var nx = -uy, ny = ux;
+        var baseW = barrelW * 1.6, tipW = Math.max(2, barrelW * 0.7);
+        var i, t, w;
         pctx.fillStyle = pal[2];
         for (i = 0; i <= len; i++) {
-            pctx.fillRect(Math.round(px0 + sx * i - (barrelW + 2) / 2), Math.round(py0 + cy * i - (barrelW + 2) / 2), barrelW + 2, barrelW + 2);
+            t = i / len; w = Math.round(baseW + (tipW - baseW) * t) + 2;
+            pctx.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
         }
         pctx.fillStyle = pal[0];
         for (i = 0; i <= len; i++) {
-            pctx.fillRect(Math.round(px0 + sx * i - barrelW / 2), Math.round(py0 + cy * i - barrelW / 2), barrelW, barrelW);
+            t = i / len; w = Math.round(baseW + (tipW - baseW) * t);
+            pctx.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
         }
         pctx.fillStyle = pal[3];
-        for (i = 2; i <= len - 1; i++) {
-            pctx.fillRect(Math.round(px0 + sx * i - cy - 1), Math.round(py0 + cy * i + sx - 1), 1, 1);
+        for (i = 1; i <= len - 2; i++) {
+            t = i / len; w = baseW + (tipW - baseW) * t;
+            pctx.fillRect(Math.round(px0 + ux * i - nx * w * 0.25), Math.round(py0 + uy * i - ny * w * 0.25), 1, 1);
         }
-        pctx.drawImage(cannonSprite, Math.round(cannonX - cannonW / 2), cannonY - cannonH);
-        // Cart: a deck with a wheel at each end.
-        var deckW = Math.round(cannonW * 1.25);
-        var dx = Math.round(cannonX - deckW / 2);
-        pctx.fillStyle = pal[2];
-        pctx.fillRect(dx - 1, cannonY - 2, deckW + 2, 4);
+        // Muzzle ring.
+        var mx = px0 + ux * len, my = py0 + uy * len;
+        var rw = Math.round(tipW) + 2;
         pctx.fillStyle = pal[1];
-        pctx.fillRect(dx, cannonY - 1, deckW, 2);
-        var ang = cam * WHEEL_TURN / Math.max(3, wheelR);
-        drawWheel(dx + wheelR, cannonY, wheelR, ang, PAL.cannon.css);
-        drawWheel(dx + deckW - wheelR, cannonY, wheelR, ang, PAL.cannon.css);
-        if (now < flashUntil) {
-            var mx = Math.round(muzzleX()), my = Math.round(muzzleY());
+        pctx.fillRect(Math.round(mx - rw / 2), Math.round(my - rw / 2), rw, rw);
+        pctx.fillStyle = pal[2];
+        pctx.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
+        if (clock < flashUntil) {
             pctx.fillStyle = T.whiteCss;
-            pctx.fillRect(mx - 2, my - 2, 5, 5);
+            pctx.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 4, 4);
             pctx.fillStyle = T.primaryCss;
-            pctx.fillRect(mx - 4, my, 9, 1);
-            pctx.fillRect(mx, my - 4, 1, 9);
+            pctx.fillRect(Math.round(mx + ux * 3) - 1, Math.round(my + uy * 3) - 1, 3, 3);
         }
     }
-    function drawShots(now) {
+    // Balls fly in a slight arc and shrink with distance.
+    function drawShots() {
         for (var i = 0; i < shots.length; i++) {
             var b = shots[i];
             var tx = shapeX(b.shape), ty = shapeCY(b.shape);
-            for (var tr = 3; tr >= 0; tr--) {
-                var t = clamp((now - b.t) / SHOT_MS - tr * 0.08, 0, 1);
-                var x = b.sx + (tx - b.sx) * t, y = b.sy + (ty - b.sy) * t;
-                pctx.globalAlpha = 1 - tr * 0.25;
+            var arc = Math.min(H * 0.08, Math.abs(ty - b.sy) * 0.25);
+            for (var tr = 2; tr >= 0; tr--) {
+                var t = clamp((clock - b.t) / SHOT_MS - tr * 0.1, 0, 1);
+                var x = b.sx + (tx - b.sx) * t;
+                var y = b.sy + (ty - b.sy) * t - Math.sin(t * Math.PI) * arc;
+                var r = Math.max(1, Math.round((b.final ? 3 : 2) * (1 - t * 0.5)));
+                pctx.globalAlpha = 1 - tr * 0.35;
                 pctx.fillStyle = tr ? T.primaryCss : T.whiteCss;
-                pctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, tr ? 2 : 3, tr ? 2 : 3);
+                pctx.fillRect(Math.round(x) - (r >> 1), Math.round(y) - r, r, r * 2);
+                pctx.fillRect(Math.round(x) - r, Math.round(y) - (r >> 1), r * 2, r);
             }
-            pctx.globalAlpha = 1;
         }
+        pctx.globalAlpha = 1;
     }
-    function drawBlasts() {
+    function drawShards() {
         for (var i = 0; i < PARTICLES; i++) {
             if (pLife[i] <= 0) continue;
             pctx.globalAlpha = Math.min(1, pLife[i] / pMax[i] * 1.6);
             pctx.fillStyle = pCol[i];
-            pctx.fillRect(Math.round(pX[i]), Math.round(pY[i]), pSize[i], pSize[i]);
+            var c = Math.cos(pAng[i]), s = Math.sin(pAng[i]);
+            for (var k = 0; k < pLen[i]; k++) pctx.fillRect(Math.round(pX[i] + c * k), Math.round(pY[i] + s * k), 1, 1);
         }
         pctx.fillStyle = T.whiteCss;
         for (var r = 0; r < rings.length; r++) {
             var ring = rings[r];
             pctx.globalAlpha = Math.max(0, ring.life);
-            for (var k = 0; k < 18; k++) {
-                var a = k / 18 * Math.PI * 2;
+            for (var k2 = 0; k2 < 18; k2++) {
+                var a = k2 / 18 * Math.PI * 2;
                 pctx.fillRect(Math.round(ring.x + Math.cos(a) * ring.r), Math.round(ring.y + Math.sin(a) * ring.r), 1, 1);
             }
         }
         pctx.globalAlpha = 1;
     }
-    function drawWords(now) {
+    function drawWords() {
         wctx.clearRect(0, 0, el.words.width, el.words.height);
         var scale = PX * dpr;
         for (var i = 0; i < shapes.length; i++) {
             var s = shapes[i];
             if (s.st !== 'live') continue;
-            var a = shapeAlpha(s, now);
+            var a = shapeAlpha(s);
             if (a <= 0) continue;
             var n = Math.min(1, nearness(s.z));
             var size = Math.round((11 + 8 * n) * dpr);
             wctx.font = '700 ' + size + 'px ' + fontStack;
             var x = shapeX(s) * scale;
-            var y = rowY(s.z, s.row) * scale + 4 * dpr;
+            var y = (rowY(s.z, s.row) + shapeH(s.z) * 0.08) * scale + 3 * dpr;
             var full = wctx.measureText(s.word).width;
             var done = s.word.slice(0, s.typed);
             var rest = s.word.slice(s.typed);
@@ -936,25 +1196,25 @@
                 wctx.fillStyle = T.primaryCss;
                 wctx.fillText(done, left, y);
             }
-            wctx.fillStyle = s.err && now - s.err < 160 ? T.errorCss : s === target ? T.strongCss : T.textCss;
+            wctx.fillStyle = s.err && clock - s.err < 160 ? T.errorCss : s === target ? T.strongCss : T.textCss;
             wctx.fillText(rest, left + doneW, y);
         }
         wctx.globalAlpha = 1;
     }
     function byDepth(a, b) { return b.z - a.z; }
-    function draw(now) {
+    function draw() {
         pctx.clearRect(0, 0, W, H);
-        var shake = now < shakeUntil ? Math.round((Math.random() - 0.5) * 3) : 0;
+        var shake = clock < shakeUntil ? Math.round((Math.random() - 0.5) * 3) : 0;
         pctx.save();
         pctx.translate(shake, 0);
-        drawGround();
+        drawWorld();
         shapes.sort(byDepth);
-        for (var i = 0; i < shapes.length; i++) drawShape(shapes[i], now);
-        drawShots(now);
-        drawCannon(now);
-        drawBlasts();
+        for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
+        drawShots();
+        drawCannon();
+        drawShards();
         pctx.restore();
-        drawWords(now);
+        drawWords();
     }
 
     // ── Loop ──
@@ -964,12 +1224,13 @@
         raf = requestAnimationFrame(frame);
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
-        if (state !== 'paused') update(dt, now);
-        draw(now);
+        clock = now;
+        if (state !== 'paused') update(dt);
+        draw();
     }
     function startLoop() {
         if (raf) return;
-        lastFrame = performance.now();
+        lastFrame = clock = performance.now();
         raf = requestAnimationFrame(frame);
     }
     function stopLoop() {
@@ -1017,12 +1278,12 @@
             li(spriteImg('dia', 14), '<b>Diamonds</b>: 5-6 letter words · 5 coins') +
             li(spriteImg('orb', 12), '<b>Spiky orbs</b>: 7+ letter words · 8 coins') +
             li('<img alt="" src="' + heartIcon() + '" width="22" height="20">', 'Your cannon rolls forward. Roll past a shape and you lose a heart.') +
-            li('', 'Type a word to lock on and fire. Backspace to step back. Tab restarts.');
+            li('', 'Every letter fires a ball; the last one shatters the glass. Tab restarts.');
     }
 
     // ── Start / restart ──
     function beginRun() {
-        var now = performance.now();
+        clock = performance.now();
         shapes = [];
         shots = [];
         target = null;
@@ -1035,7 +1296,7 @@
         cam = 0;
         var p = levelParams(1);
         speed = 1 / p.travel;
-        spawnAt(0.95, now);
+        spawnAt(0.95);
         nextSpawnW = 0.95 + p.spawn * speed;
         runId = uuid();
         claimed = false;
@@ -1047,7 +1308,7 @@
     function startRun() {
         settleRun();
         clearTimeout(overTimer);
-        readTheme(); // pick up a theme changed since the last run
+        readTheme();
         heartUrl = null;
         level = 1;
         loadList(0).then(function () {
@@ -1067,8 +1328,10 @@
     }
     function resume() {
         if (state !== 'paused') return;
+        var gap = performance.now() - pausedAt;
         state = pausedFrom;
-        animStart += performance.now() - pausedAt;
+        animStart += gap;
+        for (var i = 0; i < shots.length; i++) shots[i].t += gap;
         setHint('');
         lastFrame = performance.now();
     }
@@ -1196,12 +1459,22 @@
             setHint('');
         }
         if (state !== 'run') return;
-        onLetter(k, performance.now());
+        clock = performance.now();
+        onLetter(k);
     }
 
-    // ── Mount / unmount ──
+    // ── Mount / unmount / destroy ──
+    var styleEl = null;
     function mount(root) {
         if (el) unmount();
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'ts-style';
+            styleEl.textContent = CSS;
+            document.head.appendChild(styleEl);
+        }
+        root.classList.add('ts-page');
+        root.innerHTML = MARKUP;
         var q = function (id) { return root.querySelector('#' + id); };
         el = {
             root: root,
@@ -1256,17 +1529,41 @@
         state = 'idle';
         shapes = [];
         shots = [];
+        target = null;
         el = null;
         pctx = wctx = null;
+    }
+
+    // Leaving the game: drop everything, including this script, so nothing of
+    // it stays loaded. The router loads it again on the next visit.
+    function destroy() {
+        unmount();
+        if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+        styleEl = null;
+        if (audio && audio.close) audio.close().catch(function () { /* ignore */ });
+        audio = master = noise = null;
+        spriteCache = {};
+        cannonSprite = null;
+        heartUrl = null;
+        fallbackBuckets = null;
+        LISTS.forEach(function (L) { L.promise = null; L.buckets = null; });
+        for (var i = 0; i < PARTICLES; i++) pCol[i] = null;
+        document.querySelectorAll('script[data-usertypo-lazy*="' + SCRIPT_MATCH + '"]').forEach(function (s) {
+            if (s.parentNode) s.parentNode.removeChild(s);
+        });
+        if (window.usertypoTypeShooter === api) delete window.usertypoTypeShooter;
     }
 
     // Read-only snapshot for debugging from the console.
     function peek() {
         return {
             state: state, level: level, lives: lives, kills: kills, coins: coins, cam: cam,
-            shapes: shapes.map(function (s) { return { word: s.word, kind: s.kind, row: s.row, z: Math.round(s.z * 100) / 100, st: s.st }; }),
+            shapes: shapes.map(function (s) {
+                return { word: s.word, kind: s.kind, row: s.row, z: Math.round(s.z * 100) / 100, st: s.st, cracks: s.cracks.length };
+            }),
         };
     }
 
-    window.usertypoTypeShooter = { mount: mount, unmount: unmount, peek: peek };
+    var api = { mount: mount, unmount: unmount, destroy: destroy, peek: peek };
+    window.usertypoTypeShooter = api;
 })();
