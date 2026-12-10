@@ -200,7 +200,7 @@ Code: `minigames/src/tug-of-type/game.js`, loaded and removed like Type
 Shooter's (`destroy()`). 2-player only: against a bot or a real player.
 
 - Two pixel characters (yours always on the left, in the theme colour; the
-  rival in orange) stand on a stone platform holding a rope. The rope runs
+  rival in orange) stand on a plain ground line holding a rope. The rope runs
   past their hands and drops to a coil behind them; a red flag hangs from its
   middle and white tape marks sit near each hand. The platform is marked in 8
   spaces, 4 per side, with a red middle line.
@@ -208,20 +208,32 @@ Shooter's (`destroy()`). 2-player only: against a bot or a real player.
   same word shows under both characters, each with that player's progress.
 - First to type the word pulls the rope one space their way: everything
   slides one space toward the winner (the winner yanks back, the other
-  stumbles), and the next word shows at once. A wrong letter doesn't count;
-  type the right one.
+  stumbles), and the next word shows at once. While a word is typed the rope
+  already creeps toward whoever is ahead on it, a small step per letter.
+- Typing is the home page's: `.char` spans, `#caret` (your caret style and
+  smoothness, from settings.js) and the rival's ghost caret `#bot-caret` as
+  on the duel page. A wrong letter shows red and must be backspaced (Ctrl+
+  Backspace clears the word). Key sounds are the site's sound pack
+  (`playKeystrokeSound` / `playErrorSound`).
 - Pull the rival onto the middle line (4 net pulls) to win. After 3 minutes
   the side the rope is on wins; dead even is a draw.
 - Words: the home page's `english` list, 3-9 letters.
 - Rewards: 1 XP per correct letter, 2 coins per word won, 20 for the match.
-- Bot: types at about your speed (rolling WPM, falls back to the Type
-  Shooter estimate) x0.72-1.24, with a short pause per new word and the odd
-  slip, so it wins some and loses some.
+- Bot: keeps pace with your speed in this match (letters a second from when
+  each word shows, so your start-up time counts), times a per-match factor
+  0.88-1.14, a bit faster when it is behind on the rope and slower when
+  ahead, with the odd slip. It wins some and loses some.
+- Looking for a random player or waiting on an invite starts a bot match so
+  you have something to play; when the real match is found it takes over.
 - Online: same 2-player box and lobby as Type Shooter (random player, open
   matches, friends), with `game: 'tug'`. Rematch with Enter (both must press
   it online); leaving a match forfeits it. Letters you type after finishing
   a word, before the server says who won it, carry over to the next word.
 - `usertypoTugOfType.peek()` returns a snapshot for debugging.
+
+Both Type Shooter and Tug of Type hide the mouse pointer while you type
+(`usertypoTypingCursor`; moving the mouse brings it back) and turn on the
+edge scrollbar (`usertypoPageScrollbar`, as on the leaderboards page).
 
 ## Keeping the games and the site smooth
 

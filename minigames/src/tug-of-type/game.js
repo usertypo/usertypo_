@@ -7,7 +7,16 @@
  * characters) slides one space toward the winner. The ground is marked in 8
  * spaces, 4 per side; the rival is pulled to the middle line after 4 net pulls
  * and loses. After 3 minutes the side the rope is on wins (the middle is a
- * draw). A wrong letter must be typed again.
+ * draw). While a word is being typed the rope already creeps toward whoever
+ * is ahead on it, a small step per letter.
+ *
+ * Typing works like the home page: the word is real DOM with `.char` spans,
+ * `#caret` (styled by settings.js from your caret style and smoothness) and the
+ * rival's ghost caret `#bot-caret`, as on the duel page. A wrong letter shows
+ * red and must be backspaced. Key sounds are the site's own
+ * (playKeystrokeSound / playErrorSound). The mouse pointer hides while you
+ * type (usertypoTypingCursor) and the page gets the edge scrollbar
+ * (usertypoPageScrollbar).
  *
  * Online matches use the multiplayer worker (workers/multiplayer/src/tug.ts):
  * the same lobby as Type Shooter (listings, invites, rematch with game 'tug'),
@@ -103,6 +112,14 @@
 .tt-field { position: relative; flex: 1; min-height: 14rem; overflow: hidden; }
 .tt-field canvas { position: absolute; left: 0; top: 0; }
 .tt-pixels { image-rendering: pixelated; image-rendering: crisp-edges; }
+.tt-type { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; will-change: transform; }
+.tt-type[hidden] { display: none; }
+.tt-tc { position: relative; }
+.tt-type .word { display: inline-block; line-height: 1.2; }
+.tt-type .char.tt-ok { color: var(--theme-primary, #fff) !important; filter: drop-shadow(0 0 5px rgba(var(--theme-primary-rgb, 0, 208, 255), 0.4)); }
+.tt-type .char.tt-bad { color: var(--theme-error, #ff5050) !important; filter: drop-shadow(0 0 7px rgba(255, 80, 80, 0.75)); }
+.tt-type .char.tt-opp-on { color: rgb(255, 138, 61) !important; }
+.tt-type #caret, .tt-type #bot-caret { position: absolute; left: 0; top: 0; height: 1.2em; pointer-events: none; }
 .tt-hint { flex-shrink: 0; height: 1.1rem; line-height: 1.1rem; margin: 0.6rem 0 0; overflow: hidden; white-space: nowrap;
     font-size: 0.75rem; color: var(--theme-text-muted, #94a3b8); text-align: center; }
 .tt-hint.is-alert { color: var(--theme-error, #ff4444); font-weight: 700; }
@@ -248,7 +265,8 @@
             <ul class="tt-rules">
                 <li><span>The <b>same word</b> shows under both of you. Type it first to <b>pull the rope one space</b> your way.</span></li>
                 <li><span>The ground has <b>8 spaces, 4 per side</b>. Pull your rival onto the <b>middle line</b> to win.</span></li>
-                <li><span>A wrong letter doesn't count: type the right one to go on.</span></li>
+                <li><span>The rope creeps toward whoever is <b>ahead on the word</b>, a little with every letter.</span></li>
+                <li><span>A wrong letter turns red: <b>backspace</b> it and type the right one.</span></li>
                 <li><span>After <b>3 minutes</b> the side the rope is on wins. Dead even is a draw.</span></li>
                 <li><span><b>1 XP</b> for every letter, <b>${WORD_COINS} coins</b> for every word you win, <b>${WIN_COINS}</b> more for the match.</span></li>
             </ul>
@@ -257,6 +275,7 @@
             <h4>Keys</h4>
             <div class="tt-keys">
                 <kbd>a–z</kbd><span>Type the word</span>
+                <kbd>Backspace</kbd><span>Fix a wrong letter (Ctrl: the whole word)</span>
                 <kbd>Enter</kbd><span>Play the bot · rematch</span>
                 <kbd>Esc</kbd><span>Close the 2-player box</span>
             </div>
@@ -266,7 +285,9 @@
 <div id="tt-game" class="tt-view" hidden>
     <div id="tt-field" class="tt-field">
         <canvas id="tt-pixels" class="tt-pixels" aria-hidden="true"></canvas>
-        <canvas id="tt-words" aria-label="The word to type"></canvas>
+        <canvas id="tt-words" aria-hidden="true"></canvas>
+        <div id="tt-mine" class="tt-type font-mono" aria-label="Your word"><div class="tt-tc"><span id="caret" class="text-primary animate-breath"></span><span id="bot-caret"></span><div class="word" id="tt-mine-word"></div></div></div>
+        <div id="tt-theirs" class="tt-type font-mono" aria-hidden="true"><div class="tt-tc"><div class="word" id="tt-theirs-word"></div></div></div>
     </div>
     <p id="tt-hint" class="tt-hint" aria-live="polite"></p>
 </div>
@@ -370,6 +391,8 @@
         T.pole = css([120, 120, 128]);
         T.tape = css([250, 250, 250]);
         T.dust = mix(stone, WHITE, 0.35);
+        T.ground = css(mix(T.text, T.bg, 0.55));
+        T.groundTick = css(mix(T.text, T.bg, 0.72));
         T.chars = [charPal(T.primary, [66, 46, 34]), charPal(OPP_RGB, [40, 34, 30])];
     }
     function charPal(shirt, hair) {
@@ -440,8 +463,9 @@
         src.start(t);
         src.stop(t + 0.3);
     }
-    function soundKey() { tone('square', 900 + Math.random() * 200, 600, 0.035, 0.025); }
-    function soundMiss() { tone('square', 150, 70, 0.14, 0.08); }
+    // Letters use the site's own key sounds (the sound pack the home page uses).
+    function soundKey(k) { if (typeof window.playKeystrokeSound === 'function') window.playKeystrokeSound(k); }
+    function soundMiss(k) { if (typeof window.playErrorSound === 'function') window.playErrorSound(k); }
     function soundBeep(hi) { tone('square', hi ? 880 : 440, hi ? 880 : 440, hi ? 0.32 : 0.14, 0.07); }
     function soundPull(mine) {
         thud(0.45);
@@ -543,7 +567,7 @@
         ropeY = groundY - Math.round((CHAR_H - HAND_ROW) * s);
         platL = cx - step * 10;
         platR = cx + step * 10;
-        platB = groundY + Math.max(6, Math.round(h * 0.09));
+        platB = groundY + Math.max(4, s * 2);
     }
 
     // ── The scene ──
@@ -552,28 +576,14 @@
         g.fillStyle = c;
         g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
     }
+    // A plain ground line with a tick for each space and a red middle line.
     function drawPlatform(g) {
-        var top = groundY, depth = platB - groundY;
-        // Shadow under it.
-        px(g, platL + 3, platB, platR - platL - 6, Math.max(2, s), T.shadow);
-        px(g, platL, top, platR - platL, depth, T.stone);
-        px(g, platL, top, platR - platL, Math.max(2, s), T.stoneTop);
-        px(g, platL, top, platR - platL, 1, T.stoneEdge);
-        px(g, platL, platB - Math.max(2, s), platR - platL, Math.max(2, s), T.stoneDark);
-        // Bricks.
-        var bh = Math.max(4, Math.round(depth / 2.2)), bw = Math.max(8, Math.round(step * 1.1));
-        for (var row = 0, y = top + Math.max(2, s); y < platB - 2; row++, y += bh) {
-            px(g, platL, y, platR - platL, 1, T.stoneLine);
-            for (var x = platL + (row % 2 ? bw / 2 : 0); x < platR; x += bw) px(g, x, y, 1, Math.min(bh, platB - y), T.stoneLine);
-        }
-        // The 8 spaces: a mark at each, a bold middle line.
+        var t = Math.max(1, Math.round(s * 0.6));
+        px(g, platL, groundY, platR - platL, t, T.ground);
         for (var k = -SPACES; k <= SPACES; k++) {
             var mx = cx + k * step;
-            if (k === 0) {
-                px(g, mx - Math.max(1, s / 2), top - 1, Math.max(2, s), Math.max(3, s * 2) + 1, T.midLine);
-            } else {
-                px(g, mx, top, 1, Math.max(2, s), T.mark);
-            }
+            if (k === 0) px(g, mx - Math.max(1, s / 2), groundY - s, Math.max(2, s), s * 3 + t, T.midLine);
+            else px(g, mx, groundY + t, 1, Math.max(2, s), T.groundTick);
         }
     }
     function ropeStrip(g, x0, x1, y) {
@@ -735,14 +745,8 @@
         if (!match) return;
         var sc = PX;
         var shift = match.shownShift;
-        var y = (platB + Math.max(4, s * 3)) * sc;
-        var size = clamp(Math.round(cssW / 30), 16, 34);
+        var size = wordSize();
         if (state === 'count' || state === 'run' || state === 'over') {
-            var w = match.words[match.idx] || '';
-            if (w && state !== 'over') {
-                drawWord(g, w, match.prog[match.me], handX(0, shift) * sc - CHAR_W * s * sc * 0.45, y, size, T.primaryCss, true);
-                drawWord(g, w, match.prog[1 - match.me], handX(1, shift) * sc + CHAR_W * s * sc * 0.45, y, size, T.oppCss, false);
-            }
             // Names over the heads.
             g.font = '700 ' + Math.round(size * 0.5) + 'px ' + fontStack;
             g.textAlign = 'center';
@@ -789,26 +793,79 @@
             g.fillText(text, cssW / 2, cssH * 0.2);
         }
     }
-    // A word with its typed part in the player's colour. Mine shows the next letter and errors.
-    function drawWord(g, word, typed, x, y, size, col, mine) {
-        g.font = '700 ' + size + 'px ' + fontStack;
-        g.textBaseline = 'top';
-        g.textAlign = 'left';
-        var cw = g.measureText('m').width;
-        var total = cw * word.length;
-        var x0 = clamp(x - total / 2, 8, cssW - total - 8);
-        var err = mine && clock < errUntil;
-        var jig = err ? Math.round(Math.sin(clock * 0.09) * 3) : 0;
+    function wordSize() { return clamp(Math.round(cssW / 30), 18, 34); }
+
+    // ── The words: DOM like the home page, one under each character ──
+    var CH_BASE = 'char text-slate-500 transition-colors duration-75';
+    var CH_OK = 'char transition-colors duration-75 tt-ok';
+    var CH_BAD = 'char transition-colors duration-75 tt-bad';
+    var MAX_EXTRA = 8;
+    function correctPrefix(typed, word) {
+        var n = 0;
+        while (n < typed.length && n < word.length && typed.charAt(n) === word.charAt(n)) n++;
+        return n;
+    }
+    function setChars(box, word, key) {
+        if (box.dataset.key === key) return;
+        box.dataset.key = key;
+        box.innerHTML = '';
         for (var i = 0; i < word.length; i++) {
-            var ch = word.charAt(i);
-            var lx = x0 + i * cw + (cw - g.measureText(ch).width) / 2 + (i === typed ? jig : 0);
-            g.fillStyle = i < typed ? col : (err && i === typed) ? T.errorCss : mine ? T.strongCss : T.mutedCss;
-            g.fillText(ch, lx, y);
+            var sp = document.createElement('span');
+            sp.className = CH_BASE;
+            sp.textContent = word.charAt(i);
+            box.appendChild(sp);
         }
-        if (mine && typed < word.length && state === 'run') {
-            g.fillStyle = err ? T.errorCss : col;
-            g.fillRect(x0 + typed * cw + 1, y + size * 1.08, cw - 2, Math.max(2, size / 12));
+    }
+    function caretTo(caret, box, i) {
+        var kids = box.children;
+        if (!kids.length) { caret.style.display = 'none'; return; }
+        var after = i >= kids.length, c = kids[Math.min(i, kids.length - 1)];
+        caret.style.display = 'block';
+        caret.style.transform = 'translate3d(' + (c.offsetLeft + (after ? c.offsetWidth : 0)) + 'px,' + c.offsetTop + 'px,0)';
+        caret.style.width = c.offsetWidth + 'px';
+    }
+    // Repaint both words after a key, a pull or a new word.
+    function renderTyping() {
+        var m = match;
+        if (!el || !m) return;
+        var show = state === 'count' || state === 'run';
+        var word = m.words[m.idx] || '';
+        el.mine.hidden = el.theirs.hidden = !show || !word;
+        if (el.mine.hidden) return;
+        var key = m.idx + ':' + word;
+        setChars(el.mineWord, word, key);
+        setChars(el.theirsWord, word, key);
+        var typed = m.typed, kids = el.mineWord.children, i;
+        for (i = 0; i < word.length; i++) {
+            var cls = i >= typed.length ? CH_BASE : typed.charAt(i) === word.charAt(i) ? CH_OK : CH_BAD;
+            if (kids[i].className !== cls) kids[i].className = cls;
         }
+        // Letters past the end of the word, in red (as on the home page).
+        while (kids.length > Math.max(word.length, typed.length)) el.mineWord.removeChild(kids[kids.length - 1]);
+        for (i = word.length; i < typed.length; i++) {
+            if (!kids[i]) {
+                var ex = document.createElement('span');
+                ex.className = CH_BAD + ' extra';
+                el.mineWord.appendChild(ex);
+            }
+            kids[i].textContent = typed.charAt(i);
+        }
+        var their = m.prog[1 - m.me], tk = el.theirsWord.children;
+        for (i = 0; i < tk.length; i++) tk[i].className = i < their ? CH_BASE + ' tt-opp-on' : CH_BASE;
+        caretTo(el.caret, el.mineWord, typed.length);
+        caretTo(el.ghost, el.mineWord, Math.min(their, word.length));
+    }
+    // The word boxes follow their characters.
+    function placeWords() {
+        if (!el || !match || el.mine.hidden) return;
+        var shift = match.shownShift, y = (platB + Math.max(3, s * 2)) * PX;
+        var put = function (box, x) {
+            var w = box.offsetWidth;
+            x = clamp(x - w / 2, 8, cssW - w - 8);
+            box.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
+        };
+        put(el.mine, (handX(0, shift) - CHAR_W * s * 0.45) * PX);
+        put(el.theirs, (handX(1, shift) + CHAR_W * s * 0.45) * PX);
     }
 
     // ── Frame loop ──
@@ -829,6 +886,7 @@
         drawScene(pctx, now, match.shownShift, poses);
         drawBits(pctx, dt);
         drawWords();
+        placeWords();
     }
     function startLoop() {
         if (raf) return;
@@ -842,21 +900,19 @@
 
     function update(dt) {
         var m = match;
-        // The rope slides toward where it is now.
-        var target = myShift();
-        if (m.shownShift !== target) {
-            var since = clock - (m.lastPullAt || 0);
-            var k = easeOut(clamp(since / SLIDE_MS, 0, 1));
-            m.shownShift = m.slideFrom + (target - m.slideFrom) * k;
-            if (k >= 1) m.shownShift = target;
-        }
+        // The rope glides toward where it is: the pulls so far plus a small step
+        // per letter toward whoever is ahead on this word.
+        var target = myShift() + letterLead();
+        m.shownShift += (target - m.shownShift) * (1 - Math.exp(-dt * 1000 / (SLIDE_MS / 3)));
+        if (Math.abs(target - m.shownShift) < 0.002) m.shownShift = target;
         if (state === 'count') {
             if (m.startPerf) {
                 var n = Math.ceil((m.startPerf - clock) / 1000);
                 if (n !== m.lastCount && n >= 0 && n <= 3) { m.lastCount = n; soundBeep(n === 0); }
                 if (clock >= m.startPerf) {
                     state = 'run';
-                    setHint('');
+                    if (!waiting || m.online) setHint('');
+                    renderTyping();
                     if (m.bot) botNext(clock);
                 }
             }
@@ -873,6 +929,11 @@
     }
     function timeLeft() {
         return match && match.startPerf ? Math.max(0, CAP_MS - Math.max(0, clock - match.startPerf)) : CAP_MS;
+    }
+    function letterLead() {
+        var m = match, len = (m.words[m.idx] || '').length;
+        if (!len || m.ended || state !== 'run') return 0;
+        return (m.prog[m.me] - m.prog[1 - m.me]) / len;
     }
     // The rope's position in spaces toward me (the server's pos is toward player 0).
     function myShift() { return match ? (match.me === 0 ? match.pos : -match.pos) : 0; }
@@ -933,8 +994,18 @@
         el.hint.textContent = text || '';
         el.hint.classList.toggle('is-alert', !!alert);
     }
+    function hideCursor() {
+        var c = window.usertypoTypingCursor;
+        if (c && c.noteTypingActivity) c.noteTypingActivity();
+    }
+    function showCursor() {
+        var c = window.usertypoTypingCursor;
+        if (c && c.show) c.show();
+    }
     function show(name) {
         view = name;
+        if (name !== 'game') showCursor();
+        if (window.usertypoPageScrollbar) setTimeout(function () { if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.refresh(); }, 60);
         el.intro.hidden = name !== 'intro';
         el.game.hidden = name !== 'game';
         el.stats.hidden = name !== 'stats';
@@ -1020,8 +1091,13 @@
             }
             return;
         }
+        if (e.key === 'Backspace') {
+            e.preventDefault();
+            if (state === 'run' && match) backspace(e.ctrlKey || e.altKey || e.metaKey);
+            return;
+        }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) {
-            if (e.key === 'Tab' || e.key === 'Backspace') e.preventDefault();
+            if (e.key === 'Tab') e.preventDefault();
             return;
         }
         e.preventDefault();
@@ -1033,27 +1109,53 @@
     }
     function typeLetter(k) {
         var m = match, me = m.me;
+        hideCursor();
         // Finished the word: wait for the pull (online, the server decides who was first).
         if (m.sent >= 0) { if (m.buffer.length < 12) m.buffer.push(k); return; }
         var word = m.words[m.idx] || '';
-        var at = m.prog[me];
-        if (at >= word.length) return;
-        if (word.charAt(at) !== k) {
-            wrongKeys++;
-            errUntil = clock + 260;
-            soundMiss();
-            return;
-        }
-        correctKeys++;
-        m.prog[me] = at + 1;
-        soundKey();
-        if (m.prog[me] >= word.length) m.sent = m.idx;
-        if (m.online) {
-            var mm = mp();
-            if (mm && mm.tugKey) mm.tugKey(m.roomId, m.idx, at + 1);
+        if (m.typed.length >= word.length + MAX_EXTRA) { soundMiss(k); return; }
+        var clean = correctPrefix(m.typed, word) === m.typed.length;
+        m.typed += k;
+        var ok = clean && word.charAt(m.typed.length - 1) === k;
+        if (ok) {
+            correctKeys++;
+            soundKey(k);
         } else {
-            refKey(me, m.idx, at + 1);
+            wrongKeys++;
+            soundMiss(k);
         }
+        // The referee only hears about new correct letters (its count never goes back).
+        var cp = correctPrefix(m.typed, word), idx0 = m.idx;
+        while (m.prog[me] < cp) {
+            var c = m.prog[me] + 1;
+            m.prog[me] = c;
+            if (m.online) {
+                var mm = mp();
+                if (mm && mm.tugKey) mm.tugKey(m.roomId, m.idx, c);
+            } else {
+                refKey(me, m.idx, c);
+                if (match !== m || m.ended || m.idx !== idx0) return;   // that letter won the word
+            }
+        }
+        if (m.typed === word) m.sent = m.idx;
+        renderTyping();
+    }
+    function backspace(whole) {
+        var m = match;
+        if (!m || m.sent >= 0 || !m.typed) return;
+        hideCursor();
+        m.typed = whole ? '' : m.typed.slice(0, -1);
+        soundKey('Backspace');
+        renderTyping();
+    }
+    // Your speed in this match (letters a second, from the moment each word
+    // shows), so the bot can keep pace with you.
+    function noteSpeed(now) {
+        var m = match, at = m.wordAt || m.startPerf;
+        var secs = (now - at) / 1000, n = m.prog[m.me];
+        if (n >= 2 && secs > 0.15) m.cps = m.cps * (1 - m.cpsW) + (n / secs) * m.cpsW;
+        m.cpsW = Math.max(0.3, m.cpsW * 0.8);   // the first words count for more
+        m.wordAt = now;
     }
 
     // ═════════════════════════ Matches ═════════════════════════
@@ -1086,7 +1188,7 @@
             me: 0, words: cfg.words || [], idx: 0, prog: [0, 0], pos: 0, wins: [0, 0], xp: [0, 0], coins: [0, 0],
             letters: [0, 0], startPerf: 0, bot: null, runId: uuid(), claimed: false, ended: false, result: null,
             lastCount: -1, lastSecs: -1, shownShift: 0, slideFrom: 0, lastPullAt: -1e9, lastPullBy: -1,
-            sent: -1, buffer: [], rematch: null,
+            sent: -1, buffer: [], rematch: null, typed: '', cps: loadWpm() * 5 / 60, cpsW: 0.6, wordAt: 0,
         };
         correctKeys = 0; wrongKeys = 0; playMs = 0; errUntil = 0;
         dust = []; confetti = [];
@@ -1095,24 +1197,26 @@
         show('game');
         setHint('');
         renderHud();
+        renderTyping();
         if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     }
+    // A bot match. It doesn't stop a search for a real rival: when one is found,
+    // the bot match ends (its rewards are kept) and the real one starts.
     function startBotMatch() {
         closeDuo();
-        clearWaiting(true);
         loadWords().then(function () {
             if (!el) return;
-            var est = loadWpm();
             var bot = {
                 name: BOT_NAMES[(Math.random() * BOT_NAMES.length) | 0],
-                // Around your own speed: some matches it wins, some it loses.
-                wpm: clamp(est * (0.72 + Math.random() * 0.52), 18, 160),
-                err: 0.03 + Math.random() * 0.06,
-                nextAt: 0,
+                base: 0.88 + Math.random() * 0.26,  // this match: a bit slower or faster than you
+                err: 0.02 + Math.random() * 0.03,
+                nextAt: 0, wpm: 0,
             };
             enterMatch({ online: false, oppName: bot.name, words: buildWords(400) });
             match.bot = bot;
             match.startPerf = performance.now() + COUNT_MS;
+            if (waiting) setHint(waiting.kind === 'invite' ? 'Waiting for ' + waiting.name + '… the real match starts when they accept'
+                : 'Still looking for a rival… the real match starts when one is found');
         });
     }
     function joinOnline(info) {
@@ -1133,11 +1237,13 @@
             match.words = Array.isArray(room.words) ? room.words : [];
             match.idx = room.idx || 0;
             if (room.prog) match.prog = room.prog.slice();
+            match.typed = (match.words[match.idx] || '').slice(0, match.prog[match.me]);
             match.pos = room.pos || 0;
             match.shownShift = match.slideFrom = myShift();
             if (room.wins) match.wins = room.wins.slice();
             if (room.xp) match.xp = room.xp.slice();
             if (room.coins) match.coins = room.coins.slice();
+            renderTyping();
             if (room.state === 'running') {
                 match.startPerf = performance.now() + (Number(room.startAt) - Number(res.serverNow));
                 setHint('');
@@ -1185,10 +1291,11 @@
         var word = m.words[m.idx] || '';
         // My letters are already counted (typeLetter); the bot's must come in order.
         if (p !== m.me && count !== m.prog[p] + 1) return;
+        if (p === m.me && count !== m.prog[p]) return;
         m.prog[p] = count;
         m.letters[p] += 1;
         m.xp[p] += 1;
-        if (count < word.length) { renderHud(); return; }
+        if (count < word.length) { renderHud(); renderTyping(); return; }
         m.wins[p] += 1;
         m.coins[p] += WORD_COINS;
         m.pos += p === 0 ? 1 : -1;
@@ -1209,12 +1316,16 @@
         if (!m || idx < m.idx) return;
         var side = sideOf(p);
         m.slideFrom = m.shownShift;
+        clock = performance.now();
+        noteSpeed(clock);
         m.pos = pos;
-        m.lastPullAt = clock = performance.now();
+        m.lastPullAt = clock;
         m.lastPullBy = side;
         m.idx = idx + 1;
         m.prog = [0, 0];
         m.sent = -1;
+        m.typed = '';
+        renderTyping();
         soundPull(side === 0);
         // Dust where the feet dig in.
         var shift = myShift();
@@ -1236,6 +1347,7 @@
         m.xp = [a[3], a[4]];
         if (p === m.me) m.letters[p] = Math.max(m.letters[p], a[2]);
         renderHud();
+        renderTyping();
     }
     function onPullMsg(a) {
         // [wordIndex, player, pos, wins0, wins1, xp0, xp1, coins0, coins1]
@@ -1256,13 +1368,23 @@
         }
     }
 
-    // ── The bot: types at its speed with the odd slip, waits a moment for each new word ──
+    // ── The bot: keeps pace with your speed in this match, a little faster or
+    // slower (set per match), and leans harder when it is losing, so it wins
+    // some and loses some ──
     function botNext(now) {
         var b = match && match.bot;
         if (!b) return;
-        b.nextAt = now + 220 + Math.random() * 380 + botDelay(b);
+        b.nextAt = now + botDelay(b);
     }
-    function botDelay(b) { return 12000 / b.wpm * (0.55 + Math.random() * 0.9); }
+    function botCps(b) {
+        var m = match;
+        var you = clamp(m.cps, 1.2, 16);
+        // Behind on the rope → speed up; ahead → ease off.
+        var k = clamp(b.base * (1 + 0.05 * myShift()), 0.7, 1.45);
+        b.wpm = you * k * 12;
+        return you * k;
+    }
+    function botDelay(b) { return 1000 / botCps(b) * (0.7 + Math.random() * 0.6); }
     function botTick() {
         var m = match, b = m.bot;
         if (!b || m.ended || clock < b.nextAt) return;
@@ -1270,7 +1392,7 @@
         var word = m.words[m.idx] || '';
         if (m.prog[p] >= word.length) return;
         if (Math.random() < b.err) {
-            b.nextAt = clock + botDelay(b) * 2.2;   // a slip and the fix
+            b.nextAt = clock + botDelay(b) * 1.6;   // a slip and the fix
             return;
         }
         b.nextAt = clock + botDelay(b);
@@ -1294,6 +1416,8 @@
         state = 'over';
         setHint('');
         renderHud();
+        renderTyping();
+        showCursor();
         var won = sideOf(res.winner) === 0;
         soundWin(won);
         if (won) emitConfetti();
@@ -1519,7 +1643,7 @@
             n.showPending({
                 id: 'tt-wait',
                 title: w.kind === 'invite' ? 'Waiting for ' + w.name + '…' : 'Finding a Tug of Type rival…',
-                body: 'Play the bot while you wait.',
+                body: 'You play the bot while you wait.',
                 cancelLabel: 'Cancel',
                 onCancel: function () {
                     var m = window.usertypoMultiplayer;
@@ -1533,6 +1657,7 @@
             });
         }
         closeDuo();
+        if (!match || match.ended) startBotMatch();
     }
     function clearWaiting(cancel) {
         var w = waiting;
@@ -1567,6 +1692,8 @@
             hudMid: q('tt-hud-mid'), hudRight: q('tt-hud-right'),
             score: q('tt-score'), sub: q('tt-sub'), coins: q('tt-coins'), xp: q('tt-xp'),
             back: q('tt-back'), backLabel: q('tt-back-label'),
+            mine: q('tt-mine'), mineWord: q('tt-mine-word'), theirs: q('tt-theirs'), theirsWord: q('tt-theirs-word'),
+            caret: q('caret'), ghost: q('bot-caret'),
         };
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
@@ -1645,6 +1772,7 @@
         loadWords();
         state = 'idle';
         show('intro');
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
 
         // Sent here from elsewhere on the site when a match was found.
         var roomParam = new URLSearchParams(window.location.search).get('match');
@@ -1661,6 +1789,8 @@
         if (!el) return;
         if (match) leaveMatch();
         stopLoop();
+        showCursor();
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (abort) abort.abort();
         abort = null;
         if (resizeObs) resizeObs.disconnect();
@@ -1695,7 +1825,8 @@
                 online: match.online, me: match.me, opp: match.oppName, word: match.words[match.idx], idx: match.idx,
                 prog: match.prog.slice(), pos: match.pos, wins: match.wins.slice(), xp: match.xp.slice(), coins: match.coins.slice(),
                 bot: match.bot ? Math.round(match.bot.wpm) : null, result: match.result, rematch: match.rematch,
-                shown: Math.round(match.shownShift * 100) / 100,
+                shown: Math.round(match.shownShift * 100) / 100, typed: match.typed,
+                cps: Math.round(match.cps * 10) / 10, botBase: match.bot ? Math.round(match.bot.base * 100) / 100 : null,
             } : null,
         };
     }

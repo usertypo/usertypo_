@@ -1927,8 +1927,19 @@
         el.hint.textContent = text || '';
         el.hint.classList.toggle('is-alert', !!alert);
     }
+    // The mouse pointer hides while you type and comes back when you move it (as on the home page).
+    function hideCursor() {
+        var c = window.usertypoTypingCursor;
+        if (c && c.noteTypingActivity) c.noteTypingActivity();
+    }
+    function showCursor() {
+        var c = window.usertypoTypingCursor;
+        if (c && c.show) c.show();
+    }
     function show(name) {
         view = name;
+        if (name !== 'game') showCursor();
+        if (window.usertypoPageScrollbar) setTimeout(function () { if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.refresh(); }, 60);
         el.intro.hidden = name !== 'intro';
         el.game.hidden = name !== 'game';
         el.stats.hidden = name !== 'stats';
@@ -2241,6 +2252,7 @@
         }
         if (e.key === 'Backspace') {
             e.preventDefault();
+            hideCursor();
             if (state === 'run') {
                 if (mode === 'match') target = null;   // let go of the word; your letters on it stay
                 else backspace();
@@ -2261,6 +2273,7 @@
         e.preventDefault();
         var k = e.key.toLowerCase();
         if (k < 'a' || k > 'z') return;
+        hideCursor();
         if (state === 'paused') resume();
         if (mode === 'match') {
             if (state !== 'run') return;
@@ -3638,6 +3651,8 @@
         state = 'idle';
         mode = 'solo';
         show('intro');
+        // The edge scrollbar, as on the leaderboards page.
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
         try { duoGoal = GOALS.indexOf(loadBest().goal) >= 0 ? loadBest().goal : 100; } catch (e) { duoGoal = 100; }
 
         // Sent here from elsewhere on the site when a match was found.
@@ -3657,6 +3672,8 @@
         settleRun();
         powerHtml = '';
         stopLoop();
+        showCursor();
+        if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (abort) abort.abort();
         abort = null;
         if (resizeObs) resizeObs.disconnect();
