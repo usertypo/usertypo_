@@ -276,6 +276,7 @@
             <div class="tt-keys">
                 <kbd>a–z</kbd><span>Type the word</span>
                 <kbd>Backspace</kbd><span>Fix a wrong letter (Ctrl: the whole word)</span>
+                <kbd>Tab</kbd><span>Start the word again</span>
                 <kbd>Enter</kbd><span>Play the bot · rematch</span>
                 <kbd>Esc</kbd><span>Close the 2-player box</span>
             </div>
@@ -793,7 +794,7 @@
             g.fillText(text, cssW / 2, cssH * 0.2);
         }
     }
-    function wordSize() { return clamp(Math.round(cssW / 30), 18, 34); }
+    function wordSize() { return clamp(Math.round(cssW / 20), 26, 48); }
 
     // ── The words: DOM like the home page, one under each character ──
     var CH_BASE = 'char text-slate-500 transition-colors duration-75';
@@ -859,13 +860,16 @@
     function placeWords() {
         if (!el || !match || el.mine.hidden) return;
         var shift = match.shownShift, y = (platB + Math.max(3, s * 2)) * PX;
+        var size = wordSize() + 'px', resized = false;
         var put = function (box, x) {
+            if (box.style.fontSize !== size) { box.style.fontSize = size; resized = true; }
             var w = box.offsetWidth;
             x = clamp(x - w / 2, 8, cssW - w - 8);
             box.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
         };
         put(el.mine, (handX(0, shift) - CHAR_W * s * 0.45) * PX);
         put(el.theirs, (handX(1, shift) + CHAR_W * s * 0.45) * PX);
+        if (resized) renderTyping();   // the carets measure the letters again
     }
 
     // ── Frame loop ──
@@ -1094,6 +1098,13 @@
         if (e.key === 'Backspace') {
             e.preventDefault();
             if (state === 'run' && match) backspace(e.ctrlKey || e.altKey || e.metaKey);
+            return;
+        }
+        // Tab starts the word again from the first letter.
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (state === 'run' && match) backspace(true);
             return;
         }
         if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) {
