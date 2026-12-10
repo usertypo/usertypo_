@@ -61,8 +61,9 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
   player, count, xp0, xp1]`, and when a word is finished first `tug:pull [idx,
   player, pos, wins0, wins1, xp0, xp1, coins0, coins1]`. `pos` goes + toward
   player 0. Refused letters come back as `tug:reject [idx, prog, reason]`
-  (`seq`, `stale`). `shooter:end {game:'tug', winner, reason, coins, xp, wins,
-  pos}` at |pos| = 4, after 3 minutes, on a leave or a disconnect.
+  (`seq`, `stale`, and `early` for the new word in the 0.5 s after a pull,
+  `TUG_NEXT_MS`). `shooter:end {game:'tug', winner, reason, coins, xp, wins,
+  pos}` at |pos| = 6, after 3 minutes, on a leave or a disconnect.
 
 ## Secrets
 

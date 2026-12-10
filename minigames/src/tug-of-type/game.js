@@ -4,9 +4,10 @@
  * Two pixel characters stand on a stone platform and hold a rope; you are
  * always on the left. The same word shows under both of them. Whoever types it
  * first pulls the rope one space their way: the whole rope (and both
- * characters) slides one space toward the winner. The ground is marked in 8
- * spaces, 4 per side; the rival is pulled to the middle line after 4 net pulls
- * and loses. After 3 minutes the side the rope is on wins (the middle is a
+ * characters) slides one space toward the winner. The ground is marked in 12
+ * spaces, 6 per side; the rival is pulled to the middle line after 6 net pulls,
+ * falls over and loses. Each next word shows half a second after the last one
+ * was won (NEXT_MS; the server refuses letters for it until then). After 3 minutes the side the rope is on wins (the middle is a
  * draw). While a word is being typed the rope already creeps toward whoever
  * is ahead on it, a small step per letter.
  *
@@ -42,7 +43,10 @@
     var GAME_ID = 'tug-of-type';
     var SCRIPT_MATCH = 'tug-of-type/game.js';
     var STORE_KEY = 'usertypo_mg_tug_of_type';
-    var SPACES = 4;                 // spaces per side
+    var SPACES = 6;                 // spaces per side
+    var NEXT_MS = 500;              // the pause before the next word shows
+    var FALL_MS = 650;              // the loser topples over the line
+    var TAB_HINT = 'Tab · start the word again';
     var CAP_MS = 3 * 60000;
     var COUNT_MS = 3200;            // the 3-2-1 before the pull starts
     var WORD_COINS = 2;
@@ -264,7 +268,7 @@
             <h4>How to play</h4>
             <ul class="tt-rules">
                 <li><span>The <b>same word</b> shows under both of you. Type it first to <b>pull the rope one space</b> your way.</span></li>
-                <li><span>The ground has <b>8 spaces, 4 per side</b>. Pull your rival onto the <b>middle line</b> to win.</span></li>
+                <li><span>The ground has <b>12 spaces, 6 per side</b>. Pull your rival onto the <b>middle line</b> to win.</span></li>
                 <li><span>The rope creeps toward whoever is <b>ahead on the word</b>, a little with every letter.</span></li>
                 <li><span>A wrong letter turns red: <b>backspace</b> it and type the right one.</span></li>
                 <li><span>After <b>3 minutes</b> the side the rope is on wins. Dead even is a draw.</span></li>
@@ -559,15 +563,15 @@
         pctx.imageSmoothingEnabled = false;
         layout(W, H);
     }
-    // Everything is placed from the width: 8 spaces of travel each way plus room for the rope's ends.
+    // Everything is placed from the width: 2 x SPACES of travel each way plus room for the rope's ends.
     function layout(w, h) {
         cx = Math.round(w / 2);
-        step = Math.max(6, Math.floor(w / 23));
-        s = clamp(Math.round(Math.min(h * 0.32 / CHAR_H, step * 2 / CHAR_W)), 1, 7);
+        step = Math.max(4, Math.floor(w / (SPACES * 4 + 7)));
+        s = clamp(Math.round(Math.min(h * 0.32 / CHAR_H, step * 2.4 / CHAR_W)), 1, 7);
         groundY = Math.round(h * 0.58);
         ropeY = groundY - Math.round((CHAR_H - HAND_ROW) * s);
-        platL = cx - step * 10;
-        platR = cx + step * 10;
+        platL = cx - step * (SPACES * 2 + 2.5);
+        platR = cx + step * (SPACES * 2 + 2.5);
         platB = groundY + Math.max(4, s * 2);
     }
 
@@ -658,19 +662,49 @@
         g.clearRect(0, 0, W, H);
         drawPlatform(g);
         var me = handX(0, shift), them = handX(1, shift), mid = cx - shift * step;
-        ropeTail(g, me, 1);
-        ropeTail(g, them, -1);
+        var fall = poses.fall || [0, 0];
+        if (!fall[0]) ropeTail(g, me, 1);
+        if (!fall[1]) ropeTail(g, them, -1);
         // The taut rope between them shivers a little while they pull.
         var shake = poses.pulling ? Math.round(Math.sin(t * 0.05) * 0.6) : 0;
         var oldY = ropeY;
         ropeY += shake;
-        ropeStrip(g, me, them, ropeY);
+        if (fall[0] || fall[1]) {
+            // The fallen one let go: their end of the rope drops to the ground.
+            var f = fall[0] ? 0 : 1, a = fall[f], hold = f === 0 ? them : me, loose = f === 0 ? me : them;
+            var sag = Math.min(1, a / (Math.PI / 2));
+            var endX = loose + (f === 0 ? 1 : -1) * step * 0.3 * sag, endY = ropeY + (groundY - ropeY - Math.max(2, s)) * sag;
+            ropeLine(g, hold, ropeY, endX, endY);
+        } else {
+            ropeStrip(g, me, them, ropeY);
+        }
         drawTape(g, me + step * 0.55);
         drawTape(g, them - step * 0.55);
         drawFlag(g, mid, t);
         ropeY = oldY;
-        drawChar(g, me, 1, T.chars[0], poses.lean[0], poses.legs[0], poses.bob[0]);
-        drawChar(g, them, -1, T.chars[1], poses.lean[1], poses.legs[1], poses.bob[1]);
+        drawFigure(g, me, 1, T.chars[0], poses, 0);
+        drawFigure(g, them, -1, T.chars[1], poses, 1);
+    }
+    // A rope between two points (for the dropped end), drawn as pixel blocks.
+    function ropeLine(g, x0, y0, x1, y1) {
+        var th = Math.max(2, s), n = Math.max(1, Math.ceil(Math.abs(x1 - x0) + Math.abs(y1 - y0)));
+        for (var i = 0; i <= n; i++) {
+            var t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * th;
+            px(g, x, y - th / 2, 1, th, T.rope[(i >> 1) % 3]);
+        }
+    }
+    // A character, or the loser toppling forward over its front foot.
+    function drawFigure(g, x, dir, pal, poses, side) {
+        var a = (poses.fall || [0, 0])[side];
+        if (!a) { drawChar(g, x, dir, pal, poses.lean[side], poses.legs[side], poses.bob[side]); return; }
+        var px0 = x - dir * 3 * s, py0 = groundY;
+        g.save();
+        g.translate(px0, py0);
+        g.rotate(dir * a);
+        // Lying down, the body rests on the ground instead of sinking into it.
+        g.translate(-px0, -py0 - Math.sin(a) * 3 * s);
+        drawChar(g, x, dir, pal, 0, 1, 0);
+        g.restore();
     }
 
     // ── Poses: idle before the start, a steady heave while pulling, a yank on a win ──
@@ -694,7 +728,26 @@
             else if (mine === side) { lean = 4 + Math.sin(t * 0.02) * 1; legs = 0; }
             else { lean = -3; legs = 1; }
         }
-        return { lean: lean, legs: legs, bob: bob };
+        return { lean: lean, legs: legs, bob: bob, fall: fallAngle(side, t) };
+    }
+    // Pulled over the line: a stumble, then a topple forward with a small bounce.
+    function fallAngle(side, t) {
+        var m = match;
+        if (!m || state !== 'over' || !m.result || m.result.reason !== 'pulled') return 0;
+        if (sideOf(m.result.winner) !== 1 - side) return 0;
+        var since = t - m.overAt - 220;
+        if (since <= 0) return 0;
+        var k = clamp(since / FALL_MS, 0, 1);
+        var a = k * k * (Math.PI / 2) * 1.04;                   // speeds up as it goes over
+        if (k >= 1) a = Math.PI / 2 - Math.abs(Math.sin((since - FALL_MS) * 0.02)) * Math.exp(-(since - FALL_MS) / 120) * 0.25;
+        if (k >= 1 && !m.fellDust) {
+            m.fellDust = true;
+            var shift = m.shownShift, hx = handX(side, shift);
+            emitDust(hx, 14, side === 0 ? 1 : -1);
+            emitDust(hx, 10, side === 0 ? -1 : 1);
+            thud(0.6);
+        }
+        return Math.min(a, Math.PI / 2);
     }
     // Player index (0/1 in the room) → side on screen (0 = left = me).
     function sideOf(p) { return !match || p < 0 ? -1 : p === match.me ? 0 : 1; }
@@ -830,13 +883,14 @@
         var m = match;
         if (!el || !m) return;
         var show = state === 'count' || state === 'run';
-        var word = m.words[m.idx] || '';
+        var h = m.hold;
+        var word = h ? h.word : m.words[m.idx] || '';
         el.mine.hidden = el.theirs.hidden = !show || !word;
         if (el.mine.hidden) return;
-        var key = m.idx + ':' + word;
+        var key = (h ? h.idx : m.idx) + ':' + word;
         setChars(el.mineWord, word, key);
         setChars(el.theirsWord, word, key);
-        var typed = m.typed, kids = el.mineWord.children, i;
+        var typed = h ? h.typed : m.typed, kids = el.mineWord.children, i;
         for (i = 0; i < word.length; i++) {
             var cls = i >= typed.length ? CH_BASE : typed.charAt(i) === word.charAt(i) ? CH_OK : CH_BAD;
             if (kids[i].className !== cls) kids[i].className = cls;
@@ -851,7 +905,7 @@
             }
             kids[i].textContent = typed.charAt(i);
         }
-        var their = m.prog[1 - m.me], tk = el.theirsWord.children;
+        var their = h ? h.their : m.prog[1 - m.me], tk = el.theirsWord.children;
         for (i = 0; i < tk.length; i++) tk[i].className = i < their ? CH_BASE + ' tt-opp-on' : CH_BASE;
         caretTo(el.caret, el.mineWord, typed.length);
         caretTo(el.ghost, el.mineWord, Math.min(their, word.length));
@@ -882,10 +936,10 @@
         if (view === 'intro') { drawPreview(now, dt); return; }
         if (view !== 'game' || !match) return;
         update(dt);
-        var poses = { pulling: state === 'run', lean: [], legs: [], bob: [] };
+        var poses = { pulling: state === 'run', lean: [], legs: [], bob: [], fall: [] };
         for (var side = 0; side < 2; side++) {
             var p = poseFor(side, now);
-            poses.lean[side] = p.lean; poses.legs[side] = p.legs; poses.bob[side] = p.bob;
+            poses.lean[side] = p.lean; poses.legs[side] = p.legs; poses.bob[side] = p.bob; poses.fall[side] = p.fall;
         }
         drawScene(pctx, now, match.shownShift, poses);
         drawBits(pctx, dt);
@@ -915,7 +969,7 @@
                 if (n !== m.lastCount && n >= 0 && n <= 3) { m.lastCount = n; soundBeep(n === 0); }
                 if (clock >= m.startPerf) {
                     state = 'run';
-                    if (!waiting || m.online) setHint('');
+                    setHint(m.waitHint ? m.waitHint + ' · ' + TAB_HINT : TAB_HINT);
                     renderTyping();
                     if (m.bot) botNext(clock);
                 }
@@ -925,6 +979,7 @@
         }
         if (state === 'run') {
             playMs += dt * 1000;
+            if (m.hold && clock >= m.hold.until) { m.hold = null; renderTyping(); }
             if (m.bot) botTick();
             var secs = Math.ceil(timeLeft() / 1000);
             if (secs !== m.lastSecs) { m.lastSecs = secs; renderHud(); }
@@ -936,7 +991,7 @@
     }
     function letterLead() {
         var m = match, len = (m.words[m.idx] || '').length;
-        if (!len || m.ended || state !== 'run') return 0;
+        if (!len || m.ended || m.hold || state !== 'run') return 0;
         return (m.prog[m.me] - m.prog[1 - m.me]) / len;
     }
     // The rope's position in spaces toward me (the server's pos is toward player 0).
@@ -1121,8 +1176,8 @@
     function typeLetter(k) {
         var m = match, me = m.me;
         hideCursor();
-        // Finished the word: wait for the pull (online, the server decides who was first).
-        if (m.sent >= 0) { if (m.buffer.length < 12) m.buffer.push(k); return; }
+        // Between words, and after finishing one (online, the server decides who was first).
+        if (m.hold || m.sent >= 0) return;
         var word = m.words[m.idx] || '';
         if (m.typed.length >= word.length + MAX_EXTRA) { soundMiss(k); return; }
         var clean = correctPrefix(m.typed, word) === m.typed.length;
@@ -1153,7 +1208,7 @@
     }
     function backspace(whole) {
         var m = match;
-        if (!m || m.sent >= 0 || !m.typed) return;
+        if (!m || m.hold || m.sent >= 0 || !m.typed) return;
         hideCursor();
         m.typed = whole ? '' : m.typed.slice(0, -1);
         soundKey('Backspace');
@@ -1199,7 +1254,7 @@
             me: 0, words: cfg.words || [], idx: 0, prog: [0, 0], pos: 0, wins: [0, 0], xp: [0, 0], coins: [0, 0],
             letters: [0, 0], startPerf: 0, bot: null, runId: uuid(), claimed: false, ended: false, result: null,
             lastCount: -1, lastSecs: -1, shownShift: 0, slideFrom: 0, lastPullAt: -1e9, lastPullBy: -1,
-            sent: -1, buffer: [], rematch: null, typed: '', cps: loadWpm() * 5 / 60, cpsW: 0.6, wordAt: 0,
+            sent: -1, buffer: [], rematch: null, typed: '', hold: null, overAt: 0, fellDust: false, cps: loadWpm() * 5 / 60, cpsW: 0.6, wordAt: 0,
         };
         correctKeys = 0; wrongKeys = 0; playMs = 0; errUntil = 0;
         dust = []; confetti = [];
@@ -1226,8 +1281,10 @@
             enterMatch({ online: false, oppName: bot.name, words: buildWords(400) });
             match.bot = bot;
             match.startPerf = performance.now() + COUNT_MS;
-            if (waiting) setHint(waiting.kind === 'invite' ? 'Waiting for ' + waiting.name + '… the real match starts when they accept'
-                : 'Still looking for a rival… the real match starts when one is found');
+            if (waiting) {
+                match.waitHint = waiting.kind === 'invite' ? 'Waiting for ' + waiting.name + '…' : 'Still looking for a rival…';
+                setHint(match.waitHint + ' your real match starts as soon as it is ready');
+            }
         });
     }
     function joinOnline(info) {
@@ -1332,6 +1389,15 @@
         m.pos = pos;
         m.lastPullAt = clock;
         m.lastPullBy = side;
+        // The won word stays up (filled in by the winner) for NEXT_MS, then the next one shows.
+        var len = (m.words[idx] || '').length;
+        var shown = [m.prog[0], m.prog[1]];
+        shown[p] = len;
+        m.hold = {
+            idx: idx, word: m.words[idx] || '', until: clock + NEXT_MS,
+            typed: side === 0 ? (m.words[idx] || '') : m.typed, their: shown[1 - m.me],
+        };
+        m.wordAt = m.hold.until;
         m.idx = idx + 1;
         m.prog = [0, 0];
         m.sent = -1;
@@ -1343,11 +1409,8 @@
         emitDust(handX(0, shift) - CHAR_W * s * 0.4, 6, -1);
         emitDust(handX(1, shift) + CHAR_W * s * 0.4, 6, 1);
         renderHud();
-        // Letters typed while waiting for the pull go to the new word.
-        var buf = m.buffer;
         m.buffer = [];
-        if (state === 'run' && Math.abs(pos) < SPACES) buf.forEach(typeLetter);
-        if (m.bot) botNext(clock);
+        if (m.bot) botNext(m.hold.until);
     }
     function onProg(a) {
         // [wordIndex, player, count, xp0, xp1]
@@ -1373,10 +1436,22 @@
         // [wordIndex, prog, reason]
         var m = match;
         if (!m || a[0] !== m.idx) return;
-        if (a[2] === 'seq') {
+        if (a[2] === 'seq' || a[2] === 'early') {
             m.prog[m.me] = a[1];
             m.sent = -1;
+            later(resync, a[2] === 'early' ? 120 : 0);
         }
+    }
+    // Online: send the correct letters the server has not counted yet.
+    function resync() {
+        var m = match;
+        if (!m || !m.online || m.ended || m.hold || state !== 'run') return;
+        var word = m.words[m.idx] || '', cp = correctPrefix(m.typed, word), mm = mp();
+        while (m.prog[m.me] < cp && mm && mm.tugKey) {
+            m.prog[m.me] += 1;
+            mm.tugKey(m.roomId, m.idx, m.prog[m.me]);
+        }
+        if (m.typed === word) m.sent = m.idx;
     }
 
     // ── The bot: keeps pace with your speed in this match, a little faster or
@@ -1398,7 +1473,7 @@
     function botDelay(b) { return 1000 / botCps(b) * (0.7 + Math.random() * 0.6); }
     function botTick() {
         var m = match, b = m.bot;
-        if (!b || m.ended || clock < b.nextAt) return;
+        if (!b || m.ended || m.hold || clock < b.nextAt) return;
         var p = 1 - m.me;
         var word = m.words[m.idx] || '';
         if (m.prog[p] >= word.length) return;
@@ -1415,6 +1490,8 @@
         if (!m || m.ended) return;
         m.ended = true;
         m.result = res;
+        m.overAt = performance.now();
+        m.hold = null;
         if (res.coins) m.coins = res.coins.slice();
         if (res.xp) m.xp = res.xp.slice();
         if (res.wins) m.wins = res.wins.slice();
@@ -1433,7 +1510,7 @@
         soundWin(won);
         if (won) emitConfetti();
         clearTimeout(overTimer);
-        overTimer = later(showMatchStats, 2200);
+        overTimer = later(showMatchStats, res.reason === 'pulled' ? 2600 : 2200);
     }
     function showMatchStats() {
         if (!el || !match || view !== 'game') return;

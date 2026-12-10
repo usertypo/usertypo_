@@ -202,20 +202,23 @@ Shooter's (`destroy()`). 2-player only: against a bot or a real player.
 - Two pixel characters (yours always on the left, in the theme colour; the
   rival in orange) stand on a plain ground line holding a rope. The rope runs
   past their hands and drops to a coil behind them; a red flag hangs from its
-  middle and white tape marks sit near each hand. The platform is marked in 8
-  spaces, 4 per side, with a red middle line.
+  middle and white tape marks sit near each hand. The ground is marked in 12
+  spaces, 6 per side, with a red middle line.
 - A 3-2-1 countdown, then both lean back and heave (lean, shuffling legs). The
   same word shows under both characters, each with that player's progress.
 - First to type the word pulls the rope one space their way: everything
   slides one space toward the winner (the winner yanks back, the other
-  stumbles), and the next word shows at once. While a word is typed the rope
+  stumbles). The won word stays up for half a second (`NEXT_MS`), then the
+  next word shows; keys in that pause are ignored, and the server refuses
+  letters for the new word until then (`early`). While a word is typed the rope
   already creeps toward whoever is ahead on it, a small step per letter.
 - Typing is the home page's: `.char` spans, `#caret` (your caret style and
   smoothness, from settings.js) and the rival's ghost caret `#bot-caret` as
   on the duel page. A wrong letter shows red and must be backspaced (Ctrl+
-  Backspace clears the word). Key sounds are the site's sound pack
+  Backspace or Tab clears the word; the line under the field says so). Key sounds are the site's sound pack
   (`playKeystrokeSound` / `playErrorSound`).
-- Pull the rival onto the middle line (4 net pulls) to win. After 3 minutes
+- Pull the rival onto the middle line (6 net pulls) to win; they topple
+  over it face down and let go of the rope. After 3 minutes
   the side the rope is on wins; dead even is a draw.
 - Words: the home page's `english` list, 3-9 letters.
 - Rewards: 1 XP per correct letter, 2 coins per word won, 20 for the match.

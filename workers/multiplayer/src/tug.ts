@@ -18,7 +18,8 @@
  */
 import type { ShooterPlayer } from './shooter';
 
-export const TUG_SPACES = 4;
+export const TUG_SPACES = 6;
+export const TUG_NEXT_MS = 500;      // the next word shows this long after a pull
 export const TUG_CAP_MS = 3 * 60_000;
 export const TUG_WORD_COINS = 2;      // per word you win
 export const TUG_WIN_COINS = 20;      // for winning the match
@@ -35,6 +36,7 @@ export interface TugRoom {
   startAt: number;
   words: string[];
   idx: number;             // the word both are typing
+  nextAt?: number;         // letters for it count only from here (the pause after a pull)
   prog: [number, number];  // letters typed on it
   pos: number;             // + toward player 0, - toward player 1
   wins: [number, number];
@@ -89,6 +91,7 @@ export type TugKeyResult =
 export function applyTugKey(room: TugRoom, p: number, idx: number, count: number, now: number): TugKeyResult {
   if (room.state !== 'running' || now < room.startAt) return { ok: false, reason: 'not_running' };
   if (idx !== room.idx) return { ok: false, reason: 'stale', prog: 0 };
+  if (room.nextAt && now < room.nextAt) return { ok: false, reason: 'early', prog: room.prog[p] };
   const word = room.words[room.idx] || '';
   if (count !== room.prog[p] + 1 || count > word.length) return { ok: false, reason: 'seq', prog: room.prog[p] };
   room.prog[p] = count;
@@ -101,6 +104,7 @@ export function applyTugKey(room: TugRoom, p: number, idx: number, count: number
   room.pos += p === 0 ? 1 : -1;
   room.idx += 1;
   room.prog = [0, 0];
+  room.nextAt = now + TUG_NEXT_MS;
   let finished = false;
   if (Math.abs(room.pos) >= TUG_SPACES) {
     finishTug(room, p, 'pulled');
