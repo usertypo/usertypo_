@@ -48,12 +48,26 @@ import {
   tugRoomPayload,
   type TugRoom,
 } from './tug';
+import {
+  BOMB_AFTER_BOOM_MS,
+  BOMB_BLINK_MS,
+  BOMB_COUNT_MS,
+  applyBombKey,
+  bombEndPayload,
+  bombGoesOff,
+  bombRoomPayload,
+  buildBombPool,
+  createBombRoom,
+  finishBomb,
+  startBombRound,
+  type BombRoom,
+} from './bomb';
 
-/** A match on a match DO: Type Shooter or Tug of Type (they share the lobby and plumbing). */
-type MatchRoom = ShooterRoom | TugRoom;
-type MiniGame = 'shooter' | 'tug';
+/** A match on a match DO: Type Shooter, Tug of Type or Type Bomb (they share the lobby and plumbing). */
+type MatchRoom = ShooterRoom | TugRoom | BombRoom;
+type MiniGame = 'shooter' | 'tug' | 'bomb';
 function miniGame(raw: unknown): MiniGame {
-  return raw === 'tug' ? 'tug' : 'shooter';
+  return raw === 'tug' ? 'tug' : raw === 'bomb' ? 'bomb' : 'shooter';
 }
 import {
   MIN_ACTIVE_WORDS,
@@ -300,6 +314,7 @@ interface AlarmPayload {
   userId?: string;
   toUserId?: string;
   at?: number;
+  round?: number;
 }
 
 const ROOM_BOT_NAMES = [
@@ -4452,6 +4467,9 @@ export class MultiplayerHub implements DurableObject {
     if (game === 'tug') {
       id = 'tt_' + shortId();
       room = createTugRoom(id, players, buildTugWords(await loadWordList(origin, 'english')));
+    } else if (game === 'bomb') {
+      id = 'tb_' + shortId();
+      room = createBombRoom(id, players, buildBombPool(await loadWordList(origin, 'english')));
     } else {
       const [early, later] = await Promise.all([loadWordList(origin, 'english'), loadWordList(origin, 'english_1k')]);
       id = 'ts_' + shortId();
@@ -4483,7 +4501,7 @@ export class MultiplayerHub implements DurableObject {
     }
     if (event === 'shooter:host') {
       const game = miniGame(body.game);
-      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
+      const goal = game !== 'shooter' ? 0 : normalizeGoal(body.goal);
       this.dropShooterListingsFor(userId);
       const match = [...this.shooterListings.values()]
         .filter((l) => (l.game || 'shooter') === game && l.goal === goal && l.userId !== userId && this.isOnline(l.userId))
@@ -4524,7 +4542,7 @@ export class MultiplayerHub implements DurableObject {
       if (await areBlocked(this.env, userId, toUserId)) throw new Error('blocked');
       if (!(await areFriends(this.env, userId, toUserId))) throw new Error('not_friends');
       const game = miniGame(body.game);
-      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
+      const goal = game !== 'shooter' ? 0 : normalizeGoal(body.goal);
       const invite: ShooterInvite = { id: shortId(), fromUserId: userId, toUserId, goal, game, createdAt: Date.now() };
       this.shooterInvites.set(invite.id, invite);
       this.scheduleAlarm(SHOOTER_INVITE_TTL_MS, { kind: 'shooter-invite-expire', inviteId: invite.id });
@@ -4568,7 +4586,7 @@ export class MultiplayerHub implements DurableObject {
         return;
       }
       const game = miniGame(body.game);
-      const goal = game === 'tug' ? 0 : normalizeGoal(body.goal);
+      const goal = game !== 'shooter' ? 0 : normalizeGoal(body.goal);
       this.shooterRematch.set(userId + '>' + withUserId, { goal, game, at: Date.now() });
       this.scheduleAlarm(60_000, { kind: 'shooter-rematch-expire', userId, toUserId: withUserId });
       this.emitToUser(withUserId, 'shooter:rematch-ask', { fromUserId: userId, name: this.shooterPlayer(userId).name });
@@ -4603,6 +4621,16 @@ export class MultiplayerHub implements DurableObject {
     if (p < 0) throw new Error('forbidden');
     room.joined[p] = true;
     const now = Date.now();
+    if (room.game === 'bomb') {
+      if (room.state === 'waiting' && room.joined[0] && room.joined[1]) {
+        room.state = 'running';
+        room.startAt = now + BOMB_COUNT_MS;
+        await this.startBombRoundNow(room, 0, room.startAt, now);
+      }
+      safeAck(ws, reqId, { ok: true, you: p, serverNow: now, room: bombRoomPayload(room, p, now) });
+      await this.persist();
+      return;
+    }
     if (room.game === 'tug') {
       if (room.state === 'waiting' && room.joined[0] && room.joined[1]) {
         room.state = 'running';
@@ -4639,7 +4667,7 @@ export class MultiplayerHub implements DurableObject {
   }
 
   private async endShooter(room: MatchRoom) {
-    this.emitShooter(room, 'shooter:end', room.game === 'tug' ? tugEndPayload(room) : endPayload(room));
+    this.emitShooter(room, 'shooter:end', room.game === 'tug' ? tugEndPayload(room) : room.game === 'bomb' ? bombEndPayload(room) : endPayload(room));
     this.scheduleAlarm(5 * 60_000, { kind: 'shooter-dispose', roomId: room.id });
     await this.persist();
   }
@@ -4659,7 +4687,82 @@ export class MultiplayerHub implements DurableObject {
 
   private finishMatch(room: MatchRoom, winner: number, reason: string) {
     if (room.game === 'tug') finishTug(room, winner, reason);
+    else if (room.game === 'bomb') finishBomb(room, winner, reason);
     else finishShooter(room, winner, reason);
+  }
+
+  // ── Type Bomb ──
+
+  /** A round: tell both when the bomb is thrown and to whom; the word, the blink and the fuse come by alarm. */
+  private async startBombRoundNow(room: BombRoom, round: number, throwAt: number, now: number) {
+    startBombRound(room, round, throwAt);
+    // [round, first, startIn, wins0, wins1]
+    this.emitShooter(room, 'bomb:round', [round, room.first, throwAt - now, room.roundsWon[0], room.roundsWon[1]]);
+    await this.scheduleAlarm(throwAt - now, { kind: 'shooter-bomb-deal', roomId: room.id, round });
+    await this.scheduleAlarm(room.fuseAt - BOMB_BLINK_MS - now, { kind: 'shooter-bomb-blink', roomId: room.id, round });
+    await this.scheduleAlarm(room.fuseAt - now, { kind: 'shooter-bomb-fuse', roomId: room.id, round });
+  }
+
+  /** The word goes to the holder only. [round, wordIdx, word, landIn] */
+  private sendBombWord(room: BombRoom, now: number) {
+    const pl = room.players[room.holder];
+    if (pl) this.emitToUser(pl.userId, 'bomb:word', [room.round, room.wordIdx, room.word, room.landAt - now]);
+  }
+
+  /** Type Bomb match DO: one correct letter from the holder [roomId, round, wordIdx, count]. */
+  private async bombKey(ws: WebSocket, userId: string, payload: unknown) {
+    if (this.role !== 'race') return;
+    const room = this.shooterRooms.get(this.boundRoomId);
+    if (!room || room.game !== 'bomb') return;
+    const arr = Array.isArray(payload) ? payload : [];
+    const round = Math.floor(Number(arr[1]));
+    const wordIdx = Math.floor(Number(arr[2]));
+    const count = Math.floor(Number(arr[3]));
+    const p = room.players.findIndex((pl) => pl.userId === userId);
+    if (p < 0 || !Number.isFinite(round) || !Number.isFinite(wordIdx) || !Number.isFinite(count)) return;
+    const now = Date.now();
+    const r = applyBombKey(room, p, round, wordIdx, count, now);
+    if (!r.ok) {
+      try { ws.send(JSON.stringify({ t: 'ev', e: 'bomb:reject', p: [round, wordIdx, r.prog ?? 0, r.reason] })); } catch { /* ignore */ }
+      return;
+    }
+    if (!r.passed) {
+      // Only the holder hears about their letters. [round, wordIdx, count, xp]
+      try { ws.send(JSON.stringify({ t: 'ev', e: 'bomb:prog', p: [round, wordIdx, r.count, room.xp[p]] })); } catch { /* ignore */ }
+      return;
+    }
+    // [round, nextWordIdx, from, landIn, coins0, coins1, xp0, xp1]
+    this.emitShooter(room, 'bomb:pass', [round, room.wordIdx, p, room.landAt - now, room.coins[0], room.coins[1], room.xp[0], room.xp[1]]);
+    this.sendBombWord(room, now);
+    await this.persist();
+  }
+
+  private async handleBombAlarm(room: BombRoom, payload: AlarmPayload) {
+    if (room.state !== 'running' || payload.round !== room.round || room.boomed) return;
+    const now = Date.now();
+    if (payload.kind === 'shooter-bomb-deal') {
+      this.sendBombWord(room, now);
+      return;
+    }
+    if (payload.kind === 'shooter-bomb-blink') {
+      this.emitShooter(room, 'bomb:blink', [room.round]);
+      return;
+    }
+    if (payload.kind !== 'shooter-bomb-fuse') return;
+    if (!bombGoesOff(room, now)) {
+      // Still in the air: it lands, then it goes off.
+      await this.scheduleAlarm(Math.max(1, room.landAt - now), { kind: 'shooter-bomb-fuse', roomId: room.id, round: room.round });
+      return;
+    }
+    const loser = room.holder;
+    // [round, loser, wins0, wins1, coins0, coins1, xp0, xp1]
+    this.emitShooter(room, 'bomb:boom', [room.round, loser, room.roundsWon[0], room.roundsWon[1], room.coins[0], room.coins[1], room.xp[0], room.xp[1]]);
+    if ((room.state as BombRoom['state']) === 'finished') {
+      await this.endShooter(room);
+      return;
+    }
+    await this.startBombRoundNow(room, room.round + 1, now + BOMB_AFTER_BOOM_MS + BOMB_COUNT_MS, now);
+    await this.persist();
   }
 
   /** Tug of Type match DO: one correct letter [roomId, wordIndex, count]. The result is broadcast. */
@@ -4692,7 +4795,7 @@ export class MultiplayerHub implements DurableObject {
   private async shooterKey(ws: WebSocket, userId: string, payload: unknown) {
     if (this.role !== 'race') return;
     const room = this.shooterRooms.get(this.boundRoomId);
-    if (!room || room.game === 'tug') return;
+    if (!room || room.game !== 'shooter') return;
     const p = room.players.findIndex((pl) => pl.userId === userId);
     if (p < 0) return;
     const arr = Array.isArray(payload) ? payload : [];
@@ -4757,13 +4860,17 @@ export class MultiplayerHub implements DurableObject {
     }
     const room = payload.roomId ? this.shooterRooms.get(payload.roomId) : undefined;
     if (!room) return;
+    if (payload.kind.startsWith('shooter-bomb-')) {
+      if (room.game === 'bomb') await this.handleBombAlarm(room, payload);
+      return;
+    }
     if (payload.kind === 'shooter-join-expire') {
       if (room.state === 'waiting') {
         this.finishMatch(room, room.joined[0] && !room.joined[1] ? 0 : room.joined[1] && !room.joined[0] ? 1 : -1, 'no_show');
         await this.endShooter(room);
       }
     } else if (payload.kind === 'shooter-cube') {
-      if (room.state !== 'running' || room.game === 'tug') return;
+      if (room.state !== 'running' || room.game !== 'shooter') return;
       const cube = spawnCube(room, Date.now());
       if (cube) {
         this.emitShooter(room, 'shooter:cube', { id: cube.id, word: cube.word, row: cube.row, wx: cube.wx, t: cube.t });
@@ -4774,7 +4881,8 @@ export class MultiplayerHub implements DurableObject {
     } else if (payload.kind === 'shooter-time-up') {
       if (room.state === 'running') {
         if (room.game === 'tug') finishTugByTime(room);
-        else finishByTime(room);
+        else if (room.game === 'shooter') finishByTime(room);
+        else return;
         await this.endShooter(room);
       }
     } else if (payload.kind === 'shooter-disconnect' && payload.userId) {
@@ -4801,10 +4909,14 @@ export class MultiplayerHub implements DurableObject {
       await this.tugKey(_ws, userId, payload);
       return;
     }
+    if (event === 'bomb:key') {
+      await this.bombKey(_ws, userId, payload);
+      return;
+    }
     if (event === 'shooter:use') {
       if (this.role !== 'race') return;
       const room = this.shooterRooms.get(this.boundRoomId);
-      if (!room || room.game === 'tug') return;
+      if (!room || room.game !== 'shooter') return;
       const p = room.players.findIndex((pl) => pl.userId === userId);
       if (p < 0) return;
       const used = usePower(room, p, Date.now());

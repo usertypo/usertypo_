@@ -97,6 +97,7 @@ function main() {
         'minigames',
         'minigames/tile-type',
         'minigames/tug-of-type',
+        'minigames/type-bomb',
         'minigames/type-shooter',
         'minigames/type-fighter',
         'friends',

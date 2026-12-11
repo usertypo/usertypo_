@@ -104,6 +104,9 @@ window.usertypoFirstBarVisit = (function () {
         if (path === '/minigames/tug-of-type') {
             jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=4'));
         }
+        if (path === '/minigames/type-bomb') {
+            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=1'));
+        }
         return Promise.all(jobs);
     }
 
@@ -217,6 +220,14 @@ window.usertypoFirstBarVisit = (function () {
             page: 'pages/minigames/tug-of-type.html',
             title: 'Tug of Type | usertypo_ Minigames',
             description: 'Out-type your rival to pull the rope to your side.',
+            robots: 'index, follow',
+            navId: 'nav-minigames',
+            compact: false,   // the whole page scrolls
+        },
+        '/minigames/type-bomb': {
+            page: 'pages/minigames/type-bomb.html',
+            title: 'Type Bomb | usertypo_ Minigames',
+            description: 'Type the word to pass the bomb before it goes off.',
             robots: 'index, follow',
             navId: 'nav-minigames',
             compact: false,   // the whole page scrolls

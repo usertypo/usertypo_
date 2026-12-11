@@ -12,9 +12,10 @@ calls `mount()` / `unmount()` on it.
 |------|-------|------|-------|
 | Tile Type | `/minigames/tile-type` | `pages/minigames/tile-type.html` | Solo |
 | Tug of Type | `/minigames/tug-of-type` | `pages/minigames/tug-of-type.html` | vs bot, 2 player online |
+| Type Bomb | `/minigames/type-bomb` | `pages/minigames/type-bomb.html` | vs bot, 2 player online |
 | Type Shooter | `/minigames/type-shooter` | `pages/minigames/type-shooter.html` | Solo, 2 player online |
 
-Type Shooter and Tug of Type use `compact: false` routes: the whole page
+Type Shooter, Tug of Type and Type Bomb use `compact: false` routes: the whole page
 scrolls, with the header and footer in the normal flow (no inner scroll box).
 | Type Fighter | `/minigames/type-fighter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
 
@@ -33,8 +34,9 @@ Accepted games: `tile-type`, and `type-shooter` since
 `20261225_type_shooter_rewards.sql`. For `type-shooter`, XP is capped by play
 time like coins, not by the coins (`20261226_type_shooter_match_xp.sql`), since a
 2-player loser earns XP without coins. `p_level_id` is `solo`, `bot` or `duel`.
-`tug-of-type` is accepted since `20261227_tug_of_type_rewards.sql`, with the
-same play-time XP cap.
+`tug-of-type` is accepted since `20261227_tug_of_type_rewards.sql`, and
+`type-bomb` since `20261228_type_bomb_rewards.sql`, both with the same
+play-time XP cap.
 
 ## Tile Type
 
@@ -234,7 +236,39 @@ Shooter's (`destroy()`). 2-player only: against a bot or a real player.
   a word, before the server says who won it, carry over to the next word.
 - `usertypoTugOfType.peek()` returns a snapshot for debugging.
 
-Both Type Shooter and Tug of Type hide the mouse pointer while you type
+## Type Bomb
+
+Code: `minigames/src/type-bomb/game.js`, loaded and removed like the others
+(`destroy()`). Hot potato with a word, 2-player only: against a bot or a real
+player. It reuses Tug of Type's characters (sitting on stools, facing each
+other), typing, lobby box, rewards and rematch, and Type Shooter's bomb sprite.
+
+- The bomb waits in the middle. After 3-2-1 it is thrown to the round's first
+  holder: random in round 1, then the other player each round.
+- Only the holder sees the word, under their character (home-page typing:
+  `#caret` from your caret settings, red wrong letters to backspace, Tab
+  restarts the word, the site's key sounds). Typing it throws the bomb across
+  (`FLIGHT_MS`, 550 ms); the other player then gets the same word. Once both
+  have typed it the next word is dealt. Words get longer the longer the round
+  lasts: 3-4 letters, then 4-5 from 8 s, 5-6 from 16 s, 6-7 from 24 s, 7-9
+  from 32 s. Nobody sees the other player's progress.
+- The fuse runs out at a random time 5-45 s after the first throw. Nobody is
+  told when. The bomb blinks white-hot for the last second. If it is in the
+  air when the fuse runs out, it lands and then goes off. The holder bursts
+  with it (every pixel of the character flies off and bounces) and loses the
+  round. Best of 3.
+- Rewards: 1 XP per correct letter, 2 coins per word you pass, 20 for the
+  match. WPM on the results counts only the time you held the bomb.
+- Bot: types at your speed in this match (letters a second from when the bomb
+  lands in your hands) times a per-match factor 0.88-1.14, a little faster
+  when it is behind on rounds, with the odd slip.
+- Bot matches run the server's rules locally (`localRound`, `refKey`,
+  `localBoom`). Looking for a rival or waiting on an invite starts one.
+- Online: `game: 'bomb'` in the shared lobby; see docs/workers/multiplayer.md.
+- `usertypoTypeBomb.peek()` returns a snapshot for debugging (`fuseIn` only
+  in bot matches).
+
+Type Shooter, Tug of Type and Type Bomb hide the mouse pointer while you type
 (`usertypoTypingCursor`; moving the mouse brings it back) and turn on the
 edge scrollbar (`usertypoPageScrollbar`, as on the leaderboards page).
 

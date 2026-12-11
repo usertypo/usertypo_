@@ -65,6 +65,35 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
   `TUG_NEXT_MS`). `shooter:end {game:'tug', winner, reason, coins, xp, wins,
   pos}` at |pos| = 6, after 3 minutes, on a leave or a disconnect.
 
+## Type Bomb matches
+
+`src/bomb.ts` (rules) and the shared match plumbing in `src/hub.ts`.
+
+- Lobby: the same `shooter:*` events with `game: 'bomb'`. `shooter:ready
+  {game:'bomb'}` goes to `/minigames/type-bomb`.
+- Match (`/ws?room=tb_…`, a `BombRoom` with a pool of `english` words):
+  after both join, `bomb:round [round, first, startIn, wins0, wins1]` to both.
+  The word is never broadcast: `bomb:word [round, wordIdx, word, landIn]` goes
+  only to the holder, when the bomb is thrown to them (an alarm at the
+  round's first throw, then with each pass). `shooter:join` includes the word
+  only for its holder.
+- The holder emits `bomb:key [roomId, round, wordIdx, count]`. The server
+  refuses keys from the other player, out of order, or before the bomb has
+  landed (`bomb:reject [round, wordIdx, prog, reason]`: `stale`, `seq`,
+  `early`). Letters are acknowledged to the holder only (`bomb:prog [round,
+  wordIdx, count, xp]`). The last letter throws the bomb: `bomb:pass [round,
+  nextWordIdx, from, landIn, coins0, coins1, xp0, xp1]` to both, then
+  `bomb:word` to the new holder. A new word is dealt once both have typed the
+  current one, longer as the round goes on (`bombLengths`).
+- The fuse (5-45 s after the first throw, `fuseAt`) is never sent. Alarms
+  `shooter-bomb-blink` (1 s before: `bomb:blink [round]`) and
+  `shooter-bomb-fuse`. If the bomb is still in the air the fuse alarm waits
+  for it to land. Then `bomb:boom [round, loser, wins0, wins1, coins0, coins1,
+  xp0, xp1]`, and the next round starts `BOMB_AFTER_BOOM_MS + BOMB_COUNT_MS`
+  later with the other player first. `shooter:end {game:'bomb', winner,
+  reason, coins, xp, letters, wins, round, loser}` when someone has won 2
+  rounds, on a leave or a disconnect.
+
 ## Secrets
 
 From `workers/multiplayer`:

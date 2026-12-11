@@ -1,0 +1,19 @@
+<!-- Type Bomb. Everything (CSS, markup, game) comes from
+     minigames/src/type-bomb/game.js, which the router loads only on this
+     route. Leaving the page calls destroy(), which removes all of it again. -->
+<main id="tb-root" class="tb-page"></main>
+
+<script>
+window.__spaPageInit = function () {
+    var game = window.usertypoTypeBomb;
+    var root = document.getElementById('tb-root');
+    if (game && root) game.mount(root);
+    var prevCleanup = window.__spaPageCleanup;
+    window.__spaPageCleanup = function () {
+        if (game) game.destroy();
+        if (typeof prevCleanup === 'function') {
+            try { prevCleanup(); } catch (e) { /* ignore */ }
+        }
+    };
+};
+</script>
