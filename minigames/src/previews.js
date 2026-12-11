@@ -1,0 +1,1254 @@
+/**
+ * Minigame previews: a small scene of each game playing by itself.
+ *
+ * One file draws the preview on a game's rules page and on its card in the
+ * Minigames hub, so both show the same animation. The art and motion are
+ * copied from each game's own drawing code (minigames/src/<game>/game.js):
+ * when a game's look changes, change its scene here too.
+ *
+ *   var h = usertypoMinigamePreviews.attach(box, 'tug-of-type', { compact: true, fps: 30 });
+ *   h.stop();
+ *
+ * `box` is a sized, position: relative element; the canvases fill it.
+ * `compact` zooms the scene in for a small card; `fps` caps the frame rate.
+ *
+ * Kept light so a page full of them stays smooth:
+ * - One requestAnimationFrame loop for every preview on the page. It stops
+ *   when none is on screen (IntersectionObserver) or the tab is hidden.
+ * - Pixel scenes draw into a low-resolution canvas scaled up by CSS. Sprites
+ *   are drawn once per size and theme and cached.
+ * - Sizes come from a ResizeObserver, so a frame never reads layout.
+ * - With "reduce motion" each preview shows one still frame.
+ * - The theme is read once a second (five CSS variables) to follow changes.
+ */
+(function () {
+    'use strict';
+
+    if (window.usertypoMinigamePreviews) return;
+
+    // ── Colour helpers ──
+    function parseColor(value, fallback) {
+        var v = String(value || '').trim();
+        var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
+        if (m) {
+            var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+            return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i.exec(v);
+        if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+        return fallback ? parseColor(fallback) : [255, 255, 255];
+    }
+    function css(c, a) {
+        return a == null ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+    }
+    function mix(a, b, t) {
+        return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)];
+    }
+    function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+    function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+    function pick(list) { return list[(Math.random() * list.length) | 0]; }
+    function px(g, x, y, w, h, c) {
+        g.fillStyle = c;
+        g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+    }
+
+    var WHITE = [255, 255, 255], BLACK = [0, 0, 0];
+    var OPP_RGB = [255, 138, 61];
+    var FLAG_RGB = [232, 52, 64];
+
+    // ── Theme (shared by every scene) ──
+    var T = {};
+    var themeSig = '';
+    var themeAt = 0;
+    var cache = {};             // sprites, cleared when the theme changes
+    function charPal(shirt, hair) {
+        return {
+            H: css(hair), S: css([241, 194, 150]), E: css([30, 24, 24]),
+            B: css(shirt), D: css(mix(shirt, BLACK, 0.28)),
+            P: css([52, 62, 88]), K: css([28, 28, 32]),
+        };
+    }
+    function palette(base) {
+        var p = [base, mix(base, WHITE, 0.35), mix(base, BLACK, 0.45), mix(base, WHITE, 0.75)];
+        p.css = p.map(function (c) { return css(c); });
+        return p;
+    }
+    var THEME_VARS = ['--theme-primary', '--theme-error', '--theme-text', '--theme-fg-strong', '--theme-bg', '--theme-on-primary'];
+    function readTheme(force) {
+        var cs = getComputedStyle(document.documentElement);
+        var vals = THEME_VARS.map(function (p) { return cs.getPropertyValue(p).trim(); });
+        var sig = vals.join('|');
+        if (sig === themeSig && !force) return false;
+        themeSig = sig;
+        var primary = parseColor(vals[0], '#ffffff');
+        var error = parseColor(vals[1], '#ff4444');
+        var text = parseColor(vals[2], '#cccccc');
+        var strong = parseColor(vals[3], '#ffffff');
+        var bg = parseColor(vals[4], '#111111');
+        var onPrimary = parseColor(vals[5], '#000000');
+        T.primary = primary;
+        T.primaryCss = css(primary);
+        T.strongCss = css(strong);
+        T.textCss = css(text);
+        T.whiteCss = css(WHITE);
+        T.oppCss = css(OPP_RGB);
+        T.outline = css(bg, 0.85);
+        // Tug of Type and Type Bomb.
+        T.ground = css(mix(text, bg, 0.55));
+        T.groundTick = css(mix(text, bg, 0.72));
+        T.midLine = css(FLAG_RGB);
+        T.rope = [css([196, 150, 92]), css([150, 108, 60]), css([222, 186, 128])];
+        T.flag = [css(FLAG_RGB), css(mix(FLAG_RGB, BLACK, 0.3)), css(mix(FLAG_RGB, WHITE, 0.3))];
+        T.pole = css([120, 120, 128]);
+        T.tape = css([250, 250, 250]);
+        T.shadow = css(mix(text, bg, 0.78));
+        T.wood = [css([150, 108, 60]), css([196, 150, 92]), css([110, 78, 42])];
+        T.chars = [charPal(primary, [66, 46, 34]), charPal(OPP_RGB, [40, 34, 30])];
+        // Type Shooter.
+        T.pal = {
+            tri: palette(primary),
+            dia: palette([64, 140, 255]),
+            orb: palette(error),
+            cannon: palette(mix(primary, text, 0.35)),
+        };
+        T.floor = css(text);
+        T.gate = css(mix(primary, text, 0.5));
+        T.tyre = css(mix(text, BLACK, 0.7));
+        T.tread = css(mix(text, BLACK, 0.35));
+        // Tile Type.
+        T.tile = css(primary);
+        T.tileHi = css(mix(primary, WHITE, 0.35));
+        T.tileLo = css(mix(primary, BLACK, 0.3));
+        T.letter = css(onPrimary);
+        T.lane = css(text, 0.07);
+        T.base = css(primary, 0.25);
+        cache = {};
+        return true;
+    }
+
+    // ── The characters (Tug of Type, Type Bomb) ──
+    // H hair, S skin, E eye, B shirt, D sleeve, P trousers, K shoes. Facing right.
+    var BODY = [
+        '.....HHHH.....',
+        '....HHHHHH....',
+        '....HHSSSS....',
+        '....HSSSES....',
+        '.....SSSSS....',
+        '......SS......',
+        '....BBBBBB....',
+        '...BBBBBBBB...',
+        '...BBBBBBDDSSS',
+        '...BBBBBDDDSSS',
+        '...BBBBBBB....',
+        '....BBBBBB....',
+        '....PPPPPP....',
+    ];
+    var LEGS = [
+        ['....PPPPPP....', '...PP....PP...', '...PP.....PP..', '..PP......PP..', '.KKK.....KKK..'],
+        ['....PPPPPP....', '...PP...PP....', '..PP.....PP...', '..PP.....PP...', 'KKK.....KKK...'],
+        ['....PPPPPP....', '....PP..PP....', '...PP...PP....', '...PP....PP...', '.KKK....KKK...'],
+    ];
+    var SEATED = BODY.slice(0, 12).concat([
+        '....PPPPPPPPP.',
+        '....PPPPPPPPP.',
+        '..........PP..',
+        '..........PP..',
+        '.........KKKK.',
+    ]);
+
+    // ── Tug of Type: the rope slides a space one way, then the other ──
+    function tugScene(compact) {
+        var SPACES = compact ? 2 : 6;
+        var SLIDE_MS = 380;
+        var CHAR_W = 14, CHAR_H = BODY.length + LEGS[0].length - 1, HAND_ROW = 9, HAND_COL = 13;
+        var W = 0, H = 0, cx = 0, step = 0, s = 1, groundY = 0, ropeY = 0, platL = 0, platR = 0;
+        var st = { shift: 0, at: -1e9, from: 0, to: 0, by: 0 };
+        var reach = compact ? 1 : 2;
+
+        function layout(w, h) {
+            W = w; H = h;
+            cx = Math.round(w / 2);
+            step = Math.max(4, Math.floor(w / (SPACES * 4 + 7)));
+            s = compact
+                ? clamp(Math.round(Math.min(h * 0.55 / CHAR_H, step * 3.4 / CHAR_W)), 1, 7)
+                : clamp(Math.round(Math.min(h * 1.25 * 0.32 / CHAR_H, step * 2.4 / CHAR_W)), 1, 7);
+            groundY = Math.round(h * (compact ? 0.8 : 0.7));
+            ropeY = groundY - Math.round((CHAR_H - HAND_ROW) * s);
+            platL = cx - step * (SPACES * 2 + 2.5);
+            platR = cx + step * (SPACES * 2 + 2.5);
+        }
+        function drawPlatform(g) {
+            var t = Math.max(1, Math.round(s * 0.6));
+            px(g, platL, groundY, platR - platL, t, T.ground);
+            for (var k = -SPACES; k <= SPACES; k++) {
+                var mx = cx + k * step;
+                if (k === 0) px(g, mx - Math.max(1, s / 2), groundY - s, Math.max(2, s), s * 3 + t, T.midLine);
+                else px(g, mx, groundY + t, 1, Math.max(2, s), T.groundTick);
+            }
+        }
+        function ropeStrip(g, x0, x1, y) {
+            var th = Math.max(2, s);
+            var a = Math.round(Math.min(x0, x1)), b = Math.round(Math.max(x0, x1));
+            for (var x = a; x <= b; x++) {
+                var c = ((x + Math.round(y)) >> 1) % 3;
+                px(g, x, y - th / 2, 1, th, T.rope[c < 0 ? 0 : c]);
+            }
+            px(g, a, y - th / 2, b - a + 1, 1, T.rope[2]);
+        }
+        function ropeTail(g, hx, dir) {
+            var th = Math.max(2, s), run = step * 1.6, x1 = hx - dir * run;
+            ropeStrip(g, hx, x1, ropeY);
+            var steps = Math.max(4, Math.round((groundY - ropeY) / Math.max(1, th * 0.7)));
+            for (var i = 0; i <= steps; i++) {
+                var t = i / steps;
+                var x = x1 - dir * (Math.sin(t * Math.PI * 0.5) * step * 0.9);
+                var y = ropeY + (groundY - ropeY - th) * t * t;
+                px(g, x - th / 2, y - th / 2, th, th, T.rope[i % 3]);
+            }
+            var cxl = x1 - dir * step * 0.9;
+            px(g, cxl - step * 0.5, groundY - th, step * 0.9, th, T.rope[1]);
+            px(g, cxl - step * 0.35, groundY - th * 2, step * 0.6, th, T.rope[0]);
+        }
+        function drawFlag(g, fx, t) {
+            var th = Math.max(2, s);
+            var poleH = Math.round(s * 5.5);
+            px(g, fx - Math.max(1, s / 2), ropeY - th / 2, Math.max(1, s), poleH, T.pole);
+            var fw = Math.round(s * 4.5), fh = Math.round(s * 3);
+            var wave = Math.sin(t * 0.008);
+            for (var i = 0; i < fw; i++) {
+                var off = Math.round(Math.sin(t * 0.009 + i * 0.5) * s * 0.6 * (i / fw));
+                var col = i < fw * 0.3 ? T.flag[1] : (wave > 0 && i % 3 === 0 ? T.flag[2] : T.flag[0]);
+                px(g, fx + Math.max(1, s / 2) + i, ropeY + th / 2 + off + 1, 1, fh - Math.round(i * fh / fw / 3), col);
+            }
+        }
+        function drawTape(g, x) {
+            var th = Math.max(2, s);
+            px(g, x - Math.max(1, s / 2), ropeY - th / 2 - 1, Math.max(2, s), th + 2, T.tape);
+        }
+        function drawChar(g, x, dir, pal, lean, legFrame) {
+            var ox = x - dir * HAND_COL * s - (dir > 0 ? 0 : s);
+            var top = groundY - CHAR_H * s;
+            var rows = BODY.concat(LEGS[legFrame].slice(1));
+            for (var r = 0; r < rows.length; r++) {
+                var line = rows[r];
+                var fromFeet = (rows.length - 1 - r) / (rows.length - 1);
+                var sk = -dir * Math.round(lean * fromFeet) * s;
+                var y = top + r * s;
+                for (var c = 0; c < line.length; c++) {
+                    var ch = line.charAt(c);
+                    if (ch === '.') continue;
+                    px(g, (dir > 0 ? ox + c * s : ox - c * s) + sk, y, s, s, pal[ch]);
+                }
+            }
+        }
+        function handX(side, shift) {
+            return (side === 0 ? cx - SPACES * step : cx + SPACES * step) - shift * step;
+        }
+        function update(dt, now) {
+            if (now - st.at > 1400) {
+                st.from = st.shift;
+                st.to = clamp(st.to + (Math.random() < 0.5 ? -1 : 1), -reach, reach);
+                st.at = now;
+                st.by = st.to > st.from ? 0 : 1;
+            }
+            st.shift = st.from + (st.to - st.from) * easeOut(clamp((now - st.at) / SLIDE_MS, 0, 1));
+        }
+        function draw(g, tg, now) {
+            g.clearRect(0, 0, W, H);
+            var yank = now - st.at < 420 ? 1 - (now - st.at) / 420 : 0;
+            var lean = function (side) {
+                var l = 3 + Math.sin(now * 0.012 + side * 1.7) * 0.8;
+                return st.by === side ? l + 2.5 * yank : l - 3.5 * yank;
+            };
+            var legs = function (side) { return (Math.floor(now / 170 + side * 2) % 3 + 3) % 3; };
+            drawPlatform(g);
+            var me = handX(0, st.shift), them = handX(1, st.shift), mid = cx - st.shift * step;
+            ropeTail(g, me, 1);
+            ropeTail(g, them, -1);
+            var oldY = ropeY;
+            ropeY += Math.round(Math.sin(now * 0.05) * 0.6);
+            ropeStrip(g, me, them, ropeY);
+            drawTape(g, me + step * 0.55);
+            drawTape(g, them - step * 0.55);
+            drawFlag(g, mid, now);
+            ropeY = oldY;
+            drawChar(g, me, 1, T.chars[0], lean(0), legs(0));
+            drawChar(g, them, -1, T.chars[1], lean(1), legs(1));
+        }
+        return { pixel: true, layout: layout, update: update, draw: draw };
+    }
+
+    // ── The bomb (Type Shooter's): a black ball with a red rim and glint, a cap and a fuse ──
+    function buildBomb(h) {
+        var w = h;
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        var r = h * 0.36, bx = w * 0.46, by = h * 0.6;
+        var body = [22, 20, 24], shade = [44, 40, 46], rim = [225, 38, 34], glint = [255, 120, 110];
+        var put = function (x, y, col) { g.fillStyle = css(col); g.fillRect(x, y, 1, 1); };
+        var x, y;
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                var dx = x + 0.5 - bx, dy = y + 0.5 - by, d = Math.sqrt(dx * dx + dy * dy);
+                if (d > r) continue;
+                if (d > r - Math.max(1, h * 0.05)) put(x, y, rim);
+                else if (Math.abs(dy - r * 0.05) < Math.max(0.6, h * 0.035)) put(x, y, [150, 22, 22]);
+                else put(x, y, dx + dy < -r * 0.5 ? shade : body);
+            }
+        }
+        var gx = Math.round(bx - r * 0.45), gy = Math.round(by - r * 0.5);
+        put(gx, gy, glint);
+        if (h >= 14) { put(gx + 1, gy, glint); put(gx, gy + 1, glint); }
+        var capW = Math.max(2, Math.round(r * 0.6)), capH = Math.max(2, Math.round(h * 0.09));
+        var capX = Math.round(bx + r * 0.42 - capW / 2), capY = Math.round(by - r * 0.92 - capH / 2);
+        g.fillStyle = css([110, 110, 118]);
+        g.fillRect(capX, capY, capW, capH);
+        g.fillStyle = css([160, 160, 168]);
+        g.fillRect(capX, capY, capW, 1);
+        var fx0 = capX + capW / 2, fy0 = capY, len = Math.max(3, Math.round(h * 0.2));
+        var tipX = fx0, tipY = fy0;
+        g.fillStyle = css([200, 170, 120]);
+        for (var i = 1; i <= len; i++) {
+            var t = i / len;
+            tipX = fx0 + t * h * 0.16;
+            tipY = fy0 - Math.sin(t * Math.PI * 0.8) * h * 0.14 - t * h * 0.02;
+            g.fillRect(Math.round(tipX), Math.round(tipY), 1, 1);
+        }
+        c.tipX = tipX;
+        c.tipY = tipY;
+        return c;
+    }
+    function bombSprite(h) {
+        h = clamp(Math.round(h), 6, 120);
+        var k = 'bomb' + h;
+        return cache[k] || (cache[k] = buildBomb(h));
+    }
+
+    // ── Type Bomb: the two of them pass the bomb back and forth ──
+    function bombScene(compact) {
+        var FLIGHT_MS = 550, PASS_MS = 1500;
+        var CHAR_W = 14, CHAR_H = SEATED.length, UPPER = 12;
+        var W = 0, H = 0, cx = 0, s = 1, groundY = 0, gapX = 0, bombH = 8;
+        var st = { at: -1e9, from: 0, to: 1 };
+
+        function layout(w, h) {
+            W = w; H = h;
+            cx = Math.round(w / 2);
+            s = clamp(Math.round(Math.min(h * 1.5 * 0.34 / CHAR_H, w * (compact ? 0.26 : 0.11) / CHAR_W)), 1, 8);
+            groundY = Math.round(h * 0.86);
+            gapX = Math.max(s * 9, Math.round(w * 0.13));
+            bombH = Math.max(8, s * 9);
+        }
+        function dirOf(side) { return side === 0 ? 1 : -1; }
+        function handX(side) { return side === 0 ? cx - gapX : cx + gapX; }
+        function cellX(side, c) {
+            var hx = handX(side);
+            return side === 0 ? hx - 14 * s + c * s : hx + 13 * s - c * s;
+        }
+        function drawGround(g) {
+            var t = Math.max(1, Math.round(s * 0.6));
+            var half = gapX + 22 * s;
+            px(g, cx - half, groundY, half * 2, t, T.ground);
+        }
+        function drawStool(g, side) {
+            var top = groundY - CHAR_H * s + 14 * s;
+            var a = cellX(side, side === 0 ? 2 : 9), b = cellX(side, side === 0 ? 9 : 2);
+            px(g, a, top, b - a + s, s, T.wood[1]);
+            px(g, a, top + s, b - a + s, Math.max(1, Math.round(s / 2)), T.wood[2]);
+            px(g, cellX(side, 3), top + s, s, groundY - top - s, T.wood[0]);
+            px(g, cellX(side, 8), top + s, s, groundY - top - s, T.wood[0]);
+        }
+        function drawChar(g, side, pal, pose) {
+            var dir = dirOf(side), top = groundY - CHAR_H * s;
+            for (var r = 0; r < SEATED.length; r++) {
+                var line = SEATED[r], upper = r < UPPER;
+                var sk = upper ? -dir * Math.round((pose.lean || 0) * (UPPER - 1 - r) / (UPPER - 1)) * s : 0;
+                var y = top + r * s;
+                for (var c = 0; c < line.length; c++) {
+                    var ch = line.charAt(c);
+                    if (ch !== '.') px(g, cellX(side, c) + sk, y, s, s, pal[ch]);
+                }
+            }
+        }
+        function heldAt(side, pose) {
+            var dir = dirOf(side);
+            var lean = -dir * Math.round((pose.lean || 0) * (UPPER - 9.5) / (UPPER - 1)) * s;
+            var handY = groundY - CHAR_H * s + 9 * s;
+            return { x: handX(side) - dir * bombH * 0.1 + lean, y: handY - bombH * 0.28 };
+        }
+        function arcAt(a, b, p) {
+            var hgt = Math.max(bombH * 1.6, gapX * 0.55);
+            return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p - Math.sin(Math.PI * p) * hgt };
+        }
+        function drawBomb(g, x, y, rot, held, now) {
+            var spr = bombSprite(bombH);
+            var pulse = 0.5 + 0.5 * Math.sin(now * 0.014);
+            g.globalAlpha = 0.16 + 0.22 * pulse;
+            g.fillStyle = 'rgb(235,45,40)';
+            g.beginPath();
+            g.arc(x - spr.width * 0.04, y + spr.height * 0.1, spr.height * (0.46 + 0.08 * pulse), 0, Math.PI * 2);
+            g.fill();
+            g.globalAlpha = 1;
+            var jx = held ? Math.round((Math.random() - 0.5) * Math.max(1, bombH * 0.05)) : 0;
+            g.save();
+            g.translate(Math.round(x + jx), Math.round(y));
+            g.rotate(rot + (held ? Math.sin(now * 0.02) * 0.12 : 0));
+            g.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+            var tx = spr.tipX - (spr.width >> 1), ty = spr.tipY - (spr.height >> 1);
+            var cols = ['rgb(255,240,150)', 'rgb(255,170,40)', 'rgb(255,80,40)', '#fff'];
+            for (var i = 0; i < 4; i++) {
+                g.fillStyle = cols[(Math.random() * 4) | 0];
+                g.fillRect(Math.round(tx + (Math.random() - 0.5) * 4), Math.round(ty - Math.random() * 3), 1, 1);
+            }
+            g.restore();
+        }
+        function update(dt, now) {
+            if (now - st.at > PASS_MS) { st.from = st.to; st.to = 1 - st.to; st.at = now; }
+        }
+        function draw(g, tg, now) {
+            g.clearRect(0, 0, W, H);
+            var p = clamp((now - st.at) / FLIGHT_MS, 0, 1);
+            var pose = function (side) {
+                var po = { lean: Math.sin(now * 0.004 + side * 1.3) * 0.4 };
+                if (side === st.from && now - st.at < 320) po.lean -= 1.8 * (1 - (now - st.at) / 320);
+                return po;
+            };
+            var poses = [pose(0), pose(1)];
+            drawGround(g);
+            for (var side = 0; side < 2; side++) {
+                drawStool(g, side);
+                drawChar(g, side, T.chars[side], poses[side]);
+            }
+            var a = heldAt(st.from, poses[st.from]), b = heldAt(st.to, poses[st.to]);
+            var at = p < 1 ? arcAt(a, b, p) : b;
+            drawBomb(g, at.x, at.y, p < 1 ? p * Math.PI * 2 * (st.to === 1 ? 1 : -1) : 0, p >= 1, now);
+        }
+        return { pixel: true, layout: layout, update: update, draw: draw };
+    }
+
+    // ── Type Shooter sprites: glass shapes and the cannon ──
+    // Each pixel is classed: 0 empty, 1 base, 2 light, 3 edge, 4 highlight.
+    function rasterise(w, h, inside, shade) {
+        var grid = new Uint8Array(w * h);
+        var x, y;
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (inside(x + 0.5, y + 0.5)) grid[y * w + x] = 1;
+        var out = new Uint8Array(w * h);
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                var i = y * w + x;
+                if (!grid[i]) continue;
+                var edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
+                    !grid[i - 1] || !grid[i + 1] || !grid[i - w] || !grid[i + w];
+                out[i] = edge ? 3 : shade(x + 0.5, y + 0.5);
+            }
+        }
+        return out;
+    }
+    function paint(cls, w, h, pal, glass) {
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        var img = g.createImageData(w, h);
+        var edge = glass ? mix(pal[0], WHITE, 0.55) : pal[2];
+        var alpha = glass ? [0, 105, 150, 255, 245] : [0, 255, 255, 255, 255];
+        for (var i = 0; i < cls.length; i++) {
+            var k = cls[i];
+            if (!k) continue;
+            var col = k === 1 ? pal[0] : k === 2 ? pal[1] : k === 3 ? edge : pal[3];
+            img.data[i * 4] = col[0];
+            img.data[i * 4 + 1] = col[1];
+            img.data[i * 4 + 2] = col[2];
+            img.data[i * 4 + 3] = alpha[k];
+        }
+        g.putImageData(img, 0, 0);
+        return c;
+    }
+    function buildShape(kind, h) {
+        var w, cls;
+        if (kind === 'tri') {
+            w = Math.max(3, Math.round(h * 0.58));
+            cls = rasterise(w, h, function (x, y) {
+                return Math.abs(x - w / 2) <= (w / 2) * (1 - y / h) + 0.25;
+            }, function (x, y) {
+                if (y < Math.max(2, h * 0.12)) return 4;
+                if (Math.abs(x - (w * 0.35 + y * 0.12)) < 0.8 && y < h * 0.6) return 4;
+                return x < w / 2 ? 2 : 1;
+            });
+        } else {
+            w = h;
+            var cx = w / 2, cy = h / 2, core = h * 0.3, tip = h * 0.5, k = 8, half = Math.PI / k * 0.55;
+            cls = rasterise(w, h, function (x, y) {
+                var dx = x - cx, dy = y - cy;
+                var d = Math.sqrt(dx * dx + dy * dy);
+                if (d <= core) return true;
+                var a = Math.atan2(dy, dx) + Math.PI / 2;
+                var step = Math.PI * 2 / k;
+                var off = Math.abs(((a % step) + step) % step - step / 2);
+                off = step / 2 - off;
+                return off < half && d <= core + (tip - core) * (1 - off / half);
+            }, function (x, y) {
+                var dx = x - cx, dy = y - cy;
+                var d = Math.sqrt(dx * dx + dy * dy);
+                var hx = x - (cx - core * 0.35), hy = y - (cy - core * 0.35);
+                if (hx * hx + hy * hy < core * core * 0.1) return 4;
+                if (d < core * 0.75) return 2;
+                return 1;
+            });
+        }
+        return paint(cls, w, h, T.pal[kind], true);
+    }
+    var GEM_FACETS = 8, GEM_FRAMES = 12;
+    function buildGem(h, frame) {
+        var w = Math.max(3, Math.round(h * 0.62));
+        var mid = h * 0.34;
+        var step = Math.PI * 2 / GEM_FACETS;
+        var theta = frame / GEM_FRAMES * step;
+        var pal = T.pal.dia;
+        var n = w * h;
+        var idx = new Int16Array(n).fill(-1);
+        var lum = new Float32Array(n);
+        var x, y, i;
+        for (y = 0; y < h; y++) {
+            var py = y + 0.5;
+            var hw = py < mid ? (w / 2) * (py / mid) : (w / 2) * (1 - (py - mid) / (h - mid));
+            for (x = 0; x < w; x++) {
+                var dx = x + 0.5 - w / 2;
+                if (Math.abs(dx) > hw + 0.25) continue;
+                var u = clamp(dx / Math.max(hw, 0.5), -1, 1);
+                var k = Math.floor((Math.asin(u) + theta + 20 * Math.PI) / step);
+                var top = py < mid;
+                i = y * w + x;
+                idx[i] = (k % GEM_FACETS) * 2 + (top ? 1 : 0);
+                var facing = Math.cos((k + 0.5) * step - theta - 20 * Math.PI + 0.8);
+                lum[i] = top ? 0.45 + 0.55 * (0.5 + 0.5 * facing) : 0.12 + 0.6 * (0.5 + 0.5 * facing);
+            }
+        }
+        var c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        var g = c.getContext('2d');
+        var img = g.createImageData(w, h);
+        var rim = mix(pal[0], WHITE, 0.65);
+        var seam = mix(pal[0], WHITE, 0.4);
+        for (y = 0; y < h; y++) {
+            for (x = 0; x < w; x++) {
+                i = y * w + x;
+                if (idx[i] < 0) continue;
+                var outer = x === 0 || y === 0 || x === w - 1 || y === h - 1 ||
+                    idx[i - 1] < 0 || idx[i + 1] < 0 || idx[i - w] < 0 || idx[i + w] < 0;
+                var joint = !outer && (idx[i + 1] !== idx[i] || idx[i + w] !== idx[i]);
+                var col, a;
+                if (outer) { col = rim; a = 255; }
+                else if (joint) { col = seam; a = 225; }
+                else {
+                    var b = lum[i];
+                    col = b < 0.5 ? mix(pal[2], pal[0], b * 2) : mix(pal[0], pal[3], (b - 0.5) * 2);
+                    a = Math.round(140 + 95 * b);
+                }
+                img.data[i * 4] = col[0];
+                img.data[i * 4 + 1] = col[1];
+                img.data[i * 4 + 2] = col[2];
+                img.data[i * 4 + 3] = a;
+            }
+        }
+        g.putImageData(img, 0, 0);
+        return c;
+    }
+    function shapeSprite(kind, h, frame) {
+        h = Math.max(3, Math.min(160, Math.round(h)));
+        var key = kind + h + (kind === 'dia' ? '_' + (frame | 0) : '');
+        return cache[key] || (cache[key] = kind === 'dia' ? buildGem(h, frame | 0) : buildShape(kind, h));
+    }
+    function cannonSprite(w, h) {
+        var key = 'cannon' + w + 'x' + h;
+        if (cache[key]) return cache[key];
+        var cls = rasterise(w, h, function (x, y) {
+            if (y > h * 0.72) return true;
+            var dx = (x - w / 2) / (w * 0.42), dy = (y - h * 0.72) / (h * 0.72);
+            return dx * dx + dy * dy <= 1;
+        }, function (x, y) {
+            if (y > h * 0.72) return 1;
+            return x < w / 2 ? 4 : 2;
+        });
+        return (cache[key] = paint(cls, w, h, T.pal.cannon, false));
+    }
+
+    // ── Type Shooter: the cart rolls up the corridor and smashes the glass ──
+    function shooterScene(compact) {
+        var DEPTH = compact ? 2.5 : 3, NEAR_SIZE = compact ? 0.3 : 0.3, FADE_FAR = 1.18, VIEW_FAR = 1;
+        var GROUND_STEP = 0.1, GATE_STEP = 0.6, TREAD_SPEED = 140, SHOT_MS = 150, FADE_IN_MS = 300;
+        var P_FAR = 1 / (1 + DEPTH);
+        var WORDS = {
+            tri: ['cat', 'sun', 'tree', 'blue', 'fish', 'star', 'glow', 'moon', 'leaf', 'kite'],
+            dia: ['light', 'stone', 'river', 'dream', 'quick', 'brave', 'silver', 'garden', 'planet', 'rocket'],
+            orb: ['thunder', 'mountain', 'keyboard', 'crystal', 'shimmer', 'lantern'],
+        };
+        var W = 0, H = 0, ps = 2, dpr = 1, font = 'monospace';
+        var horizonY = 0, groundY = 0, rowStep = 0, spreadX = 0, nearH = 0;
+        var cannonX = 0, cannonY = 0, wheelR = 0, cannonW = 0, cannonH = 0, barrelLen = 0, barrelW = 0;
+        var cam = 0, clock = 0, lastWz = 0, lastRow = -1;
+        var shapes = [], shots = [], bits = [], rings = [];
+        var target = null, aim = 0, recoil = 0, flash = 0, nextKey = 0;
+
+        function persp(z) { return 1 / (1 + DEPTH * Math.max(z, -0.15)); }
+        function nearness(z) { return clamp((persp(z) - P_FAR) / (1 - P_FAR), 0, 1.3); }
+        function fadeOf(z) { return clamp((FADE_FAR - z) / (FADE_FAR - VIEW_FAR), 0, 1); }
+        function rowY(z, row) { return horizonY + (groundY - horizonY - row * rowStep) * persp(z); }
+        function shapeH(z) { return nearH * persp(z); }
+        function shapeX(sh) { return W / 2 + sh.wx * spreadX * persp(sh.z); }
+        function bob(sh) { return Math.sin(clock * 0.0017 + sh.phase) * shapeH(sh.z) * 0.07; }
+        function shapeCY(sh) { return rowY(sh.z, sh.row) - shapeH(sh.z) * 0.6 + bob(sh); }
+        function shapeAlpha(sh) { return fadeOf(sh.z) * Math.min(1, (clock - sh.born) / FADE_IN_MS); }
+        function pivotY() { return cannonY - cannonH * 0.72; }
+
+        function layout(w, h, info) {
+            W = w; H = h; ps = info.ps; dpr = info.dpr; font = info.font;
+            horizonY = Math.round(H * 0.36);
+            groundY = Math.round(H * 0.84);
+            nearH = Math.max(10, Math.round(H * NEAR_SIZE));
+            rowStep = (groundY - H * 0.29) / 2;
+            spreadX = W * 0.5;
+            cannonW = clamp(Math.round(W * (compact ? 0.11 : 0.07)), 16, 44);
+            cannonH = Math.round(cannonW * 0.55);
+            wheelR = Math.max(3, Math.round(cannonH * 0.34));
+            cannonX = Math.round(W / 2);
+            cannonY = H - 2 - wheelR;
+            barrelLen = Math.round(cannonW * 0.62);
+            barrelW = Math.max(3, Math.round(cannonW * 0.2));
+            if (!shapes.length) { lastWz = cam + 0.32; for (var i = 0; i < 4; i++) spawn(); }
+        }
+        function spawn() {
+            var r = Math.random();
+            var kind = r < 0.45 ? 'tri' : r < 0.8 ? 'dia' : 'orb';
+            var row;
+            do { row = (Math.random() * 3) | 0; } while (row === lastRow);
+            lastRow = row;
+            shapes.push({
+                kind: kind, word: pick(WORDS[kind]), typed: 0, row: row,
+                wx: (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.55), wz: lastWz, z: lastWz - cam,
+                spin: (Math.random() < 0.5 ? -1 : 1) * (0.0012 + Math.random() * 0.0012),
+                phase: Math.random() * 6.28, born: clock - FADE_IN_MS, cracks: [], st: 'live',
+            });
+            lastWz += (compact ? 0.4 : 0.32) + Math.random() * 0.14;
+        }
+        function emit(x, y, vx, vy, life, len, col) {
+            if (bits.length > 220) return;
+            bits.push({ x: x, y: y, vx: vx, vy: vy, life: life, max: life, len: len, col: col, ang: Math.random() * 6.28, spin: (Math.random() - 0.5) * 12 });
+        }
+        function chip(sh) {
+            var last = sh.cracks.length ? sh.cracks[sh.cracks.length - 1] : null;
+            var ox = last ? last[2] : (Math.random() - 0.5) * 0.2;
+            var oy = last ? last[3] : (Math.random() - 0.5) * 0.2;
+            for (var c = 0; c < 2; c++) {
+                var a = Math.random() * Math.PI * 2, l = 0.12 + Math.random() * 0.16;
+                var ex = clamp(ox + Math.cos(a) * l, -0.32, 0.32), ey = clamp(oy + Math.sin(a) * l, -0.38, 0.38);
+                sh.cracks.push([ox, oy, ex, ey]);
+                if (c === 0) { ox = ex; oy = ey; }
+            }
+            var h = shapeH(sh.z), x = shapeX(sh), y = shapeCY(sh), pal = T.pal[sh.kind].css;
+            for (var i = 0; i < 4; i++) {
+                var an = Math.random() * Math.PI * 2, v = 20 + h * 1.2 * Math.random();
+                emit(x, y, Math.cos(an) * v, Math.sin(an) * v - 10, 0.25 + Math.random() * 0.2, 1, i % 2 ? T.whiteCss : pal[3]);
+            }
+        }
+        function shatter(sh) {
+            var x = shapeX(sh), y = shapeCY(sh), h = shapeH(sh.z);
+            var pal = T.pal[sh.kind].css;
+            var n = sh.kind === 'orb' ? 40 : sh.kind === 'dia' ? 32 : 24;
+            var sp = 30 + h * 2.4;
+            var maxLen = clamp(Math.round(h / 6), 2, 6);
+            for (var i = 0; i < n; i++) {
+                var a = Math.random() * Math.PI * 2;
+                var v = sp * (0.3 + Math.random() * 0.8);
+                emit(x + (Math.random() - 0.5) * h * 0.5, y + (Math.random() - 0.5) * h * 0.5,
+                    Math.cos(a) * v, Math.sin(a) * v - sp * 0.25, 0.45 + Math.random() * 0.55,
+                    1 + ((Math.random() * maxLen) | 0),
+                    i % 4 === 0 ? T.whiteCss : pal[i % 3 === 0 ? 1 : i % 3 === 1 ? 0 : 3]);
+            }
+            rings.push({ x: x, y: y, r: h * 0.2, max: h * 1.1, life: 1 });
+            sh.st = 'gone';
+        }
+        function update(dt, now) {
+            clock = now;
+            cam += dt * 0.26;
+            while (lastWz < cam + FADE_FAR + 0.05) spawn();
+            var i;
+            for (i = shapes.length - 1; i >= 0; i--) {
+                var sh = shapes[i];
+                sh.z = sh.wz - cam;
+                if (sh.st === 'gone' || sh.z < -0.12) { shapes.splice(i, 1); if (sh === target) target = null; }
+            }
+            // The typist: the nearest shape first, a letter at a time.
+            if (!target) {
+                for (i = 0; i < shapes.length; i++) {
+                    var c = shapes[i];
+                    if (c.st === 'live' && c.z > 0.08 && c.z < 0.34 && (!target || c.z < target.z)) target = c;
+                }
+                if (target) nextKey = Math.max(nextKey, clock + 120);
+            }
+            if (target && clock >= nextKey) {
+                target.typed++;
+                var mx = cannonX + Math.sin(aim) * barrelLen, my = pivotY() - 2 - Math.cos(aim) * barrelLen;
+                var final = target.typed >= target.word.length;
+                shots.push({ t: clock, sx: mx, sy: my, shape: target, final: final });
+                recoil = 1;
+                flash = clock + 60;
+                nextKey = clock + 1000 / (7 + Math.random() * 4);
+                if (final) { target.st = 'done'; target = null; nextKey += 220; }
+            }
+            for (i = shots.length - 1; i >= 0; i--) {
+                var b = shots[i];
+                if (clock - b.t < SHOT_MS) continue;
+                shots.splice(i, 1);
+                if (b.shape.st === 'gone') continue;
+                if (b.final) shatter(b.shape); else chip(b.shape);
+            }
+            var aimAt = target || (shots.length ? shots[shots.length - 1].shape : null);
+            if (aimAt && aimAt.st !== 'gone') {
+                var ta = Math.atan2(shapeX(aimAt) - cannonX, pivotY() - shapeCY(aimAt));
+                aim += (ta - aim) * Math.min(1, dt * 16);
+            } else {
+                aim += (0 - aim) * Math.min(1, dt * 4);
+            }
+            recoil = Math.max(0, recoil - dt * 7);
+            for (i = bits.length - 1; i >= 0; i--) {
+                var p = bits[i];
+                p.life -= dt;
+                if (p.life <= 0) { bits.splice(i, 1); continue; }
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.vx *= 1 - dt * 1.6;
+                p.vy = p.vy * (1 - dt * 1.6) + 70 * dt;
+                p.ang += p.spin * dt;
+            }
+            for (i = rings.length - 1; i >= 0; i--) {
+                rings[i].life -= dt * 3.2;
+                rings[i].r += (rings[i].max - rings[i].r) * Math.min(1, dt * 9);
+                if (rings[i].life <= 0) rings.splice(i, 1);
+            }
+        }
+
+        function drawWorld(g) {
+            var i, z, pz, y;
+            g.fillStyle = T.floor;
+            var steps = 70;
+            for (i = 0; i <= steps; i++) {
+                z = FADE_FAR - i * (FADE_FAR + 0.15) / steps;
+                pz = persp(z);
+                y = Math.round(rowY(z, 0));
+                g.globalAlpha = 0.12 + 0.18 * nearness(z) * fadeOf(z);
+                g.fillRect(Math.round(W / 2 - spreadX * pz), y, 1, 1);
+                g.fillRect(Math.round(W / 2 + spreadX * pz), y, 1, 1);
+            }
+            var first = Math.ceil((cam - 0.15) / GROUND_STEP);
+            var last = Math.floor((cam + FADE_FAR) / GROUND_STEP);
+            for (i = first; i <= last; i++) {
+                z = i * GROUND_STEP - cam;
+                pz = persp(z);
+                var half = Math.round(spreadX * pz);
+                y = Math.round(rowY(z, 0));
+                g.globalAlpha = (0.04 + 0.12 * nearness(z)) * fadeOf(z);
+                g.fillRect(Math.round(W / 2) - half, y, half * 2, 1);
+            }
+            g.fillStyle = T.gate;
+            first = Math.ceil((cam - 0.12) / GATE_STEP);
+            last = Math.floor((cam + FADE_FAR) / GATE_STEP);
+            for (i = first; i <= last; i++) {
+                z = i * GATE_STEP - cam;
+                pz = persp(z);
+                var gx0 = Math.round(W / 2 - spreadX * 1.06 * pz);
+                var gx1 = Math.round(W / 2 + spreadX * 1.06 * pz);
+                var gy0 = Math.round(rowY(z, 2.75));
+                var gy1 = Math.round(rowY(z, 0));
+                var th = Math.max(1, Math.round(2 * pz));
+                g.globalAlpha = (0.06 + 0.3 * Math.min(1, nearness(z))) * fadeOf(z);
+                g.fillRect(gx0, gy0, gx1 - gx0 + th, th);
+                g.fillRect(gx0, gy0, th, gy1 - gy0);
+                g.fillRect(gx1, gy0, th, gy1 - gy0);
+            }
+            g.globalAlpha = 1;
+        }
+        function gemFrame(sh) {
+            var step = Math.PI * 2 / GEM_FACETS;
+            var a = clock * sh.spin * 1.6 + sh.phase;
+            var m = ((a % step) + step) % step;
+            return Math.floor(m / step * GEM_FRAMES) % GEM_FRAMES;
+        }
+        function drawShape(g, sh) {
+            var a = shapeAlpha(sh);
+            if (a <= 0) return;
+            var h = shapeH(sh.z), cx = Math.round(shapeX(sh)), cy = Math.round(shapeCY(sh));
+            var spr = shapeSprite(sh.kind, h, sh.kind === 'dia' ? gemFrame(sh) : 0);
+            g.globalAlpha = a * (sh.row ? 0.22 : 0.3);
+            g.fillStyle = T.floor;
+            var sw = Math.max(2, Math.round(spr.width * 0.7));
+            g.fillRect(cx - (sw >> 1), Math.round(rowY(sh.z, 0)), sw, 1);
+            var sx = 1, rot;
+            if (sh.kind === 'orb') {
+                rot = clock * sh.spin;
+            } else if (sh.kind === 'dia') {
+                rot = Math.sin(clock * 0.0011 + sh.phase) * 0.1;
+            } else {
+                var c = Math.cos(clock * sh.spin + sh.phase);
+                sx = (c < 0 ? -1 : 1) * (0.22 + 0.78 * Math.abs(c));
+                rot = Math.sin(clock * 0.0011 + sh.phase) * 0.12;
+            }
+            g.globalAlpha = a;
+            g.save();
+            g.translate(cx, cy);
+            g.rotate(rot);
+            g.scale(sx, 1);
+            g.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+            g.restore();
+            if (sh.cracks.length) {
+                var cr = Math.cos(rot), sr = Math.sin(rot);
+                g.fillStyle = T.whiteCss;
+                g.globalAlpha = a * 0.9;
+                for (var k = 0; k < sh.cracks.length; k++) {
+                    var seg = sh.cracks[k];
+                    var n = Math.max(2, Math.round(h * 0.3));
+                    for (var j = 0; j <= n; j++) {
+                        var t = j / n;
+                        var lx = (seg[0] + (seg[2] - seg[0]) * t) * h * sx * (sh.kind === 'tri' ? 0.6 : sh.kind === 'dia' ? 0.62 : 1);
+                        var ly = (seg[1] + (seg[3] - seg[1]) * t) * h;
+                        g.fillRect(Math.round(cx + lx * cr - ly * sr), Math.round(cy + lx * sr + ly * cr), 1, 1);
+                    }
+                }
+            }
+            if (sh === target) {
+                var hw = Math.ceil(spr.width / 2) + 2, hh = Math.ceil(spr.height / 2) + 2;
+                var len = Math.max(2, Math.round(spr.height * 0.18));
+                var x0 = cx - hw, y0 = cy - hh, x1 = cx + hw, y1 = cy + hh;
+                g.globalAlpha = 1;
+                g.fillStyle = (clock / 120 | 0) % 2 ? T.primaryCss : T.strongCss;
+                g.fillRect(x0, y0, len, 1); g.fillRect(x0, y0, 1, len);
+                g.fillRect(x1 - len + 1, y0, len, 1); g.fillRect(x1, y0, 1, len);
+                g.fillRect(x0, y1, len, 1); g.fillRect(x0, y1 - len + 1, 1, len);
+                g.fillRect(x1 - len + 1, y1, len, 1); g.fillRect(x1, y1 - len + 1, 1, len);
+            }
+            g.globalAlpha = 1;
+        }
+        function drawTyre(g, x, top) {
+            var tw = Math.max(3, Math.round(wheelR * 0.9));
+            var th = wheelR * 2;
+            g.fillStyle = T.tyre;
+            g.fillRect(x + 1, top, tw - 2, 1);
+            g.fillRect(x, top + 1, tw, th - 2);
+            g.fillRect(x + 1, top + th - 1, tw - 2, 1);
+            g.fillStyle = T.tread;
+            var gap = 3;
+            var off = ((cam * TREAD_SPEED) % gap + gap) % gap;
+            for (var y = gap - off; y < th - 1; y += gap) g.fillRect(x + 1, top + Math.round(y), tw - 2, 1);
+        }
+        function drawCannon(g) {
+            var pal = T.pal.cannon.css;
+            var cx = cannonX;
+            var deckW = Math.round(cannonW * 1.05);
+            var dx = Math.round(cx - deckW / 2);
+            var tw = Math.max(3, Math.round(wheelR * 0.9));
+            var span = Math.round(cannonW * 0.72);
+            var lx = Math.round(cx - span / 2) - tw, rx = Math.round(cx + span / 2);
+            g.fillStyle = pal[2];
+            g.fillRect(lx, cannonY - 1, rx + tw - lx, 2);
+            drawTyre(g, lx, cannonY - wheelR);
+            drawTyre(g, rx, cannonY - wheelR);
+            g.fillStyle = pal[2];
+            g.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
+            g.fillStyle = pal[1];
+            g.fillRect(dx, cannonY - 2, deckW, 2);
+            g.drawImage(cannonSprite(cannonW, cannonH), Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
+            var px0 = cx, py0 = pivotY() - 2;
+            var len = barrelLen * (1 - recoil * 0.22);
+            var ux = Math.sin(aim), uy = -Math.cos(aim);
+            var nx = -uy, ny = ux;
+            var baseW = barrelW * 1.6, tipW = Math.max(2, barrelW * 0.7);
+            var i, t, w;
+            g.fillStyle = pal[2];
+            for (i = 0; i <= len; i++) {
+                t = i / len; w = Math.round(baseW + (tipW - baseW) * t) + 2;
+                g.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
+            }
+            g.fillStyle = pal[0];
+            for (i = 0; i <= len; i++) {
+                t = i / len; w = Math.round(baseW + (tipW - baseW) * t);
+                g.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
+            }
+            g.fillStyle = pal[3];
+            for (i = 1; i <= len - 2; i++) {
+                t = i / len; w = baseW + (tipW - baseW) * t;
+                g.fillRect(Math.round(px0 + ux * i - nx * w * 0.25), Math.round(py0 + uy * i - ny * w * 0.25), 1, 1);
+            }
+            var mx = px0 + ux * len, my = py0 + uy * len;
+            var rw = Math.round(tipW) + 2;
+            g.fillStyle = pal[1];
+            g.fillRect(Math.round(mx - rw / 2), Math.round(my - rw / 2), rw, rw);
+            g.fillStyle = pal[2];
+            g.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
+            if (clock < flash) {
+                g.fillStyle = T.whiteCss;
+                g.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 4, 4);
+                g.fillStyle = T.primaryCss;
+                g.fillRect(Math.round(mx + ux * 3) - 1, Math.round(my + uy * 3) - 1, 3, 3);
+            }
+        }
+        function drawShots(g) {
+            for (var i = 0; i < shots.length; i++) {
+                var b = shots[i];
+                var tx = shapeX(b.shape), ty = shapeCY(b.shape);
+                var arc = Math.min(H * 0.08, Math.abs(ty - b.sy) * 0.25);
+                for (var tr = 2; tr >= 0; tr--) {
+                    var t = clamp((clock - b.t) / SHOT_MS - tr * 0.1, 0, 1);
+                    var x = b.sx + (tx - b.sx) * t;
+                    var y = b.sy + (ty - b.sy) * t - Math.sin(t * Math.PI) * arc;
+                    var r = Math.max(1, Math.round((b.final ? 3 : 2) * (1 - t * 0.5)));
+                    g.globalAlpha = 1 - tr * 0.35;
+                    g.fillStyle = tr ? T.primaryCss : T.whiteCss;
+                    g.fillRect(Math.round(x) - (r >> 1), Math.round(y) - r, r, r * 2);
+                    g.fillRect(Math.round(x) - r, Math.round(y) - (r >> 1), r * 2, r);
+                }
+            }
+            g.globalAlpha = 1;
+        }
+        function drawBits(g) {
+            for (var i = 0; i < bits.length; i++) {
+                var p = bits[i];
+                g.globalAlpha = Math.min(1, p.life / p.max * 1.6);
+                g.fillStyle = p.col;
+                var c = Math.cos(p.ang), s = Math.sin(p.ang);
+                for (var k = 0; k < p.len; k++) g.fillRect(Math.round(p.x + c * k), Math.round(p.y + s * k), 1, 1);
+            }
+            g.fillStyle = T.whiteCss;
+            for (var r = 0; r < rings.length; r++) {
+                var ring = rings[r];
+                g.globalAlpha = Math.max(0, ring.life);
+                for (var k2 = 0; k2 < 18; k2++) {
+                    var a = k2 / 18 * Math.PI * 2;
+                    g.fillRect(Math.round(ring.x + Math.cos(a) * ring.r), Math.round(ring.y + Math.sin(a) * ring.r), 1, 1);
+                }
+            }
+            g.globalAlpha = 1;
+        }
+        function drawWords(tg) {
+            var cw = tg.canvas.width, ch = tg.canvas.height;
+            tg.clearRect(0, 0, cw, ch);
+            var scale = ps * dpr;
+            tg.textBaseline = 'top';
+            for (var i = 0; i < shapes.length; i++) {
+                var sh = shapes[i];
+                if (sh.st !== 'live') continue;
+                var a = shapeAlpha(sh);
+                if (a <= 0) continue;
+                var n = Math.min(1, nearness(sh.z));
+                var size = Math.round((compact ? 9 + 5 * n : 11 + 8 * n) * dpr);
+                tg.font = '700 ' + size + 'px ' + font;
+                var x = shapeX(sh) * scale;
+                var y = (rowY(sh.z, sh.row) + shapeH(sh.z) * 0.08) * scale + 3 * dpr;
+                var full = tg.measureText(sh.word).width;
+                var done = sh.word.slice(0, sh.typed);
+                var rest = sh.word.slice(sh.typed);
+                var doneW = done ? tg.measureText(done).width : 0;
+                var left = Math.round(x - full / 2);
+                tg.globalAlpha = a * (sh === target ? 1 : 0.55 + 0.45 * n);
+                tg.lineWidth = 3 * dpr;
+                tg.strokeStyle = T.outline;
+                tg.strokeText(sh.word, left, y);
+                if (done) {
+                    tg.fillStyle = T.primaryCss;
+                    tg.fillText(done, left, y);
+                }
+                tg.fillStyle = sh === target ? T.strongCss : T.textCss;
+                tg.fillText(rest, left + doneW, y);
+            }
+            tg.globalAlpha = 1;
+        }
+        function byDepth(a, b) { return b.z - a.z; }
+        function draw(g, tg) {
+            g.clearRect(0, 0, W, H);
+            drawWorld(g);
+            shapes.sort(byDepth);
+            for (var i = 0; i < shapes.length; i++) if (shapes[i].st !== 'gone') drawShape(g, shapes[i]);
+            drawShots(g);
+            drawCannon(g);
+            drawBits(g);
+            drawWords(tg);
+        }
+        return { pixel: true, text: true, psDiv: 300, layout: layout, update: update, draw: draw };
+    }
+
+    // ── Tile Type: tiles slide to the line and are typed away ──
+    function tileScene(compact) {
+        var LANES = 4;
+        var TEXT = 'type the tiles before they reach the line and the song plays as fast as you can type ';
+        var W = 0, H = 0, laneSize = 0, cell = 0, P = 2, visible = 4, font = 'monospace';
+        var tiles = [], scroll = 0, nextRow = 1.2, ci = 0, lastLane = -1, clock = 0, hitAt = 0;
+        var R = { x: 0, y: 0, w: 0, h: 0 };
+
+        function layout(w, h, info) {
+            W = w; H = h;
+            laneSize = H / LANES;
+            cell = Math.min(laneSize * 1.15, W / 4);
+            visible = W / cell;
+            P = Math.max(2, Math.round(Math.min(laneSize, cell) / 40));
+            font = '700 ' + Math.round(Math.min(laneSize, cell) * 0.42) + 'px ' + info.font;
+        }
+        function place(lane, pos) {
+            R.x = pos * cell + P; R.y = lane * laneSize + P; R.w = cell - 2 * P; R.h = laneSize - 2 * P;
+            return R;
+        }
+        function drawTile(g, x, y, w, h, body, hi, lo) {
+            x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+            g.fillStyle = body;
+            g.fillRect(x + P, y, w - 2 * P, h);
+            g.fillRect(x, y + P, w, h - 2 * P);
+            g.fillStyle = hi;
+            g.fillRect(x + P, y + P, w - 3 * P, P);
+            g.fillRect(x + P, y + 2 * P, P, h - 4 * P);
+            g.fillStyle = lo;
+            g.fillRect(x + 2 * P, y + h - 2 * P, w - 3 * P, P);
+            g.fillRect(x + w - 2 * P, y + 2 * P, P, h - 4 * P);
+        }
+        function drawLetter(g, ch, cx, cy, w) {
+            g.fillStyle = T.letter;
+            if (ch === ' ') {
+                var bw = Math.round(w * 0.36), u = P * 2, bh = u * 3;
+                var bx = Math.round(cx - bw / 2), by = Math.round(cy + bh / 2);
+                g.fillRect(bx, by, bw, u);
+                g.fillRect(bx, by - bh + u, u, bh);
+                g.fillRect(bx + bw - u, by - bh + u, u, bh);
+                return;
+            }
+            g.fillText(ch, Math.round(cx), Math.round(cy + P / 2));
+        }
+        function update(dt, now) {
+            clock = now;
+            if (!W) return;
+            scroll += dt * (compact ? 2.3 : 2.6);
+            while (nextRow < scroll + visible + 1) {
+                var lane;
+                do { lane = (Math.random() * LANES) | 0; } while (lane === lastLane);
+                lastLane = lane;
+                tiles.push({ row: nextRow, lane: lane, ch: TEXT.charAt(ci % TEXT.length), ci: ci, st: 'live', t: 0 });
+                ci++;
+                nextRow += Math.random() < 0.15 ? 2 : 1;
+            }
+            // The typist presses the front tile as it nears the line.
+            for (var i = 0; i < tiles.length; i++) {
+                var t = tiles[i];
+                if (t.st !== 'live') continue;
+                if (t.row - scroll < 0.35 + Math.random() * 0.5 && now - hitAt > 70) { t.st = 'hit'; t.t = now; hitAt = now; }
+                break;
+            }
+            while (tiles.length && tiles[0].row - scroll < -1.5) tiles.shift();
+        }
+        function draw(g) {
+            g.clearRect(0, 0, W, H);
+            g.fillStyle = T.lane;
+            var lw = Math.max(1, Math.round(P / 2));
+            for (var l = 1; l < LANES; l++) g.fillRect(0, Math.round(l * laneSize - lw / 2), W, lw);
+            g.fillStyle = T.base;
+            for (var d = 0; d < H; d += P * 4) g.fillRect(0, d, P, P * 2);
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.font = font;
+            // Tiles past the word being typed are dimmed.
+            var hlEnd = Infinity;
+            for (var i = 0; i < tiles.length; i++) {
+                if (tiles[i].st !== 'live') continue;
+                for (var j = i; j < tiles.length; j++) if (tiles[j].ch === ' ') { hlEnd = tiles[j].ci + 1; break; }
+                break;
+            }
+            for (var k = 0; k < tiles.length; k++) {
+                var t = tiles[k];
+                var pos = t.row - scroll;
+                if (pos >= visible) break;
+                var r = place(t.lane, pos);
+                if (t.st === 'live') {
+                    if (t.ci >= hlEnd) g.globalAlpha = 0.35;
+                    drawTile(g, r.x, r.y, r.w, r.h, T.tile, T.tileHi, T.tileLo);
+                    drawLetter(g, t.ch, r.x + r.w / 2, r.y + r.h / 2, r.w);
+                    g.globalAlpha = 1;
+                } else {
+                    var a = 1 - (clock - t.t) / 240;
+                    if (a <= 0) continue;
+                    g.globalAlpha = a * 0.4;
+                    var grow = (1 - a) * P * 2;
+                    drawTile(g, r.x - grow, r.y - grow, r.w + grow * 2, r.h + grow * 2, T.tile, T.tile, T.tile);
+                    g.globalAlpha = 1;
+                }
+            }
+        }
+        return { pixel: false, layout: layout, update: update, draw: draw };
+    }
+
+    var SCENES = {
+        'tug-of-type': tugScene,
+        'type-bomb': bombScene,
+        'type-shooter': shooterScene,
+        'tile-type': tileScene,
+    };
+
+    // ── The shared loop ──
+    var entries = [];
+    var raf = 0;
+    var io = null;
+    var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    function entryFor(box) {
+        for (var i = 0; i < entries.length; i++) if (entries[i].box === box) return entries[i];
+        return null;
+    }
+    function observer() {
+        if (io || typeof IntersectionObserver !== 'function') return io;
+        io = new IntersectionObserver(function (list) {
+            list.forEach(function (it) {
+                var e = entryFor(it.target);
+                if (!e) return;
+                e.visible = it.isIntersecting;
+                e.last = 0;
+            });
+            kick();
+        }, { rootMargin: '80px' });
+        return io;
+    }
+    function canvas(cls, crisp) {
+        var c = document.createElement('canvas');
+        c.className = cls;
+        c.setAttribute('aria-hidden', 'true');
+        c.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;' +
+            (crisp ? 'image-rendering:pixelated;image-rendering:crisp-edges;' : '');
+        return c;
+    }
+    function size(e) {
+        e.sized = true;
+        var cw = e.cssW, ch = e.cssH;
+        if (!cw || !ch) { e.w = 0; return; }
+        var dpr = Math.min(window.devicePixelRatio || 1, 2);
+        var info = { dpr: dpr, ps: 1, font: getComputedStyle(e.box).fontFamily || 'monospace' };
+        if (e.sc.pixel) {
+            var ps = e.compact ? 2 : Math.max(2, Math.round(cw / (e.sc.psDiv || 300)));
+            info.ps = ps;
+            e.w = Math.ceil(cw / ps);
+            e.h = Math.ceil(ch / ps);
+            e.pix.width = e.w;
+            e.pix.height = e.h;
+            e.pix.style.width = e.w * ps + 'px';
+            e.pix.style.height = e.h * ps + 'px';
+        } else {
+            e.w = Math.round(cw * dpr);
+            e.h = Math.round(ch * dpr);
+            e.pix.width = e.w;
+            e.pix.height = e.h;
+            e.pix.style.width = cw + 'px';
+            e.pix.style.height = ch + 'px';
+        }
+        e.g = e.pix.getContext('2d');
+        e.g.imageSmoothingEnabled = false;
+        if (e.txt) {
+            e.txt.width = Math.round(cw * dpr);
+            e.txt.height = Math.round(ch * dpr);
+            e.txt.style.width = cw + 'px';
+            e.txt.style.height = ch + 'px';
+            e.tg = e.txt.getContext('2d');
+        }
+        e.sc.layout(e.w, e.h, info);
+        if (!e.warm) {
+            // Start mid-play rather than on an empty scene.
+            e.warm = true;
+            for (var i = 0; i < 40; i++) { e.clock += 50; e.sc.update(0.05, e.clock); }
+        }
+        e.still = false;
+    }
+    function frame(now) {
+        raf = 0;
+        if (now - themeAt > 1000) {
+            themeAt = now;
+            if (readTheme()) entries.forEach(function (e) { e.still = false; });
+        }
+        var any = false;
+        for (var i = 0; i < entries.length; i++) {
+            var e = entries[i];
+            if (!e.visible) continue;
+            if (!e.sized) size(e);
+            if (!e.w) continue;
+            if (reduce) {
+                if (!e.still) { e.sc.draw(e.g, e.tg, e.clock); e.still = true; }
+                continue;
+            }
+            any = true;
+            if (e.last && now - e.last < 1000 / e.fps - 4) continue;
+            var dt = e.last ? Math.min(0.1, (now - e.last) / 1000) : 1 / e.fps;
+            e.last = now;
+            e.clock += dt * 1000;
+            var t0 = timing ? performance.now() : 0;
+            e.sc.update(dt, e.clock);
+            e.sc.draw(e.g, e.tg, e.clock);
+            if (timing) (timing[e.slug] = timing[e.slug] || []).push(performance.now() - t0);
+        }
+        if (any && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+    function kick() {
+        if (!raf && entries.length && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+    document.addEventListener('visibilitychange', function () {
+        entries.forEach(function (e) { e.last = 0; });
+        kick();
+    });
+
+    function detach(e) {
+        var i = entries.indexOf(e);
+        if (i < 0) return;
+        entries.splice(i, 1);
+        if (e.ro) e.ro.disconnect();
+        if (io) io.unobserve(e.box);
+        if (e.pix.parentNode) e.pix.parentNode.removeChild(e.pix);
+        if (e.txt && e.txt.parentNode) e.txt.parentNode.removeChild(e.txt);
+        if (!entries.length && raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+
+    function attach(box, slug, opts) {
+        var make = SCENES[slug];
+        if (!box || !make) return null;
+        opts = opts || {};
+        var old = entryFor(box);
+        if (old) detach(old);
+        if (!themeSig) readTheme(true);
+        var sc = make(!!opts.compact);
+        var e = {
+            box: box, slug: slug, sc: sc, compact: !!opts.compact, fps: opts.fps || 60,
+            visible: typeof IntersectionObserver !== 'function', sized: false, warm: false, still: false,
+            last: 0, clock: 0, w: 0, h: 0, cssW: box.clientWidth, cssH: box.clientHeight,
+            g: null, tg: null, txt: null,
+        };
+        e.pix = canvas('mg-preview-pixels', sc.pixel);
+        box.appendChild(e.pix);
+        if (sc.text) { e.txt = canvas('mg-preview-text', false); box.appendChild(e.txt); }
+        if (typeof ResizeObserver === 'function') {
+            e.ro = new ResizeObserver(function (list) {
+                var r = list[0].contentRect;
+                if (Math.round(r.width) === e.cssW && Math.round(r.height) === e.cssH && e.sized) return;
+                e.cssW = Math.round(r.width);
+                e.cssH = Math.round(r.height);
+                e.sized = false;
+                kick();
+            });
+            e.ro.observe(box);
+        }
+        entries.push(e);
+        var ob = observer();
+        if (ob) ob.observe(box);
+        kick();
+        return { stop: function () { detach(e) } };
+    }
+
+    // Debugging: usertypoMinigamePreviews.timing(true) starts recording each scene's draw time (ms).
+    var timing = null;
+    window.usertypoMinigamePreviews = {
+        timing: function (on) { var t = timing; timing = on ? {} : null; return t; },
+        attach: attach,
+        has: function (slug) { return !!SCENES[slug]; },
+        count: function () { return entries.length; },
+    };
+})();

@@ -174,8 +174,9 @@
         .minigame-card.is-lifted .minigame-stats { transform: scale(1.03); transition: transform 0.6s var(--mg-spring) 0.08s; }
         .minigame-card.is-lifted .minigame-play { transform: scale(1.06); transition: transform 0.5s var(--mg-spring) 0.12s; }
 
-        /* Placeholder thumbnail until real art exists. Swap for an <img> (small
-           PNG/WebP, image-rendering: pixelated) per game later. */
+        /* The thumbnail: the game's preview scene (minigames/src/previews.js,
+           the same one as on its rules page). The icon shows until it loads,
+           and for games that have no preview yet. */
         .minigame-thumb {
             position: relative;
             display: grid;
@@ -195,6 +196,10 @@
             font-size: 3rem;
             color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.55);
         }
+        .minigame-thumb.has-preview > .material-symbols-outlined,
+        .minigame-thumb.has-preview > .minigame-thumb-tag { display: none; }
+        .minigame-thumb > canvas { animation: minigameThumbIn 0.35s ease-out both; }
+        @keyframes minigameThumbIn { from { opacity: 0; } to { opacity: 1; } }
         .minigame-thumb-tag {
             position: absolute;
             left: 0.6rem;
@@ -401,7 +406,7 @@ window.__spaPageInit = function () {
         var delay = firstRender ? ' style="animation-delay:' + (index * 60) + 'ms"' : '';
         return '<a data-spa-link class="minigame-card' + (firstRender ? ' is-entering' : '') + '"' + delay +
             ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">' +
-            '<div class="minigame-thumb" aria-hidden="true">' +
+            '<div class="minigame-thumb" aria-hidden="true" data-preview="' + esc(game.slug) + '">' +
                 '<span class="material-symbols-outlined">' + esc(game.icon) + '</span>' +
                 '<span class="minigame-thumb-tag">Preview soon</span>' +
             '</div>' +
@@ -430,10 +435,46 @@ window.__spaPageInit = function () {
             }, { once: true });
         });
         firstRender = false;
+        attachPreviews();
         hovered = null;
         clearTimeout(hoverTimer);
         statusEl.textContent = list.length ? '' : 'No minigames match.';
         statusEl.classList.toggle('hidden', !!list.length);
+    }
+
+    // ── Thumbnails: each game playing by itself ──
+    // previews.js is loaded after the cards are up, so it never holds the page
+    // back. It runs one animation loop for all cards, only while a card is on
+    // screen, at 30 frames a second.
+    var previews = [];
+    var previewsLoading = false;
+    function stopPreviews() {
+        previews.forEach(function (h) { h.stop(); });
+        previews = [];
+    }
+    function attachPreviews() {
+        stopPreviews();
+        var api = window.usertypoMinigamePreviews;
+        if (!api) { loadPreviews(); return; }
+        grid.querySelectorAll('.minigame-thumb[data-preview]').forEach(function (thumb) {
+            if (!api.has(thumb.dataset.preview)) return;
+            var h = api.attach(thumb, thumb.dataset.preview, { compact: true, fps: 30 });
+            if (!h) return;
+            previews.push(h);
+            thumb.classList.add('has-preview');
+        });
+    }
+    function loadPreviews() {
+        var load = window.usertypoLoadScriptOnce, src = window.usertypoMinigamePreviewsSrc;
+        if (previewsLoading || !load || !src) return;
+        previewsLoading = true;
+        var go = function () {
+            load(src).then(function () {
+                if (!signal.aborted) attachPreviews();
+            }).catch(function () { /* the icons stay */ });
+        };
+        if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 700 });
+        else setTimeout(go, 200);
     }
 
     // ── Search (client-side, four items: no debounce needed) ──
@@ -556,6 +597,7 @@ window.__spaPageInit = function () {
     var prevCleanup = window.__spaPageCleanup;
     window.__spaPageCleanup = function () {
         abort.abort();
+        stopPreviews();
         clearTimeout(hoverTimer);
         clearTimeout(scrollTimer);
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();

@@ -207,6 +207,7 @@
 }
 .ts-intro { align-items: center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; }
 .ts-intro h2 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
+.ts-preview { width: min(36rem, 100%); height: 15rem; position: relative; }
 .ts-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 3rem; width: min(62rem, 100%); text-align: left; }
 .ts-guide h4 { margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--theme-text-muted, #94a3b8); }
@@ -394,6 +395,7 @@
             <span class="ts-mode-label">2-player</span>
         </button>
     </div>
+    <div class="ts-preview" id="ts-preview"></div>
     <div id="ts-rules" class="ts-guide"></div>
 </div>
 <div id="ts-game" class="ts-view" hidden>
@@ -913,6 +915,7 @@
 
     // ── Run state ──
     var view = 'intro';     // intro | game | stats
+    var preview = null;     // the rules' preview scene
     var state = 'idle';     // run | impact | reset | rewind | wait | paused | over | idle
     var pausedFrom = null;
     var pausedAt = 0;
@@ -3549,7 +3552,7 @@
         var q = function (id) { return root.querySelector('#' + id); };
         el = {
             root: root,
-            intro: q('ts-intro'), rules: q('ts-rules'), solo: q('ts-solo'), duoBtn: q('ts-duo'),
+            intro: q('ts-intro'), preview: q('ts-preview'), rules: q('ts-rules'), solo: q('ts-solo'), duoBtn: q('ts-duo'),
             duo: q('ts-duo-wrap'), goals: q('ts-goals'), open: q('ts-open'), friends: q('ts-friends'),
             game: q('ts-game'), stats: q('ts-stats'),
             field: q('ts-field'), pixels: q('ts-pixels'), words: q('ts-words'),
@@ -3651,6 +3654,9 @@
         state = 'idle';
         mode = 'solo';
         show('intro');
+        // The rules' preview: the same scene as this game's card in the Minigames hub (minigames/src/previews.js).
+        var pv = window.usertypoMinigamePreviews;
+        preview = pv && el.preview ? pv.attach(el.preview, GAME_ID) : null;
         // The edge scrollbar, as on the leaderboards page.
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
         try { duoGoal = GOALS.indexOf(loadBest().goal) >= 0 ? loadBest().goal : 100; } catch (e) { duoGoal = 100; }
@@ -3672,6 +3678,8 @@
         settleRun();
         powerHtml = '';
         stopLoop();
+        if (preview) preview.stop();
+        preview = null;
         showCursor();
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (abort) abort.abort();

@@ -323,6 +323,7 @@
     // ── Game state ──
     var song = null;
     var view = 'intro';     // intro | game | stats
+    var preview = null;     // the rules' preview scene
     var state = 'idle';     // ready | run | fall | hold | gap | bonus | rewind | paused | over | done
     var pausedFrom = null;
     var chars = [];         // tape: { ch, el, st: todo|done }
@@ -1279,6 +1280,7 @@
             list: q('tt-song-list'),
             intro: q('tt-intro'),
             rules: q('tt-rules'),
+            preview: q('tt-preview'),
             game: q('tt-game'),
             stats: q('tt-stats'),
             field: q('tt-field'),
@@ -1344,12 +1346,17 @@
         renderRules();
         renderSongList();
         show('intro');
+        // The rules' preview: the same scene as this game's card in the Minigames hub (minigames/src/previews.js).
+        var pv = window.usertypoMinigamePreviews;
+        preview = pv && el.preview ? pv.attach(el.preview, GAME_ID) : null;
     }
 
     function unmount() {
         if (!el) return;
         settleRun();
         stopLoop();
+        if (preview) preview.stop();
+        preview = null;
         if (abort) abort.abort();
         abort = null;
         if (resizeObs) resizeObs.disconnect();

@@ -63,6 +63,10 @@ window.usertypoFirstBarVisit = (function () {
         return scriptLoadCache[src];
     }
 
+    window.usertypoLoadScriptOnce = loadScriptOnce;
+    var PREVIEWS_SRC = 'minigames/src/previews.js?v=1';
+    window.usertypoMinigamePreviewsSrc = PREVIEWS_SRC;
+
     function ensureRouteScripts(path) {
         var jobs = [];
         if (path === '/room') {
@@ -94,18 +98,24 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('js/ui/avatar-editor.js?v=3'));
         }
         // Minigame code loads only when that game is opened (never with the site).
+        // previews.js draws each game's preview on its rules page and its card in the hub.
+        // The hub loads it itself after its cards are up (see pages/minigames.html).
+        if (path === '/minigames/tile-type' || path === '/minigames/type-shooter' ||
+            path === '/minigames/tug-of-type' || path === '/minigames/type-bomb') {
+            jobs.push(loadScriptOnce(PREVIEWS_SRC));
+        }
         if (path === '/minigames/tile-type') {
             jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=5'));
-            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=9'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=10'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=10'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=11'));
         }
         if (path === '/minigames/tug-of-type') {
-            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=4'));
+            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=5'));
         }
         if (path === '/minigames/type-bomb') {
-            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=1'));
+            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=2'));
         }
         return Promise.all(jobs);
     }

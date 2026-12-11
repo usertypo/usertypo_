@@ -123,7 +123,6 @@
 .tb-intro { align-items: center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; }
 .tb-intro h2 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
 .tb-preview { width: min(46rem, 100%); height: 11rem; position: relative; }
-.tb-preview canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; image-rendering: crisp-edges; }
 .tb-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 3rem; width: min(62rem, 100%); text-align: left; }
 .tb-guide h4 { margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--theme-text-muted, #94a3b8); }
@@ -255,7 +254,7 @@
             <span class="tb-mode-label">2-player</span>
         </button>
     </div>
-    <div class="tb-preview" id="tb-preview"><canvas id="tb-prev-canvas" aria-hidden="true"></canvas></div>
+    <div class="tb-preview" id="tb-preview"></div>
     <div class="tb-guide">
         <div>
             <h4>How to play</h4>
@@ -553,6 +552,7 @@
 
     // ── Match state ──
     var view = 'intro';     // intro | game | stats
+    var preview = null;     // the rules' preview scene
     var state = 'idle';     // count | run | boom | over | idle
     var match = null;
     var waiting = null;     // { kind: random|invite, inviteId, name } while we wait for a rival
@@ -811,7 +811,7 @@
         el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
         if (toRules) { el.back.setAttribute('href', '#rules'); el.back.removeAttribute('data-spa-link'); }
         else { el.back.setAttribute('href', '/minigames'); el.back.setAttribute('data-spa-link', ''); }
-        if (name === 'game' || name === 'intro') startLoop(); else stopLoop();
+        if (name === 'game') startLoop(); else stopLoop();
         if (name === 'game') resize();
     }
     function backToRules() {
@@ -1112,7 +1112,7 @@
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
         clock = now;
-        if (view === 'intro') { drawPreview(now); return; }
+        if (view === 'intro') return;
         if (view !== 'game' || !match) return;
         update(dt);
         if (!match) return;
@@ -1154,43 +1154,6 @@
         if (m.pendingBoom && landed(m.bomb)) doBoom();
         if (m.bot) botTick();
         if (canType() !== m.wordVis) renderTyping();
-    }
-
-    // ── The intro: the two of them pass the bomb back and forth ──
-    var prev = { g: null, w: 0, h: 0, at: 0, from: 0, to: 1 };
-    function drawPreview(now) {
-        var c = el.prevCanvas;
-        if (!c) return;
-        var box = el.preview;
-        var pw = Math.max(1, box.clientWidth), ph = Math.max(1, box.clientHeight);
-        var ps = Math.max(2, Math.round(pw / 300));
-        var w = Math.ceil(pw / ps), h = Math.ceil(ph / ps);
-        if (w !== prev.w || h !== prev.h) {
-            c.width = w; c.height = h;
-            c.style.width = w * ps + 'px'; c.style.height = h * ps + 'px';
-            prev.g = c.getContext('2d');
-            prev.g.imageSmoothingEnabled = false;
-            prev.w = w; prev.h = h;
-        }
-        var saved = [W, H, cx, groundY, s, gapX, bombH];
-        W = w; H = h;
-        layout(w, h * 1.5);
-        groundY = Math.round(h * 0.86);
-        if (now - prev.at > 1500) { prev.from = prev.to; prev.to = 1 - prev.to; prev.at = now; }
-        var p = clamp((now - prev.at) / FLIGHT_MS, 0, 1);
-        var pose = function (side) {
-            var po = { lean: Math.sin(now * 0.004 + side * 1.3) * 0.4, bob: 0, hop: 0 };
-            if (side === prev.from && now - prev.at < 320) po.lean -= 1.8 * (1 - (now - prev.at) / 320);
-            return po;
-        };
-        var poses = [pose(0), pose(1)];
-        var a = heldAt(prev.from, poses[prev.from]), bb = heldAt(prev.to, poses[prev.to]);
-        var at = p < 1 ? arcAt(a, bb, p) : bb;
-        drawScene(prev.g, {
-            poses: poses, hidden: [false, false],
-            bomb: { x: at.x, y: at.y, rot: p < 1 ? p * Math.PI * 2 * (prev.to === 1 ? 1 : -1) : 0, held: p >= 1 },
-        });
-        W = saved[0]; H = saved[1]; cx = saved[2]; groundY = saved[3]; s = saved[4]; gapX = saved[5]; bombH = saved[6];
     }
 
     // ── HUD ──
@@ -1852,7 +1815,7 @@
         var q = function (id) { return root.querySelector('#' + id); };
         el = {
             root: root,
-            intro: q('tb-intro'), botBtn: q('tb-bot'), duoBtn: q('tb-duo'), preview: q('tb-preview'), prevCanvas: q('tb-prev-canvas'),
+            intro: q('tb-intro'), botBtn: q('tb-bot'), duoBtn: q('tb-duo'), preview: q('tb-preview'),
             duo: q('tb-duo-wrap'), open: q('tb-open'), friends: q('tb-friends'),
             game: q('tb-game'), stats: q('tb-stats'),
             field: q('tb-field'), pixels: q('tb-pixels'), words: q('tb-words'), hint: q('tb-hint'),
@@ -1937,6 +1900,9 @@
         loadWords();
         state = 'idle';
         show('intro');
+        // The rules' preview: the same scene as this game's card in the Minigames hub (minigames/src/previews.js).
+        var pv = window.usertypoMinigamePreviews;
+        preview = pv && el.preview ? pv.attach(el.preview, GAME_ID) : null;
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
 
         // Sent here from elsewhere on the site when a match was found.
@@ -1954,6 +1920,8 @@
         if (!el) return;
         if (match) leaveMatch();
         stopLoop();
+        if (preview) preview.stop();
+        preview = null;
         showCursor();
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (abort) abort.abort();
@@ -1965,7 +1933,6 @@
         state = 'idle';
         el = null;
         pctx = wctx = null;
-        prev = { g: null, w: 0, h: 0, at: 0, from: 0, to: 1 };
     }
 
     function destroy() {

@@ -315,8 +315,29 @@ edge scrollbar (`usertypoPageScrollbar`, as on the leaderboards page).
 10. **Budget.** 60 fps on a low-end laptop, under about 4 ms of script per frame.
     Check with the Chrome Performance panel before shipping each game.
 
-## Adding real thumbnails
+## Previews and thumbnails
 
-Replace the placeholder in `cardHtml()` (`pages/minigames.html`) with a small
-WebP or PNG per game (`loading="lazy"`, `image-rendering: pixelated`), stored in
-`minigames/thumbs/`.
+`minigames/src/previews.js` draws a small scene of each game playing by itself:
+Tile Type's tiles being typed away, Tug of Type's rope sliding back and forth,
+Type Bomb's bomb being passed, Type Shooter's cart smashing glass. The same
+scene is the preview on the game's rules page and the thumbnail on its card in
+the Minigames hub (`compact: true` zooms it in for the card). The art and
+motion are copied from each game's `game.js`: when a game's look changes,
+change its scene in `previews.js` too.
+
+- API: `usertypoMinigamePreviews.attach(box, slug, { compact, fps })` fills a
+  sized, `position: relative` box with canvases and returns `{ stop() }`.
+- Loading: the router loads it before a game's own script on the four game
+  routes. The hub loads it itself after its cards are up
+  (`usertypoLoadScriptOnce`, in idle time), so it never holds the page back;
+  until then, and for games with no scene (Type Fighter), the card shows its
+  icon.
+- Performance: one animation loop for every preview on the page, running only
+  while one is on screen (IntersectionObserver) and the tab is visible. Hub
+  cards draw at 30 fps, rules pages at 60. Pixel scenes draw into a
+  low-resolution canvas scaled up by CSS; sprites are cached per size and
+  theme; sizes come from a ResizeObserver. Each scene costs well under 2 ms a
+  frame. With "reduce motion" each preview is a still frame. The theme's
+  colours are checked once a second.
+- `usertypoMinigamePreviews.timing(true)` starts recording each scene's draw
+  time; `timing(false)` returns the times.

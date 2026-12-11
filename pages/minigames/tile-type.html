@@ -153,6 +153,7 @@
         }
         .tt-intro li { display: flex; align-items: center; justify-content: center; gap: 0.45rem; }
         .tt-intro img { image-rendering: pixelated; }
+        .tt-preview { position: relative; width: min(28rem, 100%); height: 9rem; flex-shrink: 0; }
 
         /* HUD, tiles and tape sit together in the middle of the panel. */
         .tt-game {
@@ -487,6 +488,7 @@
     <section class="tt-main tt-panel" aria-label="Game">
         <div id="tt-intro" class="tt-view tt-intro">
             <h2>Pick a song to start</h2>
+            <div class="tt-preview" id="tt-preview"></div>
             <ul id="tt-rules"></ul>
         </div>
 

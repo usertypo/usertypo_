@@ -130,7 +130,6 @@
 .tt-intro { align-items: center; gap: 1.5rem; padding: 0.4rem 0 1rem; text-align: center; }
 .tt-intro h2 { margin: 0; font-size: 1.9rem; font-weight: 700; color: var(--theme-fg-strong, #fff); }
 .tt-preview { width: min(46rem, 100%); height: 11rem; position: relative; }
-.tt-preview canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; image-rendering: crisp-edges; }
 .tt-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem 3rem; width: min(62rem, 100%); text-align: left; }
 .tt-guide h4 { margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
     color: var(--theme-text-muted, #94a3b8); }
@@ -262,7 +261,7 @@
             <span class="tt-mode-label">2-player</span>
         </button>
     </div>
-    <div class="tt-preview" id="tt-preview"><canvas id="tt-prev-canvas" aria-hidden="true"></canvas></div>
+    <div class="tt-preview" id="tt-preview"></div>
     <div class="tt-guide">
         <div>
             <h4>How to play</h4>
@@ -527,6 +526,7 @@
 
     // ── Match state ──
     var view = 'intro';     // intro | game | stats
+    var preview = null;     // the rules' preview scene
     var state = 'idle';     // count | run | over | idle
     var match = null;
     var waiting = null;     // { kind: random|invite, inviteId, name } while we wait for a rival
@@ -933,7 +933,7 @@
         var dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
         lastFrame = now;
         clock = now;
-        if (view === 'intro') { drawPreview(now, dt); return; }
+        if (view === 'intro') return;
         if (view !== 'game' || !match) return;
         update(dt);
         var poses = { pulling: state === 'run', lean: [], legs: [], bob: [], fall: [] };
@@ -997,46 +997,6 @@
     // The rope's position in spaces toward me (the server's pos is toward player 0).
     function myShift() { return match ? (match.me === 0 ? match.pos : -match.pos) : 0; }
 
-    // ── The intro: a small scene that pulls back and forth by itself ──
-    var prev = { g: null, c: null, w: 0, h: 0, shift: 0, at: 0, from: 0, to: 0 };
-    function drawPreview(now, dt) {
-        var c = el.prevCanvas;
-        if (!c) return;
-        var box = el.preview;
-        var pw = Math.max(1, box.clientWidth), ph = Math.max(1, box.clientHeight);
-        var ps = Math.max(2, Math.round(pw / 300));
-        var w = Math.ceil(pw / ps), h = Math.ceil(ph / ps);
-        if (w !== prev.w || h !== prev.h) {
-            c.width = w; c.height = h;
-            c.style.width = w * ps + 'px'; c.style.height = h * ps + 'px';
-            prev.g = c.getContext('2d');
-            prev.g.imageSmoothingEnabled = false;
-            prev.w = w; prev.h = h;
-        }
-        // The preview borrows the scene's geometry for its own size.
-        var saved = [W, H, cx, groundY, step, s, ropeY, platL, platR, platB];
-        W = w; H = h;
-        layout(w, h * 1.25);
-        groundY = Math.round(h * 0.7); ropeY = groundY - Math.round((CHAR_H - HAND_ROW) * s); platB = groundY + Math.max(5, Math.round(h * 0.12));
-        if (now - prev.at > 1400) {
-            prev.from = prev.shift;
-            prev.to = clamp(prev.to + (Math.random() < 0.5 ? -1 : 1), -2, 2);
-            prev.at = now;
-            prev.by = prev.to > prev.from ? 0 : 1;
-        }
-        var k = easeOut(clamp((now - prev.at) / SLIDE_MS, 0, 1));
-        prev.shift = prev.from + (prev.to - prev.from) * k;
-        var yank = now - prev.at < 420 ? 1 - (now - prev.at) / 420 : 0;
-        var lean = function (side) {
-            var l = 3 + Math.sin(now * 0.012 + side * 1.7) * 0.8;
-            return prev.by === side ? l + 2.5 * yank : l - 3.5 * yank;
-        };
-        var legs = function (side) { return (Math.floor(now / 170 + side * 2) % 3 + 3) % 3; };
-        drawScene(prev.g, now, prev.shift, { pulling: true, lean: [lean(0), lean(1)], legs: [legs(0), legs(1)], bob: [0, 0] });
-        W = saved[0]; H = saved[1]; cx = saved[2]; groundY = saved[3]; step = saved[4]; s = saved[5];
-        ropeY = saved[6]; platL = saved[7]; platR = saved[8]; platB = saved[9];
-    }
-
     // ── HUD / views ──
     function renderHud() {
         if (!el || !match) return;
@@ -1074,7 +1034,7 @@
         el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
         if (toRules) { el.back.setAttribute('href', '#rules'); el.back.removeAttribute('data-spa-link'); }
         else { el.back.setAttribute('href', '/minigames'); el.back.setAttribute('data-spa-link', ''); }
-        if (name === 'game' || name === 'intro') startLoop(); else stopLoop();
+        if (name === 'game') startLoop(); else stopLoop();
         if (name === 'game') resize();
     }
     function backToRules() {
@@ -1773,7 +1733,7 @@
         var q = function (id) { return root.querySelector('#' + id); };
         el = {
             root: root,
-            intro: q('tt-intro'), botBtn: q('tt-bot'), duoBtn: q('tt-duo'), preview: q('tt-preview'), prevCanvas: q('tt-prev-canvas'),
+            intro: q('tt-intro'), botBtn: q('tt-bot'), duoBtn: q('tt-duo'), preview: q('tt-preview'),
             duo: q('tt-duo-wrap'), open: q('tt-open'), friends: q('tt-friends'),
             game: q('tt-game'), stats: q('tt-stats'),
             field: q('tt-field'), pixels: q('tt-pixels'), words: q('tt-words'), hint: q('tt-hint'),
@@ -1860,6 +1820,9 @@
         loadWords();
         state = 'idle';
         show('intro');
+        // The rules' preview: the same scene as this game's card in the Minigames hub (minigames/src/previews.js).
+        var pv = window.usertypoMinigamePreviews;
+        preview = pv && el.preview ? pv.attach(el.preview, GAME_ID) : null;
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
 
         // Sent here from elsewhere on the site when a match was found.
@@ -1877,6 +1840,8 @@
         if (!el) return;
         if (match) leaveMatch();
         stopLoop();
+        if (preview) preview.stop();
+        preview = null;
         showCursor();
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (abort) abort.abort();
@@ -1888,7 +1853,6 @@
         state = 'idle';
         el = null;
         pctx = wctx = null;
-        prev = { g: null, c: null, w: 0, h: 0, shift: 0, at: 0, from: 0, to: 0 };
     }
 
     function destroy() {
