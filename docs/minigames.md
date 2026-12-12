@@ -3,6 +3,9 @@
 The catalog is an SPA page (`pages/minigames.html`, route `/minigames`). It is
 static data only: no game code, art or engine loads there.
 
+The hub lists them in this order (the `GAMES` array in `pages/minigames.html`):
+Type Fighter, Type Shooter, Type Bomb, Tug of Type, Tile Type.
+
 Each game is an SPA route, so it keeps the site's header, footer, theme,
 coins and XP. Its code is not in the main bundle: `ensureRouteScripts` in
 `js/router.js` loads a game's scripts only when its route opens, and the page
@@ -257,6 +260,9 @@ other), typing, lobby box, rewards and rematch, and Type Shooter's bomb sprite.
   air when the fuse runs out, it lands and then goes off. The holder bursts
   with it (every pixel of the character flies off and bounces) and loses the
   round. Best of 3.
+- Nobody may hold the bomb longer than 3 s (`HOLD_MS`, from when it lands in
+  their hands). It blinks for the last of those seconds, then goes off in
+  their hands ("Held it too long"), and they lose the round.
 - Rewards: 1 XP per correct letter, 2 coins per word you pass, 20 for the
   match. WPM on the results counts only the time you held the bomb.
 - Bot: types at your speed in this match (letters a second from when the bomb

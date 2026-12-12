@@ -353,21 +353,21 @@ window.__spaPageInit = function () {
     // (/minigames/<slug>); the router loads that game's code only when it is
     // opened (ensureRouteScripts in js/router.js), never with the site.
     var GAMES = [
-        { slug: 'tile-type', name: 'Tile Type', icon: 'keyboard',
-          desc: 'Type the falling tiles before they reach the bottom.',
-          solo: true, multi: false, players: '1', modes: 'Solo' },
-        { slug: 'tug-of-type', name: 'Tug of Type', icon: 'group',
-          desc: 'Out-type your rival to pull the rope to your side.',
-          solo: false, multi: true, players: '2', modes: 'Bot · 2P' },
-        { slug: 'type-bomb', name: 'Type Bomb', icon: 'local_fire_department',
-          desc: 'Type the word to pass the bomb before it goes off.',
-          solo: false, multi: true, players: '2', modes: 'Bot · 2P' },
-        { slug: 'type-shooter', name: 'Type Shooter', icon: 'track_changes',
-          desc: 'Type words to fire and blast what comes at you.',
-          solo: true, multi: true, players: '1–2', modes: 'Solo · 2P' },
         { slug: 'type-fighter', name: 'Type Fighter', icon: 'swords',
           desc: 'Land hits by typing faster than your opponent.',
           solo: true, multi: true, players: '1–2', modes: 'Solo · 2P' },
+        { slug: 'type-shooter', name: 'Type Shooter', icon: 'track_changes',
+          desc: 'Type words to fire and blast what comes at you.',
+          solo: true, multi: true, players: '1–2', modes: 'Solo · 2P' },
+        { slug: 'type-bomb', name: 'Type Bomb', icon: 'local_fire_department',
+          desc: 'Type the word to pass the bomb before it goes off.',
+          solo: false, multi: true, players: '2', modes: 'Bot · 2P' },
+        { slug: 'tug-of-type', name: 'Tug of Type', icon: 'group',
+          desc: 'Out-type your rival to pull the rope to your side.',
+          solo: false, multi: true, players: '2', modes: 'Bot · 2P' },
+        { slug: 'tile-type', name: 'Tile Type', icon: 'keyboard',
+          desc: 'Type the falling tiles before they reach the bottom.',
+          solo: true, multi: false, players: '1', modes: 'Solo' },
     ];
 
     var FILTER_LABELS = { all: 'Filter', solo: 'Solo', multi: 'Multiplayer' };

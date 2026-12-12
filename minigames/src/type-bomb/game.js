@@ -12,7 +12,9 @@
  * The fuse runs out at a random time 5-45 s after the first throw; nobody is
  * told when. The bomb blinks for the last second. If it is in the air when the
  * fuse runs out, it lands first and then goes off. The holder bursts with it
- * and loses the round. Best of 3.
+ * and loses the round. Best of 3. Nobody may hold it longer than 3 seconds
+ * (HOLD_MS, from when it lands): then it goes off in their hands too, after
+ * blinking for its last second.
  *
  * Typing works like the home page (`.char` spans, `#caret` styled by
  * settings.js from your caret settings, red wrong letters that must be
@@ -42,6 +44,7 @@
     var FUSE_MIN = 5000, FUSE_MAX = 45000;
     var BLINK_MS = 1000;            // the bomb blinks for the last second
     var FLIGHT_MS = 550;            // a throw
+    var HOLD_MS = 3000;             // the longest anyone may hold the bomb (workers/multiplayer/src/bomb.ts)
     var COUNT_MS = 3200;            // the 3-2-1 before a round
     var AFTER_BOOM_MS = 2600;       // the blast plays before the next countdown
     var WORD_COINS = 2;
@@ -263,6 +266,7 @@
                 <li><span>Type the word to <b>throw the bomb</b> across. Your rival then gets the <b>same word</b>.</span></li>
                 <li><span>Once you have both typed it, a new word comes. Words get <b>longer</b> the longer the round lasts.</span></li>
                 <li><span>The fuse runs out at a <b>random time, 5 to 45 seconds</b> in. It blinks just before. Whoever holds it <b>loses the round</b>.</span></li>
+                <li><span>Don't hold it more than <b>3 seconds</b>: it blinks, then <b>goes off in your hands</b>.</span></li>
                 <li><span><b>Best of 3</b> rounds. The first holder switches every round. A wrong letter turns red: <b>backspace</b> it.</span></li>
                 <li><span><b>1 XP</b> for every letter, <b>${WORD_COINS} coins</b> for every word you pass, <b>${WIN_COINS}</b> more for the match.</span></li>
             </ul>
@@ -954,6 +958,13 @@
         }
         return pose;
     }
+    // The fuse's blink, or the holder's last second of their 3.
+    function blinking() {
+        var m = match, b = m && m.bomb;
+        if (!b) return false;
+        return (!!m.blinkAt && clock >= m.blinkAt) ||
+            (state === 'run' && landed(b) && clock - (b.t0 + b.dur) >= HOLD_MS - BLINK_MS);
+    }
     function sceneNow() {
         var m = match, sc = { poses: [poseFor(0), poseFor(1)], hidden: [false, false], bomb: null, shake: null };
         var back = m.throwPerf && clock >= m.throwPerf - COUNT_MS;     // the next round's countdown has begun
@@ -972,7 +983,7 @@
                 var at = arcAt(from, to, p);
                 sc.bomb = { x: at.x, y: at.y, rot: p * Math.PI * 2 * (sideOf(b.to) === 1 ? 1 : -1), held: false };
             }
-            sc.bomb.blink = !!m.blinkAt && clock >= m.blinkAt;
+            sc.bomb.blink = blinking();
         } else if (state === 'count' && back) {
             var mid = middleAt();
             sc.bomb = { x: mid.x, y: mid.y, rot: 0, ground: true };
@@ -1022,6 +1033,7 @@
             if (t < 900) {
                 var wob = 1 + 0.12 * Math.sin(t * 0.04) * (1 - t / 900);
                 bigText(g, 'BOOM!', cssH * 0.22, Math.round(big * wob), 'rgb(255,120,40)');
+                if (m.boomCause === 'hold') bigText(g, 'Held it too long', cssH * 0.22 + big * 0.75, Math.round(big * 0.38), T.strongCss);
             } else if (!m.ended) {
                 var mine = m.boomSide === 1;
                 bigText(g, mine ? 'You take round ' + (m.boomRound + 1) : m.oppName + ' takes round ' + (m.boomRound + 1),
@@ -1279,9 +1291,10 @@
         var m = match;
         if (m && round === m.round && !m.blinkAt) m.blinkAt = clock;
     }
-    function onBoom(round, loser, wins, coins, xp) {
+    function onBoom(round, loser, wins, coins, xp, cause) {
         var m = match;
         if (!m || round !== m.round) return;
+        m.boomCause = cause || 'fuse';
         m.wins = wins.slice();
         m.coins = coins.slice();
         m.xp = xp.slice();
@@ -1447,7 +1460,8 @@
         if (!L || m.ended || L.boomed) return;
         if (!L.dealt && clock >= L.throwAt) { L.dealt = true; localDeal(); }
         if (!L.blinked && clock >= L.fuseAt - BLINK_MS) { L.blinked = true; onBlink(L.round); }
-        if (clock >= L.fuseAt && clock >= L.landAt) localBoom();
+        if (clock >= L.fuseAt && clock >= L.landAt) localBoom('fuse');
+        else if (clock >= L.landAt + HOLD_MS) localBoom('hold');
     }
     // The word goes to whoever the bomb is flying to.
     function localDeal() {
@@ -1457,7 +1471,7 @@
     }
     function refKey(p, count) {
         var m = match, L = m && m.local;
-        if (!L || m.ended || L.boomed || p !== L.holder || clock < L.landAt) return;
+        if (!L || m.ended || L.boomed || p !== L.holder || clock < L.landAt || clock >= L.landAt + HOLD_MS) return;
         if (count !== L.prog + 1 || count > L.word.length) return;
         L.prog = count;
         m.xp[p] += 1;
@@ -1475,12 +1489,12 @@
         onPass(L.round, p, FLIGHT_MS, m.coins, m.xp);
         localDeal();
     }
-    function localBoom() {
+    function localBoom(cause) {
         var m = match, L = m.local;
         L.boomed = true;
         var loser = L.holder;
         L.wins[1 - loser] += 1;
-        onBoom(L.round, loser, L.wins, m.coins, m.xp);
+        onBoom(L.round, loser, L.wins, m.coins, m.xp, cause);
         if (L.wins[1 - loser] >= ROUNDS_TO_WIN) { finishLocal(1 - loser, 'boom'); return; }
         localRound(L.round + 1, clock + AFTER_BOOM_MS + COUNT_MS);
     }
@@ -1548,6 +1562,7 @@
         var time = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
         var why = r.reason === 'left' ? (won ? m.oppName + ' left the match' : 'You left the match')
             : r.reason === 'no_show' ? 'The match did not start'
+            : m.boomCause === 'hold' ? (won ? m.oppName + ' held it too long' : 'You held it too long')
             : won ? 'It blew up in ' + m.oppName + '’s hands' : 'It blew up in your hands';
         var stat = function (v, label) { return '<div class="tb-stat"><b>' + esc(v) + '</b><span>' + label + '</span></div>'; };
         var earned = m.coins[me], earnedXp = m.xp[me];
@@ -1859,7 +1874,7 @@
         onMp('bomb-prog', live(function (a) { if (match.round === a[0]) { match.xp[match.me] = a[3]; renderHud(); } }));
         onMp('bomb-pass', live(function (a) { onPass(a[0], a[2], Number(a[3]) || 0, [a[4], a[5]], [a[6], a[7]]); }));
         onMp('bomb-blink', live(function (a) { onBlink(a[0]); }));
-        onMp('bomb-boom', live(function (a) { onBoom(a[0], a[1], [a[2], a[3]], [a[4], a[5]], [a[6], a[7]]); }));
+        onMp('bomb-boom', live(function (a) { onBoom(a[0], a[1], [a[2], a[3]], [a[4], a[5]], [a[6], a[7]], a[8]); }));
         onMp('bomb-reject', live(onReject));
         onMp('shooter-end', function (d) {
             if (match && match.online && d && d.roomId === match.roomId) endMatch(d);
@@ -1957,7 +1972,7 @@
             match: m ? {
                 online: m.online, me: m.me, opp: m.oppName, round: m.round, first: m.first, holder: m.holder,
                 word: canType() ? m.word : '', typed: m.typed, wins: m.wins.slice(), xp: m.xp.slice(), coins: m.coins.slice(),
-                passed: m.passed, blink: !!m.blinkAt, result: m.result, rematch: m.rematch,
+                passed: m.passed, blink: blinking(), boomCause: m.boomCause || '', result: m.result, rematch: m.rematch,
                 fuseIn: m.local && !m.local.boomed ? Math.round(m.local.fuseAt - performance.now()) : null,
                 localWord: m.local ? m.local.word : null, botBase: m.bot ? Math.round(m.bot.base * 100) / 100 : null,
                 cps: Math.round(m.cps * 10) / 10,

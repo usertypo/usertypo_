@@ -55,6 +55,8 @@ import {
   applyBombKey,
   bombEndPayload,
   bombGoesOff,
+  bombHeldTooLong,
+  bombHoldEnds,
   bombRoomPayload,
   buildBombPool,
   createBombRoom,
@@ -315,6 +317,7 @@ interface AlarmPayload {
   toUserId?: string;
   at?: number;
   round?: number;
+  pass?: number;
 }
 
 const ROOM_BOT_NAMES = [
@@ -4701,6 +4704,12 @@ export class MultiplayerHub implements DurableObject {
     await this.scheduleAlarm(throwAt - now, { kind: 'shooter-bomb-deal', roomId: room.id, round });
     await this.scheduleAlarm(room.fuseAt - BOMB_BLINK_MS - now, { kind: 'shooter-bomb-blink', roomId: room.id, round });
     await this.scheduleAlarm(room.fuseAt - now, { kind: 'shooter-bomb-fuse', roomId: room.id, round });
+    await this.scheduleBombHold(room, now);
+  }
+
+  /** Nobody may hold the bomb longer than BOMB_HOLD_MS: check when the current holder's time is up. */
+  private async scheduleBombHold(room: BombRoom, now: number) {
+    await this.scheduleAlarm(Math.max(1, bombHoldEnds(room) - now), { kind: 'shooter-bomb-hold', roomId: room.id, round: room.round, pass: room.pass });
   }
 
   /** The word goes to the holder only. [round, wordIdx, word, landIn] */
@@ -4734,6 +4743,7 @@ export class MultiplayerHub implements DurableObject {
     // [round, nextWordIdx, from, landIn, coins0, coins1, xp0, xp1]
     this.emitShooter(room, 'bomb:pass', [round, room.wordIdx, p, room.landAt - now, room.coins[0], room.coins[1], room.xp[0], room.xp[1]]);
     this.sendBombWord(room, now);
+    await this.scheduleBombHold(room, now);
     await this.persist();
   }
 
@@ -4748,15 +4758,20 @@ export class MultiplayerHub implements DurableObject {
       this.emitShooter(room, 'bomb:blink', [room.round]);
       return;
     }
-    if (payload.kind !== 'shooter-bomb-fuse') return;
-    if (!bombGoesOff(room, now)) {
-      // Still in the air: it lands, then it goes off.
-      await this.scheduleAlarm(Math.max(1, room.landAt - now), { kind: 'shooter-bomb-fuse', roomId: room.id, round: room.round });
-      return;
+    if (payload.kind === 'shooter-bomb-hold') {
+      // Held it too long: it goes off in their hands. A stale alarm (the bomb was passed) does nothing.
+      if (!bombHeldTooLong(room, Number(payload.round), Number(payload.pass), now)) return;
+    } else {
+      if (payload.kind !== 'shooter-bomb-fuse') return;
+      if (!bombGoesOff(room, now)) {
+        // Still in the air: it lands, then it goes off.
+        await this.scheduleAlarm(Math.max(1, room.landAt - now), { kind: 'shooter-bomb-fuse', roomId: room.id, round: room.round });
+        return;
+      }
     }
     const loser = room.holder;
-    // [round, loser, wins0, wins1, coins0, coins1, xp0, xp1]
-    this.emitShooter(room, 'bomb:boom', [room.round, loser, room.roundsWon[0], room.roundsWon[1], room.coins[0], room.coins[1], room.xp[0], room.xp[1]]);
+    // [round, loser, wins0, wins1, coins0, coins1, xp0, xp1, cause]
+    this.emitShooter(room, 'bomb:boom', [room.round, loser, room.roundsWon[0], room.roundsWon[1], room.coins[0], room.coins[1], room.xp[0], room.xp[1], room.cause]);
     if ((room.state as BombRoom['state']) === 'finished') {
       await this.endShooter(room);
       return;

@@ -88,8 +88,13 @@ Custom rooms have one chat for everyone in the room (no DMs), in the lobby and s
 - The fuse (5-45 s after the first throw, `fuseAt`) is never sent. Alarms
   `shooter-bomb-blink` (1 s before: `bomb:blink [round]`) and
   `shooter-bomb-fuse`. If the bomb is still in the air the fuse alarm waits
-  for it to land. Then `bomb:boom [round, loser, wins0, wins1, coins0, coins1,
-  xp0, xp1]`, and the next round starts `BOMB_AFTER_BOOM_MS + BOMB_COUNT_MS`
+  for it to land. Nobody may hold the bomb more than 3 s (`BOMB_HOLD_MS`) after
+  it lands: each throw schedules `shooter-bomb-hold` (with the throw's `pass`
+  number, so a passed bomb's alarm does nothing) at landing + 3 s + 250 ms
+  (`BOMB_HOLD_GRACE_MS`, for the last key's trip). Keys after that are refused
+  (`held`). The clients blink a held bomb for its last second themselves. Then
+  `bomb:boom [round, loser, wins0, wins1, coins0, coins1, xp0, xp1, cause]`
+  (`cause` is `fuse` or `hold`), and the next round starts `BOMB_AFTER_BOOM_MS + BOMB_COUNT_MS`
   later with the other player first. `shooter:end {game:'bomb', winner,
   reason, coins, xp, letters, wins, round, loser}` when someone has won 2
   rounds, on a leave or a disconnect.

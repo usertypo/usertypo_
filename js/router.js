@@ -115,7 +115,7 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=5'));
         }
         if (path === '/minigames/type-bomb') {
-            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=2'));
+            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=3'));
         }
         return Promise.all(jobs);
     }
