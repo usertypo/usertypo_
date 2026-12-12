@@ -5742,9 +5742,9 @@ window.setTimeout = function(handler, timeout) {
                     }).catch(function () { /* ignore */ });
                 }
 
-                // Coins: start the header count-up now with what this test counted
-                // (same caps as the server's award_session_coins), not after the save.
-                if (!guestForStats && window.usertypoWallet && typeof window.usertypoWallet.expectAward === 'function') {
+                // Coins: add what this test counted to the session wallet (js/api/wallet.js),
+                // for guests too. The +XP count-up shows as well, but no XP is saved for it.
+                if (window.usertypoWallet && typeof window.usertypoWallet.expectAward === 'function') {
                     var coinsChill = false;
                     try {
                         var coinSettings = window.usertypo_settings || (typeof loadSettings === 'function' ? loadSettings() : null) || {};

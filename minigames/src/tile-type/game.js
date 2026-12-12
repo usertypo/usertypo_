@@ -725,39 +725,17 @@
     }
 
     // ── Rewards ──
-    async function claimRewards() {
-        var auth = window.usertypoAuth;
-        if (!auth || !window.usertypoDb) return { guest: true };
-        try { await auth.ready(); } catch (e) { return { guest: true }; } // auth failed to load: treat as signed out
-        var st = auth.getState();
-        if (!st || !st.isSignedIn || !st.user) return { guest: true };
-        var client = await window.usertypoDb.getClient();
-        var res = await client.rpc('claim_minigame_rewards', {
-            p_run_id: runId,
-            p_game: GAME_ID,
-            p_level_id: song.id,
-            p_coin_tiles: coins,
-            p_xp_tiles: xp,
-            p_duration_seconds: Math.round(playMs / 100) / 10,
-        });
-        if (res.error) throw res.error;
-        var data = res.data || {};
-        if (data.coinsAwarded > 0 && window.usertypoWallet && window.usertypoWallet.refreshAnimated) {
-            window.usertypoWallet.refreshAnimated();
+    // Coins go to the session wallet (js/api/wallet.js; it resets on reload).
+    // XP is shown (header count-up and the results box) but not saved.
+    async function claimRewards(run) {
+        run = run || { coins: coins, xp: xp };
+        var c = Math.max(0, Math.floor(Number(run.coins) || 0));
+        var x = Math.max(0, Math.floor(Number(run.xp) || 0));
+        if (c > 0 && window.usertypoWallet && window.usertypoWallet.add) window.usertypoWallet.add(c);
+        if (x > 0 && window.usertypoProgression && window.usertypoProgression.expectAward) {
+            window.usertypoProgression.expectAward({ xp: x });
         }
-        var prog = window.usertypoProgression;
-        if ((data.xpGained > 0 || data.leveledUp) && prog && prog.getMine) {
-            prog.getMine({ force: true }).then(function (p) {
-                if (!data.leveledUp || !window.usertypoLevelUp) return;
-                window.usertypoLevelUp.show({
-                    levelBefore: data.levelBefore,
-                    newLevel: data.newLevel,
-                    title: p && p.title,
-                    coins: data.levelRewardCoins || 0,
-                });
-            }).catch(function () { /* ignore */ });
-        }
-        return data;
+        return { coinsAwarded: c, xpGained: x };
     }
     // Claim what this run earned, once (also when the player quits or leaves).
     function settleRun() {

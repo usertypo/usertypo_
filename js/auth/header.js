@@ -383,8 +383,6 @@
 
     /** Test just ended: start the count with the client's estimate. */
     function onXpPending(detail) {
-        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
-        if (!(state && state.isSignedIn && state.user)) return;
         var xp = Math.max(0, Math.floor(Number(detail && detail.xp) || 0));
         if (xp <= 0) return;
         if (xpToastTimer) { clearTimeout(xpToastTimer); xpToastTimer = null; }
@@ -558,8 +556,7 @@
 
     /** Test just ended: start counting up right away with the coins the test counted. */
     function onWalletPending(detail) {
-        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
-        if (!(state && state.isSignedIn && state.user) || coinShown == null) return;
+        if (coinShown == null) return;
         var amount = Math.max(0, Math.floor(Number(detail && detail.amount) || 0));
         if (amount <= 0) return;
         coinPending = true;
@@ -568,8 +565,6 @@
     }
 
     function onWalletUpdated(detail) {
-        var state = window.usertypoAuth && window.usertypoAuth.getState ? window.usertypoAuth.getState() : null;
-        if (!(state && state.isSignedIn && state.user)) return;
         var balance = Math.max(0, Math.floor(Number(detail && detail.balance) || 0));
         var award = detail && detail.award;
         mountCoinIcon();
@@ -586,28 +581,17 @@
         paintCoins(balance);
     }
 
-    function syncCoins(isSignedIn) {
-        if (!isSignedIn) {
-            stopCoinAnimation();
-            coinShown = null;
-            setCoinsVisible(false);
-            if (window.usertypoWallet && typeof window.usertypoWallet.clear === 'function') {
-                window.usertypoWallet.clear();
-            }
-            return;
-        }
+    // Coins are a session wallet (js/api/wallet.js): shown for everyone, signed in or not.
+    function syncCoins() {
         if (!window.usertypoWallet) return;
         var cached = window.usertypoWallet.getCached();
-        if (cached) {
-            onWalletUpdated({ balance: cached.coins, award: null });
-        } else {
-            window.usertypoWallet.getMine().catch(function () { /* ignore */ });
-        }
+        if (cached && !coinAnimating() && !coinPending) onWalletUpdated({ balance: cached.coins, award: null });
+        else if (cached) { mountCoinIcon(); setCoinsVisible(true); }
     }
 
     function updateHeader(state) {
         var isSignedIn = !!(state && state.isSignedIn && state.user);
-        syncCoins(isSignedIn);
+        syncCoins();
         var profile = window.__USERTYPO_PROFILE__ || null;
         var progression = (window.usertypoProgression && window.usertypoProgression.getCached)
             ? window.usertypoProgression.getCached()

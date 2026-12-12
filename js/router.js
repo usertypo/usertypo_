@@ -106,16 +106,16 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/minigames/tile-type') {
             jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=5'));
-            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=10'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=11'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=11'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=12'));
         }
         if (path === '/minigames/tug-of-type') {
-            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=5'));
+            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=6'));
         }
         if (path === '/minigames/type-bomb') {
-            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=3'));
+            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=4'));
         }
         return Promise.all(jobs);
     }
