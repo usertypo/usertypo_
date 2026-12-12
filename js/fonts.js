@@ -22,6 +22,7 @@
         'Inter': 1,
         'Space Grotesk': 1,
         'JetBrains Mono': 1,
+        'Kode Mono': 1,
         'Roboto Mono': 1,
         'Material Symbols Outlined': 1,
     };
