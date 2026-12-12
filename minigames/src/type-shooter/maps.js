@@ -1221,8 +1221,6 @@
                 return css(prev ? mix(prev.gateTint, cur.gateTint, fadeK) : cur.gateTint);
             },
             current: function () { return cur ? cur.index + 1 : 0; },
-            // The map the vehicle should suit: it switches halfway through a crossfade.
-            vehicleMap: function () { return prev && fadeK < 0.5 ? prev.index + 1 : cur ? cur.index + 1 : 1; },
             destroy: function () {
                 clearTimeout(prefetchTimer);
                 built = {};
