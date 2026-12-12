@@ -29,6 +29,10 @@
  * Rendering: everything but the words is drawn on a low-resolution canvas
  * scaled up with crisp pixels; words go on a full-resolution canvas on top.
  * Sprites are rasterised once per size and cached. One rAF loop.
+ *
+ * Maps: each level from 1 to 10 has its own pixel-art scene (maps.js, loaded
+ * with this file): sky, a floor that slides toward you as the cart rolls, and
+ * props beside the track. A new level crossfades to the next map in place.
  */
 (function () {
     'use strict';
@@ -37,6 +41,7 @@
 
     var GAME_ID = 'type-shooter';
     var SCRIPT_MATCH = 'type-shooter/game.js';
+    var MAPS_MATCH = 'type-shooter/maps.js';
     var STORE_KEY = 'usertypo_mg_type_shooter';
     var LIVES = 3;
     var KINDS = ['tri', 'dia', 'orb'];
@@ -974,6 +979,7 @@
     var horizonY = 0, groundY = 0, rowStep = 0, spreadX = 0, nearH = 0;
     var cannonX = 0, cannonY = 0, wheelR = 0;
     var pctx = null, wctx = null;
+    var maps = null;        // the level maps (maps.js), if it loaded
     var fontStack = 'monospace';
     var hurtSprite = null;
     var hurtUntil = 0, redUntil = 0;
@@ -1024,6 +1030,7 @@
         barrelLen = Math.round(cannonW * 0.62);
         barrelW = Math.max(3, Math.round(cannonW * 0.2));
         cannonSprite = null;
+        if (maps) maps.resize({ W: W, H: H, horizonY: horizonY, groundY: groundY, spreadX: spreadX, depth: DEPTH });
     }
 
     function buildCannon() {
@@ -1563,7 +1570,37 @@
     }
 
     // ── Draw ──
+    // A gate the cart rolls through, at depth z.
+    function drawGate(z, alpha) {
+        var pz = persp(z);
+        var gx0 = Math.round(W / 2 - spreadX * 1.06 * pz);
+        var gx1 = Math.round(W / 2 + spreadX * 1.06 * pz);
+        var gy0 = Math.round(rowY(z, 2.75));
+        var gy1 = Math.round(rowY(z, 0));
+        var th = Math.max(1, Math.round(2 * pz));
+        pctx.globalAlpha = alpha;
+        pctx.fillRect(gx0, gy0, gx1 - gx0 + th, th);
+        pctx.fillRect(gx0, gy0, th, gy1 - gy0);
+        pctx.fillRect(gx1, gy0, th, gy1 - gy0);
+    }
+    // With maps: props and gates far to near, so nearer ones cover farther ones.
+    function drawMapWorld() {
+        var first = Math.ceil((cam - 0.12) / GATE_STEP);
+        var last = Math.floor((cam + FADE_FAR) / GATE_STEP);
+        var zFrom = maps.FAR;
+        for (var i = last; i >= first; i--) {
+            var z = i * GATE_STEP - cam;
+            maps.props(pctx, cam, zFrom, z);
+            pctx.fillStyle = maps.gateCss();
+            // Gates fade out as they pass overhead, so the top bar doesn't sit across the sky.
+            drawGate(z, (0.2 + 0.4 * Math.min(1, nearness(z))) * fadeOf(z) * clamp((z + 0.05) / 0.3, 0, 1));
+            zFrom = z;
+        }
+        maps.props(pctx, cam, zFrom, -1);
+        pctx.globalAlpha = 1;
+    }
     function drawWorld() {
+        if (maps) { drawMapWorld(); return; }
         var i, z, pz, y;
         // Floor edges and cross lines that slide toward you as the cart rolls.
         pctx.fillStyle = T.ground;
@@ -1592,16 +1629,7 @@
         last = Math.floor((cam + FADE_FAR) / GATE_STEP);
         for (i = first; i <= last; i++) {
             z = i * GATE_STEP - cam;
-            pz = persp(z);
-            var gx0 = Math.round(W / 2 - spreadX * 1.06 * pz);
-            var gx1 = Math.round(W / 2 + spreadX * 1.06 * pz);
-            var gy0 = Math.round(rowY(z, 2.75));
-            var gy1 = Math.round(rowY(z, 0));
-            var th = Math.max(1, Math.round(2 * pz));
-            pctx.globalAlpha = (0.06 + 0.3 * Math.min(1, nearness(z))) * fadeOf(z);
-            pctx.fillRect(gx0, gy0, gx1 - gx0 + th, th);
-            pctx.fillRect(gx0, gy0, th, gy1 - gy0);
-            pctx.fillRect(gx1, gy0, th, gy1 - gy0);
+            drawGate(z, (0.06 + 0.3 * Math.min(1, nearness(z))) * fadeOf(z));
         }
         pctx.globalAlpha = 1;
     }
@@ -1845,12 +1873,17 @@
     function byDepth(a, b) { return b.z - a.z; }
     function draw() {
         pctx.clearRect(0, 0, W, H);
+        if (maps) {
+            maps.level(level, clock);
+            maps.back(pctx, cam, clock);
+        }
         var shaking = clock < shakeUntil;
         var shake = shaking ? Math.round((Math.random() - 0.5) * 4) : 0;
         var shakeY = shaking ? Math.round((Math.random() - 0.5) * 3) : 0;
         pctx.save();
         pctx.translate(shake, shakeY);
         drawWorld();
+        if (maps) maps.front(pctx, clock);
         shapes.sort(byDepth);
         for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
         drawShots();
@@ -3543,6 +3576,7 @@
         };
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
+        maps = window.usertypoShooterMaps ? window.usertypoShooterMaps.create() : null;
         fontStack = getComputedStyle(el.score).fontFamily || 'monospace';
         readTheme();
         heartUrl = null;
@@ -3673,6 +3707,8 @@
         target = null;
         el = null;
         pctx = wctx = null;
+        if (maps) maps.destroy();
+        maps = null;
     }
 
     // Leaving the game: drop everything, including this script, so nothing of
@@ -3689,16 +3725,17 @@
         fallbackBuckets = null;
         LISTS.forEach(function (L) { L.promise = null; L.buckets = null; });
         for (var i = 0; i < PARTICLES; i++) pCol[i] = null;
-        document.querySelectorAll('script[data-usertypo-lazy*="' + SCRIPT_MATCH + '"]').forEach(function (s) {
+        document.querySelectorAll('script[data-usertypo-lazy*="' + SCRIPT_MATCH + '"], script[data-usertypo-lazy*="' + MAPS_MATCH + '"]').forEach(function (s) {
             if (s.parentNode) s.parentNode.removeChild(s);
         });
+        delete window.usertypoShooterMaps;
         if (window.usertypoTypeShooter === api) delete window.usertypoTypeShooter;
     }
 
     // Read-only snapshot for debugging from the console.
     function peek() {
         return {
-            state: state, mode: mode, level: level, lives: lives, kills: kills, coins: coins, xp: xp, cam: cam,
+            state: state, mode: mode, level: level, map: maps ? maps.current() : 0, lives: lives, kills: kills, coins: coins, xp: xp, cam: cam,
             match: match ? {
                 online: match.online, me: match.me, goal: match.goal, opp: match.oppName, coins: match.coins.slice(),
                 xp: match.xp.slice(), next: match.next, total: match.list.length, bot: match.bot ? Math.round(match.bot.wpm) : null,

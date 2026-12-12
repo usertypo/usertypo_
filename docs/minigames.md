@@ -148,6 +148,38 @@ two round buttons, Solo and 2-player.
 - `usertypoTypeShooter.peek()` in the console returns a read-only snapshot of
   the run (state, level, lives, shapes, match) for debugging.
 
+### Maps
+
+Code: `minigames/src/type-shooter/maps.js`, loaded by the router with
+`game.js` (and removed with it by `destroy()`). Each level from 1 to 10 has its
+own pixel-art map; level 11 and up keep the level 10 map. Solo and 2-player
+use the same maps (2-player levels come from how far the carts have rolled).
+
+| Level | Map | Level | Map |
+| --- | --- | --- | --- |
+| 1 | Meadow at dawn | 6 | Volcano |
+| 2 | Desert canyon | 7 | Crystal cave |
+| 3 | Snowy pines | 8 | Blossom garden |
+| 4 | Neon city | 9 | Jungle ruins |
+| 5 | Coral reef | 10 | Space station |
+
+- A map is a sky (or cave ceiling) painted once per size, a floor worked out
+  per pixel every frame from the world position under it (so it slides toward
+  you as the cannon rolls), props beside the track, and a few particles (snow,
+  bubbles, embers...). Everything is drawn on the game's low-resolution canvas,
+  so it stays pixelated.
+- Nothing repeats: floor details and props come from hashes of their world
+  position, not from a repeating tile or a fixed list. Each prop slot picks
+  its prop, distance from the track, size and facing from its own hash.
+- A new level crossfades to the next map in place over 1.4 s. The next level's
+  map is built a moment after a level starts, so the change doesn't stall.
+- Props and gates are drawn far to near together, so nearer ones cover farther
+  ones. Gates take the map's colour and fade out as they pass overhead.
+- Cost: about 1 to 2.5 ms a frame at a 380 by 200 pixel canvas (both maps are
+  drawn during a crossfade). A still camera skips the floor pass.
+- The hub background and the rules page preview (`previews.js`) don't use the
+  maps.
+
 ### Power-ups
 
 - Green cubes come now and then (solo: every 15-28 s of play while you hold
