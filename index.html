@@ -595,6 +595,11 @@
             transform: none;
         }
 
+        /* TEMPORARY (minigames-only launch): the menu and admin buttons are hidden.
+           Revert the commit that added this block to bring them back. */
+        #expanding-menu-wrapper,
+        #header-admin-btn { display: none !important; }
+
         /* Header chill + profile: never show browser focus rings after click-then-type */
         #header-chill-btn,
         #header-account-btn {
