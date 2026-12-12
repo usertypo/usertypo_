@@ -64,7 +64,7 @@ window.usertypoFirstBarVisit = (function () {
     }
 
     window.usertypoLoadScriptOnce = loadScriptOnce;
-    var PREVIEWS_SRC = 'minigames/src/previews.js?v=4';
+    var PREVIEWS_SRC = 'minigames/src/previews.js?v=5';
     window.usertypoMinigamePreviewsSrc = PREVIEWS_SRC;
 
     function ensureRouteScripts(path) {
@@ -110,7 +110,7 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/minigames/type-shooter') {
             jobs.push(loadScriptOnce('minigames/src/type-shooter/maps.js?v=3'));
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=16'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=17'));
         }
         if (path === '/minigames/tug-of-type') {
             jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=7'));

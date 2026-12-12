@@ -737,15 +737,20 @@
         var key = kind + h + (kind === 'dia' ? '_' + (frame | 0) : '');
         return cache[key] || (cache[key] = kind === 'dia' ? buildGem(h, frame | 0) : buildShape(kind, h));
     }
-    // The jeep from behind, as in the game: a back layer (roll bar), the gunner
-    // and a front layer (body). The gun, arms and tyres are drawn live.
-    var JEEP = { w: 34, h: 20, piv: [23, -2], charX: 11, charY: -9, mount: 7 };
+    // The jeep as in the game: seen from behind and a little above, with the
+    // gunner standing in the back behind a gun on a post. Built once per theme
+    // as a far layer, the gunner and a near layer; the gun, arms and tyres are
+    // drawn live into a small canvas that is then scaled into the scene.
+    var JEEP = { w: 64, h: 48, top: 22, piv: [37, 15], charX: 21, charY: 9, mount: 24, gun: 19 };
     var J_OUTLINE = [16, 14, 20], J_METAL = [120, 124, 136], J_TYRE = [34, 34, 38], J_RED = [230, 50, 50];
+    var J_GOLD = [226, 170, 64], J_GLASS = [160, 210, 235], J_SEAT = [52, 54, 62];
     var GUNNER = [
-        '....HHHH....', '...HHHHHH...', '..HHHHHHHH..', '..HHHHHHHH..',
-        '..SHHHHHHS..', '...HHHHHH...', '.....SS.....', '..BBBBBBBB..',
-        '.BBBBBBBBBB.', '.BBBBBBBBBB.', '.BBBBBBBBBB.', '.BBBBBBBBBB.',
-        '..BBBBBBBB..', '..PPPPPPPP..', '..PPPPPPPP..', '..PPP..PPP..',
+        '.....HHHHHH.....', '....HHHHHHHH....', '...HHHHHHHHHH...', '...HHHHHHHHHH...',
+        '...HHHHHHHHHH...', '..SHHHHHHHHHHS..', '...HHHHHHHHHH...', '....HHHHHHHH....',
+        '......SSSS......', '...BBBBBBBBBB...', '.BBBBBBBBBBBBBB.', 'BBBBBBBBBBBBBBBB',
+        'BBBBBBBBBBBBBBBB', 'BBBBBBBBBBBBBBBB', '.BBBBBBBBBBBBBB.', '..BBBBBBBBBBBB..',
+        '..BBBBBBBBBBBB..', '..BBBBBBBBBBBB..', '..PPPPPPPPPPPP..', '..PPPPPPPPPPPP..',
+        '..PPPPP..PPPPP..', '..PPPPP..PPPPP..',
     ];
     function pixLayer(w, h) {
         var cv = document.createElement('canvas');
@@ -753,12 +758,17 @@
         var g = cv.getContext('2d');
         return {
             c: cv,
-            r: function (x, y, rw, rh, col) { g.fillStyle = css(col); g.fillRect(x, y, rw, rh); },
+            r: function (x, y, rw, rh, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = css(col); g.fillRect(x, y, rw, rh); g.globalAlpha = 1; },
             d: function (cx, cy, rad, col) {
                 g.fillStyle = css(col);
                 for (var y = Math.floor(cy - rad); y <= cy + rad; y++) for (var x = Math.floor(cx - rad); x <= cx + rad; x++) {
                     if ((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy) <= rad * rad) g.fillRect(x, y, 1, 1);
                 }
+            },
+            line: function (x0, y0, x1, y1, col) {
+                g.fillStyle = css(col);
+                var n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+                for (var i = 0; i <= n; i++) g.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1);
             },
             outline: function () {
                 var img = g.getImageData(0, 0, w, h), d = img.data, src = new Uint8Array(w * h), i, x, y;
@@ -778,26 +788,47 @@
     function jeepSprites(hurt) {
         var key = hurt ? 'jeep-hurt' : 'jeep';
         if (cache[key]) return cache[key];
-        var base = hurt ? T.pal.hurt[0] : mix(mix(T.primary, T.textRgb, 0.35), BLACK, 0.18);
-        var c = { B: base, L: mix(base, WHITE, 0.3), D: mix(base, BLACK, 0.35) };
-        var back = pixLayer(JEEP.w, JEEP.h), f = pixLayer(JEEP.w, JEEP.h), p = pixLayer(12, 16);
-        back.r(7, 0, 2, 8, J_METAL); back.r(25, 0, 2, 8, J_METAL);
-        back.r(7, 0, 20, 2, J_METAL); back.r(7, 0, 20, 1, mix(J_METAL, WHITE, 0.3));
-        f.r(0, 9, 8, 4, c.B); f.r(26, 9, 8, 4, c.B);
-        f.r(0, 9, 8, 1, c.L); f.r(26, 9, 8, 1, c.L);
-        f.r(0, 12, 8, 1, c.D); f.r(26, 12, 8, 1, c.D);
-        f.r(6, 7, 22, 9, c.B); f.r(6, 7, 22, 1, c.L); f.r(6, 15, 22, 1, c.D);
-        f.r(6, 8, 1, 7, c.D); f.r(27, 8, 1, 7, c.D);
-        f.r(8, 9, 2, 2, J_RED); f.r(24, 9, 2, 2, J_RED);
-        f.d(17, 10.5, 3.6, J_TYRE); f.d(17, 10.5, 1.6, J_METAL);
-        f.r(14, 14, 6, 1, [226, 214, 140]);
-        f.r(1, 16, 32, 2, J_METAL); f.r(1, 17, 32, 1, mix(J_METAL, BLACK, 0.4));
-        var shirt = T.primary, cols = { H: [66, 46, 34], S: [241, 194, 150], B: shirt, P: [52, 62, 88] };
-        GUNNER.forEach(function (row, y) {
-            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, y, 1, 1, cols[row[x]]);
+        var base = hurt ? T.pal.hurt[0] : mix(T.primary, BLACK, 0.22);
+        var c = { B: base, L: mix(base, WHITE, 0.28), D: mix(base, BLACK, 0.35), F: mix(base, BLACK, 0.62) };
+        var v = JEEP, back = pixLayer(v.w, v.h), f = pixLayer(v.w, v.h), p = pixLayer(16, 22), y;
+        back.r(6, 10, 6, 10, J_TYRE); back.r(52, 10, 6, 10, J_TYRE);
+        back.r(14, 2, 2, 12, J_METAL); back.r(48, 2, 2, 12, J_METAL); back.r(14, 2, 36, 2, J_METAL);
+        back.r(14, 2, 36, 1, mix(J_METAL, WHITE, 0.3));
+        back.r(16, 4, 32, 9, J_GLASS, 0.6);
+        back.line(20, 12, 27, 5, WHITE); back.line(23, 12, 30, 5, WHITE);
+        for (y = 12; y < 30; y++) {
+            var t = (y - 12) / 18, l = Math.round(11 - 6 * t), r = Math.round(52 + 6 * t);
+            back.r(l, y, r - l + 1, 1, c.B);
+            if (y >= 14) { back.r(l + 2, y, 1, 1, c.D); back.r(r - 2, y, 1, 1, c.D); back.r(l + 3, y, r - l - 5, 1, c.F); }
+        }
+        back.r(11, 12, 42, 1, c.L); back.r(13, 13, 38, 1, c.D);
+        [17, 38].forEach(function (sx) {
+            back.r(sx, 10, 9, 10, J_SEAT); back.r(sx, 10, 9, 1, mix(J_SEAT, WHITE, 0.25));
+            back.r(sx + 4, 12, 1, 7, mix(J_SEAT, BLACK, 0.3));
         });
-        p.r(1, 8, 1, 4, mix(shirt, BLACK, 0.25)); p.r(10, 8, 1, 4, mix(shirt, BLACK, 0.25));
-        return (cache[key] = { back: back.outline(), front: f.outline(), gunner: p.outline() });
+        back.r(9, 8, 2, 17, J_METAL); back.r(53, 8, 2, 17, J_METAL);
+        back.r(9, 8, 46, 2, J_METAL); back.r(9, 8, 46, 1, mix(J_METAL, WHITE, 0.3));
+        f.r(0, 27, 12, 3, [92, 96, 106]); f.r(52, 27, 12, 3, [92, 96, 106]);
+        f.r(0, 27, 12, 1, [130, 134, 144]); f.r(52, 27, 12, 1, [130, 134, 144]);
+        f.r(5, 30, 54, 11, c.B); f.r(5, 30, 54, 1, c.L); f.r(5, 40, 54, 1, c.D);
+        f.r(5, 31, 1, 9, c.D); f.r(58, 31, 1, 9, c.D);
+        f.r(12, 37, 40, 1, c.D);
+        f.r(7, 32, 3, 4, J_RED); f.r(7, 32, 1, 1, [255, 160, 150]);
+        f.r(54, 32, 3, 4, J_RED); f.r(54, 32, 1, 1, [255, 160, 150]);
+        f.d(32, 34.5, 6.2, J_TYRE); f.d(32, 34.5, 3.6, J_GOLD); f.d(32, 34.5, 1.6, [60, 50, 40]);
+        f.r(1, 41, 62, 3, [150, 156, 166]); f.r(1, 41, 62, 1, [196, 200, 208]); f.r(1, 43, 62, 1, [96, 100, 110]);
+        f.r(1, 41, 3, 3, [40, 40, 46]); f.r(60, 41, 3, 3, [40, 40, 46]);
+        f.r(28, 42, 8, 2, [226, 214, 140]);
+        var shirt = T.primary, cols = { H: [66, 46, 34], S: [241, 194, 150], B: shirt, P: [52, 62, 88] };
+        GUNNER.forEach(function (row, gy) {
+            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, gy, 1, 1, cols[row[x]]);
+        });
+        p.r(0, 11, 1, 3, mix(shirt, BLACK, 0.25)); p.r(15, 11, 1, 3, mix(shirt, BLACK, 0.25));
+        p.r(7, 12, 2, 5, mix(shirt, BLACK, 0.12));
+        p.r(4, 1, 3, 1, [92, 66, 48]); p.r(3, 2, 2, 1, [92, 66, 48]);
+        var stage = document.createElement('canvas');
+        stage.width = v.w; stage.height = v.h + v.top;
+        return (cache[key] = { back: back.outline(), front: f.outline(), gunner: p.outline(), stage: stage });
     }
 
     // ── Type Shooter: the cart rolls up the corridor and smashes the glass ──
@@ -812,7 +843,7 @@
         };
         var W = 0, H = 0, ps = 2, dpr = 1, font = 'monospace';
         var horizonY = 0, groundY = 0, rowStep = 0, spreadX = 0, nearH = 0;
-        var cannonX = 0, cannonW = 36, cannonH = 22, GUN_LEN = 13;
+        var cannonX = 0, cannonW = 56, cannonH = 36;
         var cam = 0, clock = 0, lastWz = 0, lastRow = -1;
         var shapes = [], shots = [], bits = [], rings = [];
         var target = null, aim = 0, recoil = 0, flash = 0, nextKey = 0;
@@ -830,8 +861,9 @@
         function bob(sh) { return Math.sin(clock * 0.0017 + sh.phase) * shapeH(sh.z) * 0.07; }
         function shapeCY(sh) { return rowY(sh.z, sh.row) - shapeH(sh.z) * 0.6 + bob(sh); }
         function shapeAlpha(sh) { return fadeOf(sh.z) * Math.min(1, (clock - sh.born) / FADE_IN_MS); }
-        function pivotY() { return H - 2 - JEEP.h + JEEP.piv[1]; }
-        function pivotX() { return cannonX - Math.round(JEEP.w / 2) + JEEP.piv[0] + 1; }
+        // The gun's pivot in the scene (the jeep is scaled in small previews).
+        function pivotY() { var b = jeepBox(); return b.y + (JEEP.top + JEEP.piv[1]) * b.s; }
+        function pivotX() { var b = jeepBox(); return b.x + JEEP.piv[0] * b.s; }
 
         function layout(w, h, info) {
             W = w; H = h; ps = info.ps; dpr = info.dpr; font = info.font;
@@ -943,7 +975,7 @@
             if (target && stalled && target.typed >= Math.max(1, target.word.length - 2)) target = null;
             if (target && clock >= nextKey) {
                 target.typed++;
-                var mx = pivotX() + Math.sin(aim) * GUN_LEN, my = pivotY() - Math.cos(aim) * GUN_LEN;
+                var gl = JEEP.gun * jeepScale(), mx = pivotX() + Math.sin(aim) * gl, my = pivotY() - Math.cos(aim) * gl;
                 var final = target.typed >= target.word.length;
                 shots.push({ t: clock, sx: mx, sy: my, shape: target, final: final });
                 recoil = 1;
@@ -1112,53 +1144,67 @@
             }
             g.globalAlpha = 1;
         }
-        function drawTyre(g, x, y) {
-            g.fillStyle = css(J_TYRE);
-            g.fillRect(x + 1, y, 5, 1);
-            g.fillRect(x, y + 1, 7, 7);
-            g.fillStyle = css(mix(J_TYRE, WHITE, 0.22));
-            var off = ((cam * TREAD_SPEED) % 3 + 3) % 3;
-            for (var ty = 3 - off; ty < 7; ty += 3) g.fillRect(x + 1, y + Math.round(ty), 5, 1);
+        function drawTyre(j, x, y) {
+            j.fillStyle = css(J_TYRE);
+            j.fillRect(x + 1, y, 8, 1);
+            j.fillRect(x, y + 1, 10, 14);
+            j.fillRect(x + 1, y + 15, 8, 1);
+            j.fillStyle = css(mix(J_TYRE, WHITE, 0.2));
+            var off = ((cam * TREAD_SPEED) % 4 + 4) % 4;
+            for (var ty = 4 - off; ty < 15; ty += 4) { j.fillRect(x + 1, y + Math.round(ty), 3, 1); j.fillRect(x + 6, y + Math.round(ty) + 1, 3, 1); }
         }
-        // The jeep with the gunner holding the gun on its post.
+        // The jeep is drawn at its own size into a small canvas, then scaled
+        // into the scene (smaller in the little card previews).
+        function jeepScale() { return Math.min(1, W / 170); }
+        function jeepBox() {
+            var s = jeepScale(), w = JEEP.w * s, h = (JEEP.h + JEEP.top) * s;
+            return { s: s, x: cannonX - w / 2, y: H - 2 - h, w: w, h: h };
+        }
         function drawCannon(g) {
             var hurt = clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
-            var sp = jeepSprites(hurt), v = JEEP;
-            var x0 = cannonX - Math.round(v.w / 2), y0 = H - 2 - v.h;
-            drawTyre(g, x0, y0 + 12); drawTyre(g, x0 + 27, y0 + 12);
-            g.drawImage(sp.back, x0, y0);
-            g.drawImage(sp.gunner, x0 + v.charX, y0 + v.charY);
-            var px = x0 + v.piv[0], py = y0 + v.piv[1], gun = [70, 74, 86];
-            g.fillStyle = css(mix(gun, BLACK, 0.3));
-            g.fillRect(px, py, 2, y0 + v.mount - py);
-            var len = GUN_LEN * (1 - recoil * 0.25), ux = Math.sin(aim), uy = -Math.cos(aim), i, t, w;
-            g.fillStyle = css(J_OUTLINE);
-            for (i = 0; i <= len; i++) { t = i / len; w = Math.round(4 - 2 * t) + 2; g.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w); }
-            g.fillStyle = css(gun);
-            for (i = 0; i <= len; i++) { t = i / len; w = Math.round(4 - 2 * t); g.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w); }
-            g.fillStyle = css(mix(gun, WHITE, 0.4));
-            for (i = 2; i < len - 1; i += 2) g.fillRect(Math.round(px + 1 + ux * i), Math.round(py + uy * i), 1, 1);
-            g.fillStyle = css([96, 100, 60]);
-            g.fillRect(px - 3, py, 3, 3);
-            var mx = px + 1 + ux * len, my = py + uy * len;
+            var sp = jeepSprites(hurt), v = JEEP, st = sp.stage, j = st.getContext('2d');
+            j.clearRect(0, 0, st.width, st.height);
+            var y0 = v.top;
+            drawTyre(j, 1, y0 + 31); drawTyre(j, 53, y0 + 31);
+            j.drawImage(sp.back, 0, y0);
+            var px = v.piv[0], py = y0 + v.piv[1], ux = Math.sin(aim), uy = -Math.cos(aim), i, t, w;
+            j.fillStyle = css(J_OUTLINE);
+            j.fillRect(px - 2, py, 4, y0 + v.mount - py);
+            j.fillStyle = css([90, 94, 106]);
+            j.fillRect(px - 1, py, 2, y0 + v.mount - py);
+            var len = v.gun * (1 - recoil * 0.25), gun = [70, 74, 86];
+            j.fillStyle = css(J_OUTLINE);
+            for (i = 0; i <= len; i++) { t = i / len; w = Math.round(5 - 2 * t) + 2; j.fillRect(Math.round(px + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w); }
+            j.fillStyle = css(gun);
+            for (i = 0; i <= len; i++) { t = i / len; w = Math.round(5 - 2 * t); j.fillRect(Math.round(px + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w); }
+            j.fillStyle = css(mix(gun, WHITE, 0.4));
+            for (i = 3; i < len - 1; i += 2) j.fillRect(Math.round(px + ux * i), Math.round(py + uy * i), 1, 1);
+            j.fillStyle = css(J_OUTLINE); j.fillRect(px - 4, py - 2, 8, 6);
+            j.fillStyle = css(mix(gun, BLACK, 0.15)); j.fillRect(px - 3, py - 1, 6, 4);
+            j.fillStyle = css(mix(gun, WHITE, 0.25)); j.fillRect(px - 3, py - 1, 6, 1);
+            j.fillStyle = css([96, 100, 60]); j.fillRect(px - 7, py, 3, 4);
+            var mx = px + ux * len, my = py + uy * len;
             if (clock < flash) {
-                g.fillStyle = 'rgb(255,236,150)';
-                g.fillRect(Math.round(mx) - 1, Math.round(my) - 1, 3, 3);
-                g.fillRect(Math.round(mx + ux * 3), Math.round(my + uy * 3), 1, 1);
-                g.fillRect(Math.round(mx - uy * 2), Math.round(my + ux * 2), 1, 1);
-                g.fillRect(Math.round(mx + uy * 2), Math.round(my - ux * 2), 1, 1);
+                j.fillStyle = 'rgb(255,236,150)';
+                j.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 5, 5);
+                j.fillRect(Math.round(mx + ux * 5), Math.round(my + uy * 5), 2, 2);
+                j.fillRect(Math.round(mx - uy * 4), Math.round(my + ux * 4), 1, 1);
+                j.fillRect(Math.round(mx + uy * 4), Math.round(my - ux * 4), 1, 1);
             }
-            var sleeve = css(mix(T.primary, BLACK, 0.25)), skin = 'rgb(241,194,150)';
-            var sx = x0 + v.charX, sy = y0 + v.charY + 8;
-            var hands = [[px, py + 1], [px + 1 + ux * 5, py + uy * 5]];
-            [[sx + 10, sy], [sx + 1, sy]].forEach(function (s, k) {
+            j.drawImage(sp.gunner, v.charX, y0 + v.charY);
+            var gx = v.charX, gy = y0 + v.charY + 11, sleeve = css(mix(T.primary, BLACK, 0.25));
+            var hands = [[px - 4 - Math.round(ux), py + 3], [px + 1 - Math.round(ux), py + 3]];
+            [[gx + 1, gy], [gx + 13, gy]].forEach(function (s, k) {
                 var hx = hands[k][0], hy = hands[k][1], n = Math.max(1, Math.ceil(Math.max(Math.abs(hx - s[0]), Math.abs(hy - s[1]))));
-                g.fillStyle = sleeve;
-                for (var j = 0; j < n; j++) g.fillRect(Math.round(s[0] + (hx - s[0]) * j / n), Math.round(s[1] + (hy - s[1]) * j / n), 2, 2);
-                g.fillStyle = skin;
-                g.fillRect(Math.round(hx), Math.round(hy), 2, 2);
+                j.fillStyle = sleeve;
+                for (var q = 0; q < n; q++) j.fillRect(Math.round(s[0] + (hx - s[0]) * q / n), Math.round(s[1] + (hy - s[1]) * q / n), 2, 2);
+                j.fillStyle = 'rgb(241,194,150)';
+                j.fillRect(Math.round(hx), Math.round(hy), 2, 2);
             });
-            g.drawImage(sp.front, x0, y0);
+            j.drawImage(sp.front, 0, y0);
+            var b = jeepBox();
+            g.imageSmoothingEnabled = false;
+            g.drawImage(st, Math.round(b.x), Math.round(b.y), Math.round(b.w), Math.round(b.h));
         }
         function drawShots(g) {
             for (var i = 0; i < shots.length; i++) {

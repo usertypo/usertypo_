@@ -200,8 +200,11 @@ Type Bomb character, from the back, in your theme colour; orange for the
 rival) standing in it and holding a gun on a post. The gun turns to its target
 and fires one round per correct letter; the shapes break as before.
 
-- Jeep on most maps (roll bar, spare tyre, tail lights, tyres whose tread
-  rolls); a submarine on the Coral reef (round stern, fins, spinning
+- Jeep on most maps, seen from behind and a little above as if following it
+  up the road (64x48 pixels): tailgate with a spare tyre, bumper, big rear
+  tyres whose tread rolls, the open tub with seats, a roll bar and a
+  windshield. Its body is the theme primary (darkened); the gunner stands in
+  the back holding the two grips of a gun on a post. A submarine on the Coral reef (round stern, fins, spinning
   propeller, the gunner in a brass diving helmet in the hatch); a hover ship on
   the Space station (thrusters, a glass space helmet). The vehicle changes
   halfway through the map crossfade, with a puff.
@@ -215,7 +218,8 @@ and fires one round per correct letter; the shapes break as before.
   ship; it revs while you roll and stops when you pause, leave or switch tabs.
   Both follow the site's sound setting.
 - The hub and rules previews (`minigames/src/previews.js`) show the jeep
-  and gunner too, without damage or the other vehicles.
+  and gunner too, without damage or the other vehicles, scaled down in the
+  small card previews.
 - Sprites are built once per vehicle, colour and damage (`vehSprites`); the
   gun, arms, tyres, propeller, thrusters and smoke are drawn live.
 
