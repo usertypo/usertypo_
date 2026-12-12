@@ -11,8 +11,16 @@
  *   4 Neon city          9 Jungle ruins
  *   5 Coral reef        10 Space station
  *
- * Each map has three layers, all drawn on the game's low-resolution canvas so
- * they come out as crisp pixels:
+ * The maps are a layer over the site's own background (theme colour or image),
+ * on a fixed canvas behind the whole page, lined up with the game field. They
+ * are recoloured from the theme: every colour is mapped by its brightness onto
+ * a ramp from the theme background to the theme text, keeping a little of its
+ * own colour (KEEP). Sky and floor are partly see-through, so on a black theme
+ * a forest is mostly black with grey-green trees, and an image background
+ * still shows through.
+ *
+ * Each map has three layers, all drawn at the game's low resolution so they
+ * come out as crisp pixels:
  *   - the sky (or a cave ceiling) with far hills, skylines and so on, painted
  *     once per size into its own canvas;
  *   - the floor, worked out per pixel each frame from the world position under
@@ -32,9 +40,11 @@
  * moment after a level starts, so changing level doesn't stall.
  *
  * API: window.usertypoShooterMaps.create() returns a renderer:
- *   resize({ W, H, horizonY, groundY, spreadX, depth })
+ *   theme({ bg, text })     theme colours ([r, g, b]); rebuilds what depends on them
+ *   place({ W, H, cx, horizonY, groundY, spreadX, depth })   the canvas size
+ *                           and where the track is on it (cheap; call per frame)
  *   level(n, now)           pick level n's map (crossfades if it changed)
- *   back(ctx, cam, now)     sky and floor (call first, outside any shake)
+ *   back(ctx, cam, now)     sky and floor
  *   props(ctx, cam, zFrom, zTo)   props with zTo < z <= zFrom, far to near
  *   front(ctx, now)         particles
  *   gateCss()               the gates' colour for this map
@@ -51,6 +61,9 @@
     var PROP_STEP = 0.11;       // world units between prop slots (each side)
     var PROP_FAR = 2.4;
     var FOG_FROM = 0.25, FOG_TO = 1.7;
+    var KEEP = 0.28;            // how much of a map's own colour survives the theme
+    var SKY_A = 0.85, FLOOR_A = 0.45, PART_A = 0.8;
+    var WIDE = 1.4;             // props reach this much farther out (the backdrop is wider than the field)
     var BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(function (v) { return (v + 0.5) / 16; });
 
     // ── Small helpers ──
@@ -58,6 +71,33 @@
     function mix(a, b, t) { return [Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), Math.round(a[2] + (b[2] - a[2]) * t)]; }
     function css(c, a) { return a == null ? 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')' : 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
     function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+    // ── Theme colouring ──
+    var TH = { bg: [0, 0, 0], text: [200, 200, 200] }, themeSig = '', tintCache = new Map(), inkCache = {};
+    function tint(c) {
+        var l = clamp((0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 * 1.15, 0, 1);
+        return mix(mix(TH.bg, TH.text, l), c, KEEP);
+    }
+    function tintPacked(c, alpha) {
+        var a = c >>> 24;
+        if (!a) return 0;
+        var key = (c & 0xffffff) * 256 + Math.round(a * alpha);
+        var out = tintCache.get(key);
+        if (out === undefined) {
+            out = P(tint([c & 255, (c >>> 8) & 255, (c >>> 16) & 255]), Math.round(a * alpha));
+            tintCache.set(key, out);
+        }
+        return out;
+    }
+    // A particle colour ('rgb(r,g,b)') in theme colours.
+    function ink(str) {
+        var out = inkCache[str];
+        if (!out) {
+            var m = str.match(/\d+/g).map(Number);
+            out = inkCache[str] = css(tint(m));
+        }
+        return out;
+    }
     function hash(x, y, s) {
         var n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0;
         n = Math.imul(n ^ (n >>> 13), 1274126177);
@@ -143,16 +183,19 @@
         }
         return this;
     };
-    Px.prototype.canvas = function (flip) {
+    // To a canvas in theme colours (alpha: how see-through; topFade: fade the
+    // top part out, so the sky is faint behind the header).
+    Px.prototype.canvas = function (flip, alpha, topFade) {
         var cv = document.createElement('canvas');
         cv.width = this.w;
         cv.height = this.h;
-        var data = this.d;
-        if (flip) {
-            data = new Uint32Array(this.w * this.h);
-            for (var y = 0; y < this.h; y++) for (var x = 0; x < this.w; x++) data[y * this.w + x] = this.d[y * this.w + this.w - 1 - x];
+        var w = this.w, data = new Uint32Array(w * this.h);
+        for (var y = 0; y < this.h; y++) {
+            var a = (alpha == null ? 1 : alpha) * (topFade ? clamp(0.15 + (y / this.h) * 1.4, 0.15, 1) : 1);
+            a = Math.round(a * 16) / 16;      // a few alpha steps keep the tint cache small
+            for (var x = 0; x < w; x++) data[y * w + x] = tintPacked(this.d[y * w + (flip ? w - 1 - x : x)], a);
         }
-        cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer.slice(0)), this.w, this.h), 0, 0);
+        cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer), w, this.h), 0, 0);
         return cv;
     };
     // Sky: a vertical gradient through the stops, in dithered steps.
@@ -264,8 +307,6 @@
     var MAPS = [
         {
             name: 'Meadow',
-            sky: [[0, [36, 48, 104]], [0.45, [92, 90, 156]], [0.78, [226, 146, 134]], [1, [250, 198, 150]]],
-            fog: [96, 128, 98],
             gate: [240, 220, 170],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h;
@@ -308,7 +349,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // pollen drifting in the light
-                g.fillStyle = 'rgb(255,236,160)';
+                g.fillStyle = ink('rgb(255,236,160)');
                 for (var i = 0; i < 36; i++) {
                     var x = (hash(i, 1, 1) * W + t * 0.006 * (0.5 + hash(i, 2, 1)) + Math.sin(t * 0.001 + i) * 6) % W;
                     var y = (hash(i, 3, 1) * H * 0.9 + Math.sin(t * 0.0013 + i * 2) * 8);
@@ -319,8 +360,6 @@
         },
         {
             name: 'Desert canyon',
-            sky: [[0, [60, 40, 92]], [0.45, [186, 88, 74]], [0.82, [240, 166, 92]], [1, [250, 206, 132]]],
-            fog: [214, 156, 104],
             gate: [255, 220, 150],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, i;
@@ -372,7 +411,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // blowing sand
-                g.fillStyle = 'rgb(250,220,170)';
+                g.fillStyle = ink('rgb(250,220,170)');
                 for (var i = 0; i < 40; i++) {
                     var sp = 0.05 + hash(i, 1, 2) * 0.08;
                     var x = (hash(i, 2, 2) * W + t * sp) % (W + 20) - 10;
@@ -384,8 +423,6 @@
         },
         {
             name: 'Snowy pines',
-            sky: [[0, [8, 12, 34]], [0.6, [20, 40, 80]], [1, [44, 72, 112]]],
-            fog: [96, 118, 160],
             gate: [190, 230, 255],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, y;
@@ -441,7 +478,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // snowfall
-                g.fillStyle = 'rgb(245,250,255)';
+                g.fillStyle = ink('rgb(245,250,255)');
                 for (var i = 0; i < 80; i++) {
                     var sp = 0.012 + hash(i, 1, 3) * 0.02;
                     var x = ((hash(i, 2, 3) * W + Math.sin(t * 0.001 + i) * 5 + t * 0.004) % W + W) % W;
@@ -454,8 +491,6 @@
         },
         {
             name: 'Neon city',
-            sky: [[0, [10, 6, 30]], [0.55, [48, 16, 80]], [0.88, [166, 40, 120]], [1, [226, 80, 140]]],
-            fog: [44, 18, 64],
             gate: [255, 80, 200],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, y;
@@ -523,7 +558,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // rain
-                g.fillStyle = 'rgb(170,190,255)';
+                g.fillStyle = ink('rgb(170,190,255)');
                 for (var i = 0; i < 70; i++) {
                     var sp = 0.25 + hash(i, 1, 4) * 0.15;
                     var y = (hash(i, 3, 4) * H + t * sp) % H;
@@ -535,8 +570,6 @@
         },
         {
             name: 'Coral reef',
-            sky: [[0, [30, 130, 160]], [0.5, [16, 80, 128]], [1, [10, 44, 84]]],
-            fog: [18, 60, 96],
             gate: [150, 255, 230],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, y;
@@ -600,7 +633,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // bubbles
-                g.fillStyle = 'rgb(200,245,255)';
+                g.fillStyle = ink('rgb(200,245,255)');
                 for (var i = 0; i < 34; i++) {
                     var sp = 0.02 + hash(i, 1, 5) * 0.03;
                     var y = H - (hash(i, 3, 5) * H + t * sp) % H;
@@ -614,8 +647,6 @@
         },
         {
             name: 'Volcano',
-            sky: [[0, [20, 8, 12]], [0.5, [72, 20, 20]], [0.85, [150, 50, 26]], [1, [110, 40, 30]]],
-            fog: [70, 32, 28],
             gate: [255, 150, 60],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, y, i;
@@ -688,7 +719,7 @@
                     var sp = 0.02 + hash(i, 1, 6) * 0.03;
                     var y = H - (hash(i, 3, 6) * H + t * sp) % H;
                     var x = hash(i, 2, 6) * W + Math.sin(t * 0.002 + i * 1.7) * 6;
-                    g.fillStyle = hash(i, 4, 6) < 0.5 ? 'rgb(255,200,90)' : 'rgb(255,110,40)';
+                    g.fillStyle = hash(i, 4, 6) < 0.5 ? ink('rgb(255,200,90)') : ink('rgb(255,110,40)');
                     g.globalAlpha = a * (0.4 + 0.5 * Math.max(0, Math.sin(t * 0.01 + i)));
                     g.fillRect(Math.round(x), Math.round(y), 1, 1);
                 }
@@ -696,8 +727,6 @@
         },
         {
             name: 'Crystal cave',
-            sky: [[0, [10, 6, 20]], [0.7, [26, 18, 44]], [1, [44, 32, 66]]],
-            fog: [46, 34, 70],
             gate: [140, 230, 255],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, i;
@@ -769,7 +798,7 @@
                     var y = hash(i, 3, 7) * H + Math.cos(t * 0.0009 + i * 1.3) * 8;
                     var tw = Math.sin(t * 0.004 + i * 2.1);
                     if (tw < 0.2) continue;
-                    g.fillStyle = hash(i, 4, 7) < 0.5 ? 'rgb(150,235,255)' : 'rgb(240,170,255)';
+                    g.fillStyle = hash(i, 4, 7) < 0.5 ? ink('rgb(150,235,255)') : ink('rgb(240,170,255)');
                     g.globalAlpha = a * tw;
                     g.fillRect(Math.round(x), Math.round(y), 1, 1);
                     if (tw > 0.85) { g.fillRect(Math.round(x) - 1, Math.round(y), 3, 1); g.fillRect(Math.round(x), Math.round(y) - 1, 1, 3); }
@@ -778,8 +807,6 @@
         },
         {
             name: 'Blossom garden',
-            sky: [[0, [40, 30, 80]], [0.5, [118, 70, 128]], [0.85, [236, 150, 160]], [1, [250, 190, 170]]],
-            fog: [70, 96, 80],
             gate: [255, 190, 215],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, y;
@@ -832,7 +859,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // falling petals
-                g.fillStyle = 'rgb(255,190,215)';
+                g.fillStyle = ink('rgb(255,190,215)');
                 for (var i = 0; i < 44; i++) {
                     var sp = 0.012 + hash(i, 1, 8) * 0.014;
                     var y = (hash(i, 3, 8) * H + t * sp) % H;
@@ -844,8 +871,6 @@
         },
         {
             name: 'Jungle ruins',
-            sky: [[0, [40, 60, 62]], [0.6, [104, 126, 116]], [1, [150, 164, 140]]],
-            fog: [58, 86, 62],
             gate: [220, 210, 160],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, i;
@@ -901,7 +926,7 @@
                     var y = H * (0.35 + hash(i, 3, 9) * 0.6) + Math.cos(t * 0.0011 + i) * 10;
                     var on = Math.sin(t * 0.003 + i * 1.9);
                     if (on < 0) continue;
-                    g.fillStyle = 'rgb(220,255,120)';
+                    g.fillStyle = ink('rgb(220,255,120)');
                     g.globalAlpha = a * on;
                     g.fillRect(Math.round(x), Math.round(y), 1, 1);
                     g.globalAlpha = a * on * 0.3;
@@ -911,8 +936,6 @@
         },
         {
             name: 'Space station',
-            sky: [[0, [2, 2, 10]], [0.6, [10, 8, 30]], [1, [26, 16, 52]]],
-            fog: [32, 30, 54],
             gate: [100, 230, 255],
             paintSky: function (s, r) {
                 var w = s.w, h = s.h, x, y, i;
@@ -1004,7 +1027,7 @@
                 return out;
             },
             particles: function (g, t, W, H, a) {      // stars streaking past
-                g.fillStyle = 'rgb(220,235,255)';
+                g.fillStyle = ink('rgb(220,235,255)');
                 var cx = W / 2, cy = H * 0.3;
                 for (var i = 0; i < 40; i++) {
                     var ang = hash(i, 1, 10) * Math.PI * 2, life = (hash(i, 2, 10) + t * 0.00035 * (0.6 + hash(i, 3, 10))) % 1;
@@ -1018,81 +1041,93 @@
         },
     ];
 
-    // ── One built map: sprites (any size), and sky/floor canvases for the current size ──
-    function build(index, geo) {
+    // ── One built map: sprites (any size), and sky/floor canvases for the current size and theme ──
+    function build(index) {
         var def = MAPS[index], r = rng(1000 + index * 7919);
         var props = def.props(r).map(function (p) {
-            return { a: p.spr.canvas(false), b: p.spr.canvas(true), ar: p.spr.w / p.spr.h, h: p.h, u0: p.u0, u1: p.u1, w: p.w };
+            return { spr: p.spr, a: null, b: null, ar: p.spr.w / p.spr.h, h: p.h, u0: p.u0, u1: p.u1 + WIDE, w: p.w };
         });
         var total = 0;
         props.forEach(function (p) { total += p.w; });
-        var pal = new Uint32Array(64), fog = def.fog;
-        for (var lv = 0; lv < 4; lv++) for (var k = 0; k < 16; k++) pal[lv * 16 + k] = P(mix(def.pal[k] || fog, fog, lv / 3));
-        var m = { def: def, index: index, props: props, total: total, pal: pal, sky: null, skyW: 0, skyH: 0, floorCv: null, fimg: null, f32: null, lastCam: NaN, lastT: 0, gate: def.gate };
-        prepare(m, geo);
-        return m;
+        return { def: def, index: index, props: props, total: total, pal: new Uint32Array(64), sig: '', sky: null, skyW: 0, skyH: 0,
+            floorCv: null, fctx: null, fimg: null, f32: null, lastCam: NaN, lastT: 0, lastTop: NaN, gate: def.gate, gateTint: def.gate };
     }
+    // Make what depends on the theme and the canvas size.
     function prepare(m, geo) {
-        if (!geo) return;
-        var sh = geo.horizonY + 1, rows = geo.H - sh;
-        if (!m.sky || m.skyW !== geo.W || m.skyH !== sh) {
+        if (m.sig !== themeSig) {
+            m.sig = themeSig;
+            m.props.forEach(function (p) { p.a = p.spr.canvas(false); p.b = p.spr.canvas(true); });
+            for (var lv = 0; lv < 4; lv++) for (var k = 0; k < 16; k++) {
+                m.pal[lv * 16 + k] = P(tint(m.def.pal[k] || [0, 0, 0]), Math.round(255 * FLOOR_A * (1 - lv / 3)));
+            }
+            m.gateTint = tint(m.gate);
+            m.sky = null;
+            m.lastCam = NaN;
+        }
+        // The sky sits on the horizon; repaint it when the horizon moved a lot (resize, scrolling).
+        var sh = Math.max(8, Math.round(geo.horizonY) + 1);
+        if (!m.sky || m.skyW !== geo.W || Math.abs(m.skyH - sh) > 24) {
             var s = new Px(geo.W, sh);
-            s.grad(m.def.sky);
-            m.def.paintSky(s, rng(5000 + m.index * 104729));
-            m.sky = s.canvas(false);
+            m.def.paintSky(s, rng(5000 + m.index * 104729), geo.cx);
+            m.sky = s.canvas(false, SKY_A, true);
             m.skyW = geo.W;
             m.skyH = sh;
         }
-        if (!m.floorCv || m.floorCv.width !== geo.W || m.floorCv.height !== rows) {
+        if (!m.floorCv || m.floorCv.width !== geo.W || m.floorCv.height !== geo.H) {
             m.floorCv = document.createElement('canvas');
             m.floorCv.width = geo.W;
-            m.floorCv.height = Math.max(1, rows);
+            m.floorCv.height = geo.H;
             m.fctx = m.floorCv.getContext('2d');
-            m.fimg = m.fctx.createImageData(geo.W, Math.max(1, rows));
+            m.fimg = m.fctx.createImageData(geo.W, geo.H);
             m.f32 = new Uint32Array(m.fimg.data.buffer);
             m.lastCam = NaN;
         }
     }
 
     function create() {
-        var geo = null, built = {}, cur = null, prev = null, fadeAt = 0, fadeK = 1, wantIdx = -1, prefetchTimer = 0;
+        var geo = null, built = {}, cur = null, prev = null, fadeAt = 0, fadeK = 1, prefetchTimer = 0;
 
         function persp(z) { return 1 / (1 + geo.depth * Math.max(z, -0.15)); }
         function get(i) {
-            if (!built[i]) built[i] = build(i, geo);
-            else prepare(built[i], geo);
+            if (!built[i]) built[i] = build(i);
             return built[i];
         }
         function indexFor(level) { return clamp((level | 0) - 1, 0, MAPS.length - 1); }
 
+        // The floor from the horizon down, per pixel; returns how many rows.
         function renderFloor(m, cam, t) {
-            var W = geo.W, top = geo.horizonY + 1, rows = m.floorCv.height;
-            if (!m.def.anim && m.lastCam === cam) return;
-            if (m.def.anim && m.lastCam === cam && t - m.lastT < 60) return;
+            var W = geo.W, top = Math.floor(geo.horizonY) + 1, rows = Math.max(0, geo.H - top);
+            var still = m.lastCam === cam && m.lastTop === top && m.lastW === W;
+            if (still && (!m.def.anim || t - m.lastT < 60)) return rows;
             m.lastCam = cam;
             m.lastT = t;
-            var out = m.f32, pal = m.pal, fl = m.def.floor, span = geo.groundY - geo.horizonY, half = W / 2, fogCol = pal[48];
+            m.lastTop = top;
+            m.lastW = W;
+            var out = m.f32, pal = m.pal, fl = m.def.floor, span = geo.groundY - geo.horizonY, cx = geo.cx;
             for (var y = 0; y < rows; y++) {
                 var p = (top + y + 0.5 - geo.horizonY) / span;
                 var z = Math.max(-0.15, (1 / p - 1) / geo.depth);
                 var fog = clamp((z - FOG_FROM) / (FOG_TO - FOG_FROM), 0, 1) * 3, row = y * W;
-                if (fog >= 3) { out.fill(fogCol, row, row + W); continue; }
+                if (fog >= 3) { out.fill(0, row, row + W); continue; }
                 var v = cam + z, inv = 1 / (geo.spreadX * p), b = (y & 3) << 2;
                 for (var x = 0; x < W; x++) {
                     var lv = (fog + BAYER[b + (x & 3)]) | 0;
-                    out[row + x] = pal[(lv > 3 ? 48 : lv * 16) + fl((x + 0.5 - half) * inv, v, z, t)];
+                    out[row + x] = lv > 2 ? 0 : pal[lv * 16 + fl((x + 0.5 - cx) * inv, v, z, t)];
                 }
             }
-            m.fctx.putImageData(m.fimg, 0, 0);
+            if (rows) m.fctx.putImageData(m.fimg, 0, 0, 0, 0, W, rows);
+            return rows;
         }
         function drawBack(g, m, cam, t, a) {
+            prepare(m, geo);
             g.globalAlpha = a;
-            g.drawImage(m.sky, 0, 0);
-            renderFloor(m, cam, t);
-            g.drawImage(m.floorCv, 0, geo.horizonY + 1);
+            g.drawImage(m.sky, 0, Math.round(geo.horizonY) + 1 - m.skyH);
+            var rows = renderFloor(m, cam, t), top = Math.floor(geo.horizonY) + 1;
+            if (rows) g.drawImage(m.floorCv, 0, 0, geo.W, rows, 0, top, geo.W, rows);
         }
         function drawProps(g, m, cam, zFrom, zTo, a) {
             if (!m.props.length || a <= 0) return;
+            prepare(m, geo);
             var seed = 777 + m.index * 31, iFar = Math.floor((cam + zFrom) / PROP_STEP), iNear = Math.ceil((cam + zTo) / PROP_STEP);
             for (var i = iFar; i >= iNear; i--) {
                 var z = i * PROP_STEP - cam;
@@ -1104,10 +1139,10 @@
                     var pick = hash(i, side + 5, seed) * m.total, pr = m.props[0];
                     for (var k = 0; k < m.props.length; k++) { pick -= m.props[k].w; if (pick < 0) { pr = m.props[k]; break; } }
                     var u = pr.u0 + hash(i, side + 9, seed) * (pr.u1 - pr.u0);
-                    var ht = pr.h * (0.8 + 0.4 * hash(i, side + 13, seed)) * geo.H * p;
+                    var ht = pr.h * (0.8 + 0.4 * hash(i, side + 13, seed)) * geo.fieldH * p;
                     if (ht < 1.5) continue;
-                    var wd = ht * pr.ar, x = geo.W / 2 + side * u * geo.spreadX * p;
-                    if (x + wd / 2 < 0 || x - wd / 2 > geo.W) continue;
+                    var wd = ht * pr.ar, x = geo.cx + side * u * geo.spreadX * p;
+                    if (x + wd / 2 < 0 || x - wd / 2 > geo.W || gy - ht > geo.H) continue;
                     g.globalAlpha = a * fade;
                     g.drawImage(hash(i, side + 17, seed) < 0.5 ? pr.a : pr.b, Math.round(x - wd / 2), Math.round(gy - ht), Math.max(1, Math.round(wd)), Math.round(ht));
                 }
@@ -1118,17 +1153,22 @@
             FAR: PROP_FAR,
             count: MAPS.length,
             name: function (level) { return MAPS[indexFor(level)].name; },
-            resize: function (g) {
-                geo = { W: g.W, H: g.H, horizonY: g.horizonY, groundY: g.groundY, spreadX: g.spreadX, depth: g.depth };
-                if (cur) prepare(cur, geo);
-                if (prev) prepare(prev, geo);
+            theme: function (t) {
+                var sig = String(t.bg) + '|' + String(t.text);
+                if (sig === themeSig) return;
+                TH = { bg: t.bg.slice(0, 3), text: t.text.slice(0, 3) };
+                themeSig = sig;
+                tintCache = new Map();
+                inkCache = {};
+            },
+            place: function (g) {
+                geo = { W: g.W, H: g.H, cx: g.cx, horizonY: g.horizonY, groundY: g.groundY, spreadX: g.spreadX, depth: g.depth,
+                    fieldH: g.fieldH || g.H };
             },
             level: function (level, now) {
                 if (!geo) return;
                 var idx = indexFor(level);
                 if (cur && idx === cur.index) return;
-                if (idx === wantIdx && cur) return;
-                wantIdx = idx;
                 var next = get(idx);
                 if (!cur) { cur = next; fadeK = 1; prev = null; }
                 else { prev = fadeK < 0.5 && prev ? prev : cur; cur = next; fadeAt = now; fadeK = 0; }
@@ -1138,33 +1178,33 @@
                     if (m !== cur && m !== prev && +k !== idx + 1) delete built[k];
                 });
                 clearTimeout(prefetchTimer);
-                if (idx + 1 < MAPS.length) prefetchTimer = setTimeout(function () { if (geo) get(idx + 1); }, 1500);
+                if (idx + 1 < MAPS.length) prefetchTimer = setTimeout(function () { if (geo) prepare(get(idx + 1), geo); }, 1500);
             },
             back: function (g, cam, now) {
-                if (!cur) return;
+                if (!cur || !geo) return;
                 if (prev) {
                     fadeK = clamp((now - fadeAt) / FADE_MS, 0, 1);
                     if (fadeK >= 1) prev = null;
                 }
-                if (prev) drawBack(g, prev, cam, now, 1);
+                if (prev) drawBack(g, prev, cam, now, 1 - fadeK);
                 drawBack(g, cur, cam, now, prev ? fadeK : 1);
                 g.globalAlpha = 1;
             },
             props: function (g, cam, zFrom, zTo) {
-                if (!cur) return;
+                if (!cur || !geo) return;
                 if (prev) drawProps(g, prev, cam, zFrom, zTo, 1 - fadeK);
                 drawProps(g, cur, cam, zFrom, zTo, prev ? fadeK : 1);
                 g.globalAlpha = 1;
             },
             front: function (g, now) {
                 if (!cur || !geo) return;
-                if (prev) prev.def.particles(g, now, geo.W, geo.H, 1 - fadeK);
-                cur.def.particles(g, now, geo.W, geo.H, prev ? fadeK : 1);
+                if (prev) prev.def.particles(g, now, geo.W, geo.H, (1 - fadeK) * PART_A);
+                cur.def.particles(g, now, geo.W, geo.H, (prev ? fadeK : 1) * PART_A);
                 g.globalAlpha = 1;
             },
             gateCss: function () {
                 if (!cur) return '#fff';
-                return css(prev ? mix(prev.gate, cur.gate, fadeK) : cur.gate);
+                return css(prev ? mix(prev.gateTint, cur.gateTint, fadeK) : cur.gateTint);
             },
             current: function () { return cur ? cur.index + 1 : 0; },
             destroy: function () {

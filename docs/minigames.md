@@ -166,17 +166,27 @@ use the same maps (2-player levels come from how far the carts have rolled).
 - A map is a sky (or cave ceiling) painted once per size, a floor worked out
   per pixel every frame from the world position under it (so it slides toward
   you as the cannon rolls), props beside the track, and a few particles (snow,
-  bubbles, embers...). Everything is drawn on the game's low-resolution canvas,
-  so it stays pixelated.
+  bubbles, embers...). It is drawn at the game's pixel size, so it stays
+  pixelated.
+- The map is a backdrop for the whole window: a fixed canvas (`.ts-bg`) behind
+  the header, page and footer, lined up with the game field every frame (the
+  track's vanishing point is the field's). The header, HUD and field stay where
+  they are. Only the game view shows it.
+- It is a layer over the site's own background, coloured by the theme: each
+  colour is mapped by brightness onto a ramp from `--theme-bg` to
+  `--theme-text`, keeping 28% of its own colour. The sky and floor are partly
+  see-through and the sky fades out toward the top, so on Abyss a forest is
+  black with grey-green trees, and a background image still shows through.
+  A theme change while playing is picked up within a second.
 - Nothing repeats: floor details and props come from hashes of their world
   position, not from a repeating tile or a fixed list. Each prop slot picks
   its prop, distance from the track, size and facing from its own hash.
 - A new level crossfades to the next map in place over 1.4 s. The next level's
   map is built a moment after a level starts, so the change doesn't stall.
-- Props and gates are drawn far to near together, so nearer ones cover farther
-  ones. Gates take the map's colour and fade out as they pass overhead.
-- Cost: about 1 to 2.5 ms a frame at a 380 by 200 pixel canvas (both maps are
-  drawn during a crossfade). A still camera skips the floor pass.
+- Gates take the map's colour and fade out as they pass overhead.
+- Cost: about 1 to 2.5 ms a frame at the window's pixel size (around 470 by
+  270); both maps are drawn during a crossfade. A still camera skips the
+  floor pass.
 - The hub background and the rules page preview (`previews.js`) don't use the
   maps.
 

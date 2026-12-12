@@ -33,6 +33,9 @@
  * Maps: each level from 1 to 10 has its own pixel-art scene (maps.js, loaded
  * with this file): sky, a floor that slides toward you as the cart rolls, and
  * props beside the track. A new level crossfades to the next map in place.
+ * The map is drawn on its own canvas (.ts-bg), fixed behind the whole page
+ * (header and footer included) and over the site background, at the field's
+ * pixel size and lined up with the field each frame. Only the game view shows it.
  */
 (function () {
     'use strict';
@@ -137,6 +140,10 @@
     position: relative; flex: 1 0 auto; display: flex; flex-direction: column;
     width: 100%; max-width: 96rem; margin: 0 auto; padding: 1rem 3rem 1.5rem; user-select: none;
 }
+.ts-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
+    image-rendering: pixelated; image-rendering: crisp-edges; }
+.ts-bg[hidden] { display: none; }
+.ts-page > .ts-top, .ts-page > .ts-view { position: relative; z-index: 1; }
 .ts-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.2rem 0 0.8rem; }
 .ts-title { display: flex; flex-direction: column; gap: 0.15rem; }
 .ts-back { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.72rem; font-weight: 600;
@@ -370,6 +377,7 @@
 }
 `;
     var MARKUP = `
+<canvas id="ts-bg" class="ts-bg" aria-hidden="true" hidden></canvas>
 <div class="ts-top">
     <div class="ts-title">
         <a href="/minigames" data-spa-link class="ts-back" id="ts-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span id="ts-back-label">Minigames</span></a>
@@ -529,6 +537,7 @@
         T.outline = css(T.bg, 0.85);
         T.ground = css(T.text);
         T.gate = css(mix(T.primary, T.text, 0.5));
+        if (maps) maps.theme({ bg: T.bg, text: T.text });
         T.tyre = css(mix(T.text, BLACK, 0.7));
         T.tread = css(mix(T.text, BLACK, 0.35));
         spriteCache = {};
@@ -980,6 +989,7 @@
     var cannonX = 0, cannonY = 0, wheelR = 0;
     var pctx = null, wctx = null;
     var maps = null;        // the level maps (maps.js), if it loaded
+    var bctx = null, bW = 0, bH = 0;   // the map backdrop canvas (whole window, low-res)
     var fontStack = 'monospace';
     var hurtSprite = null;
     var hurtUntil = 0, redUntil = 0;
@@ -1030,7 +1040,35 @@
         barrelLen = Math.round(cannonW * 0.62);
         barrelW = Math.max(3, Math.round(cannonW * 0.2));
         cannonSprite = null;
-        if (maps) maps.resize({ W: W, H: H, horizonY: horizonY, groundY: groundY, spreadX: spreadX, depth: DEPTH });
+        sizeBackdrop();
+    }
+    function sizeBackdrop() {
+        if (!el || !maps) return;
+        bW = Math.ceil(document.documentElement.clientWidth / PX);
+        bH = Math.ceil(window.innerHeight / PX);
+        if (el.bg.width !== bW) el.bg.width = bW;
+        if (el.bg.height !== bH) el.bg.height = bH;
+        bctx.imageSmoothingEnabled = false;
+    }
+    // The map behind the page, lined up with the field (which may have scrolled).
+    var themeCheckAt = 0, themeSig = '';
+    function drawBackdrop() {
+        // Pick up a theme change while playing (checked once a second).
+        if (clock >= themeCheckAt) {
+            themeCheckAt = clock + 1000;
+            var cs = getComputedStyle(document.documentElement);
+            var sig = cs.getPropertyValue('--theme-bg') + '|' + cs.getPropertyValue('--theme-text') + '|' + cs.getPropertyValue('--theme-primary');
+            if (themeSig && sig !== themeSig) readTheme();
+            themeSig = sig;
+        }
+        var r = el.field.getBoundingClientRect(), ox = r.left / PX, oy = r.top / PX;
+        maps.place({ W: bW, H: bH, cx: ox + W / 2, horizonY: oy + horizonY, groundY: oy + groundY,
+            spreadX: spreadX, depth: DEPTH, fieldH: H });
+        bctx.clearRect(0, 0, bW, bH);
+        maps.level(level, clock);
+        maps.back(bctx, cam, clock);
+        maps.props(bctx, cam, maps.FAR, -1);
+        maps.front(bctx, clock);
     }
 
     function buildCannon() {
@@ -1583,20 +1621,16 @@
         pctx.fillRect(gx0, gy0, th, gy1 - gy0);
         pctx.fillRect(gx1, gy0, th, gy1 - gy0);
     }
-    // With maps: props and gates far to near, so nearer ones cover farther ones.
+    // With maps: gates in the map's colour (the map itself is on the backdrop).
     function drawMapWorld() {
         var first = Math.ceil((cam - 0.12) / GATE_STEP);
         var last = Math.floor((cam + FADE_FAR) / GATE_STEP);
-        var zFrom = maps.FAR;
+        pctx.fillStyle = maps.gateCss();
         for (var i = last; i >= first; i--) {
             var z = i * GATE_STEP - cam;
-            maps.props(pctx, cam, zFrom, z);
-            pctx.fillStyle = maps.gateCss();
             // Gates fade out as they pass overhead, so the top bar doesn't sit across the sky.
-            drawGate(z, (0.2 + 0.4 * Math.min(1, nearness(z))) * fadeOf(z) * clamp((z + 0.05) / 0.3, 0, 1));
-            zFrom = z;
+            drawGate(z, (0.2 + 0.4 * Math.min(1, nearness(z))) * fadeOf(z) * clamp((z - 0.05) / 0.25, 0, 1));
         }
-        maps.props(pctx, cam, zFrom, -1);
         pctx.globalAlpha = 1;
     }
     function drawWorld() {
@@ -1873,17 +1907,13 @@
     function byDepth(a, b) { return b.z - a.z; }
     function draw() {
         pctx.clearRect(0, 0, W, H);
-        if (maps) {
-            maps.level(level, clock);
-            maps.back(pctx, cam, clock);
-        }
+        if (maps) drawBackdrop();
         var shaking = clock < shakeUntil;
         var shake = shaking ? Math.round((Math.random() - 0.5) * 4) : 0;
         var shakeY = shaking ? Math.round((Math.random() - 0.5) * 3) : 0;
         pctx.save();
         pctx.translate(shake, shakeY);
         drawWorld();
-        if (maps) maps.front(pctx, clock);
         shapes.sort(byDepth);
         for (var i = 0; i < shapes.length; i++) drawShape(shapes[i]);
         drawShots();
@@ -1980,6 +2010,7 @@
         if (window.usertypoPageScrollbar) setTimeout(function () { if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.refresh(); }, 60);
         el.intro.hidden = name !== 'intro';
         el.game.hidden = name !== 'game';
+        el.bg.hidden = name !== 'game' || !maps;
         el.stats.hidden = name !== 'stats';
         el.hudMid.hidden = name !== 'game';
         el.hudRight.hidden = name !== 'game';
@@ -3567,7 +3598,7 @@
             intro: q('ts-intro'), preview: q('ts-preview'), rules: q('ts-rules'), solo: q('ts-solo'), duoBtn: q('ts-duo'),
             duo: q('ts-duo-wrap'), goals: q('ts-goals'), open: q('ts-open'), friends: q('ts-friends'),
             game: q('ts-game'), stats: q('ts-stats'),
-            field: q('ts-field'), pixels: q('ts-pixels'), words: q('ts-words'),
+            field: q('ts-field'), pixels: q('ts-pixels'), words: q('ts-words'), bg: q('ts-bg'),
             banner: q('ts-banner'), hint: q('ts-hint'),
             hudMid: q('ts-hud-mid'), hudRight: q('ts-hud-right'),
             score: q('ts-score'), level: q('ts-level'), coins: q('ts-coins'), xp: q('ts-xp'), lives: q('ts-lives'),
@@ -3577,6 +3608,7 @@
         pctx = el.pixels.getContext('2d');
         wctx = el.words.getContext('2d');
         maps = window.usertypoShooterMaps ? window.usertypoShooterMaps.create() : null;
+        bctx = el.bg.getContext('2d');
         fontStack = getComputedStyle(el.score).fontFamily || 'monospace';
         readTheme();
         heartUrl = null;
@@ -3654,6 +3686,7 @@
         });
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });
         document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); }, { signal: signal });
+        window.addEventListener('resize', sizeBackdrop, { signal: signal });
         if (window.ResizeObserver) {
             resizeObs = new ResizeObserver(resize);
             resizeObs.observe(el.field);
@@ -3706,7 +3739,7 @@
         shots = [];
         target = null;
         el = null;
-        pctx = wctx = null;
+        pctx = wctx = bctx = null;
         if (maps) maps.destroy();
         maps = null;
     }
