@@ -141,7 +141,7 @@
     width: 100%; max-width: 96rem; margin: 0 auto; padding: 1rem 3rem 1.5rem; user-select: none;
 }
 .ts-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none;
-    image-rendering: pixelated; image-rendering: crisp-edges; }
+    image-rendering: pixelated; image-rendering: crisp-edges; background: var(--theme-bg, #000); }
 .ts-bg[hidden] { display: none; }
 .ts-page > .ts-top, .ts-page > .ts-view { position: relative; z-index: 1; }
 .ts-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding: 0.2rem 0 0.8rem; }
@@ -541,10 +541,7 @@
         T.tyre = css(mix(T.text, BLACK, 0.7));
         T.tread = css(mix(T.text, BLACK, 0.35));
         spriteCache = {};
-        cannonSprite = null;
-        hurtSprite = null;
-        oppSprite = null;
-        iceSprite = null;
+        vehCache = {};
     }
 
     // ── Pixel sprites, rasterised per size ──
@@ -832,7 +829,86 @@
         o.start(t);
         o.stop(t + dur + 0.02);
     }
-    function soundShot() { tone('square', 700, 260, 0.07, 0.05); }
+    // A burst of filtered noise: a rifle crack for the jeep, a muffled thud under
+    // water, a zap in space (that one is a tone). `quiet` for the rival's gun.
+    function soundShot(quiet) {
+        if (!ensureAudio()) return;
+        var k = 1 - (quiet ? 0.6 : 0), kind = vehKindNow;
+        if (kind === 'ship') {
+            tone('sawtooth', 1500 + Math.random() * 200, 260, 0.08, 0.035 * k);
+            tone('sine', 900, 120, 0.06, 0.03 * k);
+            return;
+        }
+        var t = audio.currentTime;
+        var src = audio.createBufferSource();
+        src.buffer = noise;
+        var bp = audio.createBiquadFilter();
+        bp.type = kind === 'sub' ? 'lowpass' : 'bandpass';
+        bp.frequency.value = kind === 'sub' ? 700 : 1500 + Math.random() * 600;
+        bp.Q.value = 0.8;
+        var g = audio.createGain();
+        g.gain.setValueAtTime((kind === 'sub' ? 0.22 : 0.16) * k, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + (kind === 'sub' ? 0.12 : 0.06));
+        src.connect(bp); bp.connect(g); g.connect(master);
+        src.start(t, Math.random() * 0.4, 0.13);
+        tone('sine', kind === 'sub' ? 160 : 150, 45, 0.07, 0.09 * k);
+    }
+
+    // The engine: a faint low hum while you play, revving while you roll.
+    // Jeep: chugging sawtooth; sub: a slow deep whoosh; ship: a hovering hum.
+    var engine = null;
+    function engineStop() {
+        if (!engine) return;
+        var e = engine;
+        engine = null;
+        try {
+            var t = e.ctx.currentTime;
+            e.out.gain.setTargetAtTime(0, t, 0.08);
+            setTimeout(function () { e.nodes.forEach(function (n) { try { if (n.stop) n.stop(); n.disconnect(); } catch (err) { /* gone */ } }); }, 400);
+        } catch (err) { /* gone */ }
+    }
+    function engineStart(kind) {
+        if (!ensureAudio()) return;
+        var t = audio.currentTime;
+        var out = audio.createGain();
+        out.gain.setValueAtTime(0, t);
+        out.gain.setTargetAtTime(1, t, 0.3);
+        var lp = audio.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = kind === 'ship' ? 900 : kind === 'sub' ? 170 : 260;
+        var body = audio.createGain();
+        body.gain.value = kind === 'ship' ? 0.018 : 0.045;
+        var base = kind === 'ship' ? 140 : kind === 'sub' ? 52 : 44;
+        var o1 = audio.createOscillator(), o2 = audio.createOscillator();
+        o1.type = kind === 'jeep' ? 'sawtooth' : kind === 'sub' ? 'sine' : 'triangle';
+        o2.type = o1.type;
+        o1.frequency.value = base;
+        o2.frequency.value = base * (kind === 'ship' ? 1.04 : 1.5);
+        // A wobble in the volume: the chug of the engine.
+        var lfo = audio.createOscillator(), lfoGain = audio.createGain();
+        lfo.type = kind === 'jeep' ? 'square' : 'sine';
+        lfo.frequency.value = kind === 'jeep' ? 11 : kind === 'sub' ? 1.3 : 5;
+        lfoGain.gain.value = body.gain.value * 0.4;
+        lfo.connect(lfoGain); lfoGain.connect(body.gain);
+        o1.connect(lp); o2.connect(lp); lp.connect(body); body.connect(out); out.connect(master);
+        o1.start(t); o2.start(t); lfo.start(t);
+        engine = { kind: kind, ctx: audio, out: out, o1: o1, o2: o2, lfo: lfo, base: base, rev: -1, nodes: [o1, o2, lfo, lfoGain, lp, body, out] };
+    }
+    function engineTick() {
+        var on = el && view === 'game' && !document.hidden && state !== 'paused' && state !== 'over' && state !== 'idle';
+        if (!on || !soundscape().clickSounds) { engineStop(); return; }
+        if (engine && engine.kind !== vehKindNow) engineStop();
+        if (!engine) engineStart(vehKindNow);
+        if (!engine) return;
+        var rev = state === 'run' || state === 'rewind' || state === 'reset' ? 1 : 0;
+        if (rev !== engine.rev) {
+            engine.rev = rev;
+            var t = audio.currentTime, f = engine.base * (rev ? 1.45 : 1);
+            engine.o1.frequency.setTargetAtTime(f, t, 0.25);
+            engine.o2.frequency.setTargetAtTime(f * (engine.kind === 'ship' ? 1.04 : 1.5), t, 0.25);
+            engine.lfo.frequency.setTargetAtTime((engine.kind === 'jeep' ? 11 : engine.kind === 'sub' ? 1.3 : 5) * (rev ? 1.6 : 1), t, 0.25);
+        }
+    }
     function soundChip() { tone('triangle', 2600 + Math.random() * 600, 1900, 0.05, 0.05, SHOT_MS / 1000); }
     function soundMiss() { tone('square', 140, 55, 0.22, 0.16); }
     function soundBoom() {
@@ -963,7 +1039,6 @@
     var match = null;       // the 2-player match being played (see enterMatch)
     var waiting = null;     // { kind: random|invite, goal, inviteId, name } while we wait for a rival
     var opp = { x: 0, aim: 0, recoil: 0, flash: 0, aimAt: null, frozen: 0 };   // the rival's cart
-    var oppSprite = null, iceSprite = null;
     var held = -1;          // my power-up (index into POWERS), -1 none
     var fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };   // my active effects: until (clock ms)
     var nextCubeAt = 0;     // solo: play time (ms) when the next cube may come
@@ -986,15 +1061,14 @@
     // ── Geometry (low-res pixel space) ──
     var PX = 3, W = 0, H = 0, cssW = 0, cssH = 0, dpr = 1;
     var horizonY = 0, groundY = 0, rowStep = 0, spreadX = 0, nearH = 0;
-    var cannonX = 0, cannonY = 0, wheelR = 0;
+    var cannonX = 0;
     var pctx = null, wctx = null;
     var maps = null;        // the level maps (maps.js), if it loaded
     var bctx = null, bW = 0, bH = 0;   // the map backdrop canvas (whole window, low-res)
     var fontStack = 'monospace';
-    var hurtSprite = null;
     var hurtUntil = 0, redUntil = 0;
     var impactShape = null;
-    var cannonSprite = null, cannonW = 0, cannonH = 0, barrelLen = 0, barrelW = 0;
+    var cannonW = 0, cannonH = 0;
     var P_FAR = 1 / (1 + DEPTH);
     function persp(z) { return 1 / (1 + DEPTH * Math.max(z, -0.15)); }
     function nearness(z) { return clamp((persp(z) - P_FAR) / (1 - P_FAR), 0, 1.3); }
@@ -1031,15 +1105,10 @@
         nearH = Math.max(10, Math.round(H * NEAR_SIZE));
         rowStep = (groundY - H * 0.29) / 2;
         spreadX = W * 0.5;
-        cannonW = clamp(Math.round(W * 0.07), 16, 44);
-        cannonH = Math.round(cannonW * 0.55);
-        wheelR = Math.max(3, Math.round(cannonH * 0.34));
+        cannonW = 36;               // the vehicle's size (for crash effects)
+        cannonH = 22;
         cannonX = Math.round(mode === 'match' ? W * 0.3 : W / 2);
         opp.x = Math.round(W * 0.7);
-        cannonY = H - 2 - wheelR;
-        barrelLen = Math.round(cannonW * 0.62);
-        barrelW = Math.max(3, Math.round(cannonW * 0.2));
-        cannonSprite = null;
         sizeBackdrop();
     }
     function sizeBackdrop() {
@@ -1069,23 +1138,6 @@
         maps.back(bctx, cam, clock);
         maps.props(bctx, cam, maps.FAR, -1);
         maps.front(bctx, clock);
-    }
-
-    function buildCannon() {
-        var w = cannonW, h = cannonH;
-        var cls = rasterise(w, h, function (x, y) {
-            if (y > h * 0.72) return true;
-            var rx = w * 0.42, ry = h * 0.72;
-            var dx = (x - w / 2) / rx, dy = (y - h * 0.72) / ry;
-            return dx * dx + dy * dy <= 1;
-        }, function (x, y) {
-            if (y > h * 0.72) return 1;
-            return x < w / 2 ? 4 : 2;
-        });
-        cannonSprite = paint(cls, w, h, PAL.cannon, false);
-        hurtSprite = paint(cls, w, h, PAL.hurt, false);
-        oppSprite = paint(cls, w, h, PAL.opp, false);
-        iceSprite = paint(cls, w, h, PAL.ice, false);
     }
 
     // ── Spawning: shapes are placed ahead in the world and stay put ──
@@ -1241,13 +1293,12 @@
             target = null;
         }
     }
-    function pivotY() { return cannonY - cannonH * 0.72; }
     function meIdx() { return mode === 'match' && match ? match.me : 0; }
     function myCart() { return { x: cannonX, aim: aim, recoil: recoil, flash: flashUntil, mine: true, frozen: fx.frozen }; }
     function cartOf(p) { return p === meIdx() ? myCart() : opp; }
     function muzzle(c) {
-        var reach = barrelLen * (1 - c.recoil * 0.22);
-        return [c.x + Math.sin(c.aim) * reach, pivotY() - Math.cos(c.aim) * reach];
+        var reach = 13 * (1 - c.recoil * 0.25);
+        return [pivotX(c) + 1 + Math.sin(c.aim) * reach, pivotY() - Math.cos(c.aim) * reach];
     }
     function kick(p, final, s) {
         if (p === meIdx()) {
@@ -1268,7 +1319,7 @@
             soundShot();
             if (!final) soundChip();
         } else {
-            tone('square', 560, 220, 0.06, 0.025);
+            soundShot(true);
         }
     }
 
@@ -1578,14 +1629,14 @@
         for (i = shots.length - 1; !aimAt && i >= 0; i--) if (shots[i].who === meIdx()) aimAt = shots[i].shape;
         var wantAim = 0;
         if (aimAt && (state === 'run' || state === 'over')) {
-            wantAim = clamp(Math.atan2(shapeX(aimAt) - cannonX, pivotY() - shapeCY(aimAt)), -1.35, 1.35);
+            wantAim = clamp(Math.atan2(shapeX(aimAt) - pivotX(myCart()), pivotY() - shapeCY(aimAt)), -1.35, 1.35);
         }
         aim += (wantAim - aim) * Math.min(1, dt * 16);
         recoil = Math.max(0, recoil - dt * 7);
         if (mode === 'match') {
             var oa = 0;
             if (opp.aimAt && shapes.indexOf(opp.aimAt) >= 0) {
-                oa = clamp(Math.atan2(shapeX(opp.aimAt) - opp.x, pivotY() - shapeCY(opp.aimAt)), -1.35, 1.35);
+                oa = clamp(Math.atan2(shapeX(opp.aimAt) - pivotX(opp), pivotY() - shapeCY(opp.aimAt)), -1.35, 1.35);
             }
             opp.aim += (oa - opp.aim) * Math.min(1, dt * 16);
             opp.recoil = Math.max(0, opp.recoil - dt * 7);
@@ -1741,84 +1792,319 @@
     }
     // A tyre seen from behind: a narrow upright band. Its back face moves up
     // as the cart rolls forward, so the tread lines slide upward.
-    function drawTyre(x, top) {
-        var tw = Math.max(3, Math.round(wheelR * 0.9));
-        var th = wheelR * 2;
-        pctx.fillStyle = T.tyre;
-        pctx.fillRect(x + 1, top, tw - 2, 1);
-        pctx.fillRect(x, top + 1, tw, th - 2);
-        pctx.fillRect(x + 1, top + th - 1, tw - 2, 1);
-        pctx.fillStyle = T.tread;
-        var gap = 3;
-        var off = ((cam * TREAD_SPEED) % gap + gap) % gap;
-        for (var y = gap - off; y < th - 1; y += gap) {
-            pctx.fillRect(x + 1, top + Math.round(y), tw - 2, 1);
+    // ── Vehicles: a jeep (a sub on the reef map, a hover ship in space) with a
+    // gunner standing in it, seen from behind. Built once per kind, colour and
+    // damage as small pixel canvases: a back layer (roll bar), the gunner, and
+    // a front layer (body). The gun, arms, tyres, propeller and thrusters are
+    // drawn live each frame. Damage (lives lost) adds dents, cracks, missing
+    // bits, smoke and fire.
+    var VEH = {
+        jeep: { w: 34, h: 20, piv: [23, -2], charX: 11, charY: -9, mount: 7 },
+        sub: { w: 40, h: 22, piv: [26, -2], charX: 14, charY: -9, mount: 1 },
+        ship: { w: 40, h: 18, piv: [26, -3], charX: 14, charY: -10, mount: 6 },
+    };
+    var vehCache = {};
+    var vehKindNow = 'jeep';
+    var puffs = [];           // smoke, bubbles and sparks from a damaged vehicle
+    var puffAt = 0, puffClock = 0;
+    var OUTLINE = [16, 14, 20], METAL = [120, 124, 136], TYRE = [34, 34, 38], RED = [230, 50, 50];
+    // The gunner from behind. H hair, S skin, B shirt, P trousers.
+    var GUNNER = [
+        '....HHHH....',
+        '...HHHHHH...',
+        '..HHHHHHHH..',
+        '..HHHHHHHH..',
+        '..SHHHHHHS..',
+        '...HHHHHH...',
+        '.....SS.....',
+        '..BBBBBBBB..',
+        '.BBBBBBBBBB.',
+        '.BBBBBBBBBB.',
+        '.BBBBBBBBBB.',
+        '.BBBBBBBBBB.',
+        '..BBBBBBBB..',
+        '..PPPPPPPP..',
+        '..PPPPPPPP..',
+        '..PPP..PPP..',
+    ];
+    function vehKind() {
+        var n = maps ? maps.vehicleMap() : 1;
+        return n === 5 ? 'sub' : n === 10 ? 'ship' : 'jeep';
+    }
+    function damage(c) { return c.mine && mode !== 'match' ? clamp(LIVES - lives, 0, 2) : 0; }
+    function pixCanvas(w, h) {
+        var cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        var g = cv.getContext('2d');
+        return {
+            c: cv, g: g,
+            r: function (x, y, rw, rh, col, a) { g.globalAlpha = a == null ? 1 : a; g.fillStyle = css(col); g.fillRect(x, y, rw, rh); g.globalAlpha = 1; },
+            d: function (cx, cy, rad, col, a) {
+                g.globalAlpha = a == null ? 1 : a;
+                g.fillStyle = css(col);
+                for (var y = Math.floor(cy - rad); y <= cy + rad; y++) for (var x = Math.floor(cx - rad); x <= cx + rad; x++) {
+                    if ((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy) <= rad * rad) g.fillRect(x, y, 1, 1);
+                }
+                g.globalAlpha = 1;
+            },
+            line: function (x0, y0, x1, y1, col) {
+                g.fillStyle = css(col);
+                var n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+                for (var i = 0; i <= n; i++) g.fillRect(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), 1, 1);
+            },
+            clear: function (x, y, rw, rh) { g.clearRect(x, y, rw, rh); },
+            // A dark rim around what is painted.
+            outline: function () {
+                var img = g.getImageData(0, 0, w, h), d = img.data, src = new Uint8Array(w * h), i, x, y;
+                for (i = 0; i < w * h; i++) src[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+                for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+                    i = y * w + x;
+                    if (src[i]) continue;
+                    if ((x > 0 && src[i - 1]) || (x < w - 1 && src[i + 1]) || (y > 0 && src[i - w]) || (y < h - 1 && src[i + w])) {
+                        d[i * 4] = OUTLINE[0]; d[i * 4 + 1] = OUTLINE[1]; d[i * 4 + 2] = OUTLINE[2]; d[i * 4 + 3] = 255;
+                    }
+                }
+                g.putImageData(img, 0, 0);
+                return cv;
+            },
+        };
+    }
+    function vehColours(variant) {
+        var base = variant === 'opp' ? mix(OPP_RGB, BLACK, 0.12) : variant === 'hurt' ? T.error
+            : variant === 'ice' ? [120, 190, 255] : mix(mix(T.primary, T.text, 0.35), BLACK, 0.18);
+        return { B: base, L: mix(base, WHITE, 0.3), D: mix(base, BLACK, 0.35) };
+    }
+    function buildGunner(kind, variant) {
+        var shirt = variant === 'opp' ? OPP_RGB : T.primary;
+        var cols = { H: [66, 46, 34], S: [241, 194, 150], B: shirt, P: [52, 62, 88] };
+        var p = pixCanvas(12, 16);
+        GUNNER.forEach(function (row, y) {
+            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, y, 1, 1, cols[row[x]]);
+        });
+        p.r(1, 8, 1, 4, mix(shirt, BLACK, 0.25));
+        p.r(10, 8, 1, 4, mix(shirt, BLACK, 0.25));
+        if (kind === 'sub') {          // a brass diving helmet
+            p.clear(0, 0, 12, 7);
+            p.d(6, 3.5, 4.2, [176, 136, 62]);
+            p.d(5, 2.6, 2.2, [214, 176, 96]);
+            p.r(2, 6, 8, 1, [120, 90, 40]);
+            [[2, 3], [9, 3], [6, 0]].forEach(function (q) { p.r(q[0], q[1], 1, 1, [96, 70, 30]); });
         }
+        p.outline();
+        if (kind === 'ship') {         // a glass space helmet over the head
+            p.d(6, 3.5, 4.8, [150, 220, 255], 0.35);
+            p.r(3, 1, 2, 1, WHITE, 0.8);
+            p.r(2, 2, 1, 2, WHITE, 0.6);
+        }
+        return p.c;
+    }
+    function dents(p, c, spots) { spots.forEach(function (q) { p.r(q[0], q[1], q[2] || 1, 1, c.D); }); }
+    function buildVehicle(kind, variant, dmg) {
+        var c = vehColours(variant), v = VEH[kind];
+        var back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h);
+        if (kind === 'jeep') {
+            // Roll bar behind the gunner.
+            back.r(7, 0, 2, 8, METAL); back.r(25, 0, 2, 8, METAL);
+            if (dmg >= 2) { back.r(7, 0, 9, 2, METAL); back.r(16, 1, 11, 2, METAL); }
+            else back.r(7, 0, 20, 2, METAL);
+            back.r(7, 0, 20, 1, mix(METAL, WHITE, 0.3), dmg >= 2 ? 0 : 1);
+            // Fenders over the tyres, the tub, tail lights, spare tyre, plate, bumper.
+            f.r(0, 9, 8, 4, c.B); f.r(26, 9, 8, 4, c.B);
+            f.r(0, 9, 8, 1, c.L); f.r(26, 9, 8, 1, c.L);
+            f.r(0, 12, 8, 1, c.D); f.r(26, 12, 8, 1, c.D);
+            f.r(6, 7, 22, 9, c.B); f.r(6, 7, 22, 1, c.L); f.r(6, 15, 22, 1, c.D);
+            f.r(6, 8, 1, 7, c.D); f.r(27, 8, 1, 7, c.D);
+            f.r(8, 9, 2, 2, RED); f.r(24, 9, 2, 2, dmg >= 1 ? [60, 40, 40] : RED);
+            f.d(17, 10.5, 3.6, TYRE); f.d(17, 10.5, 1.6, METAL);
+            f.r(14, 14, 6, 1, [226, 214, 140]);
+            f.r(1, 16, 32, 2, METAL); f.r(1, 17, 32, 1, mix(METAL, BLACK, 0.4));
+            if (dmg >= 1) { dents(f, c, [[11, 12, 2], [21, 13], [12, 8], [25, 12, 2]]); f.line(19, 8, 23, 12, c.D); }
+            if (dmg >= 2) {
+                f.clear(1, 16, 8, 2);                       // the left of the bumper is gone
+                f.r(26, 17, 7, 1, METAL); f.r(29, 18, 4, 1, METAL);   // the right hangs down
+                f.clear(24, 7, 4, 2);                       // a bite out of the tub
+                f.clear(17, 7, 4, 3);                       // the spare tyre half torn off
+                dents(f, c, [[9, 13, 2], [14, 9], [22, 9, 2], [7, 11]]);
+                f.r(12, 10, 2, 2, [24, 22, 24]); f.r(20, 12, 3, 1, [24, 22, 24]);    // scorch marks
+            }
+        } else if (kind === 'sub') {
+            // Conning tower (the gunner stands in its hatch), round hull seen from
+            // the stern, side fins, rudder.
+            f.r(15, 0, 11, 9, c.B); f.r(15, 0, 11, 1, c.L); f.r(25, 1, 1, 8, c.D);
+            f.r(17, 3, 2, 2, [150, 220, 240]);
+            f.r(0, 12, 9, 2, c.D); f.r(31, 12, 9, 2, c.D); f.r(0, 12, 9, 1, c.B); f.r(31, 12, 9, 1, c.B);
+            f.r(0, 12, 1, 1, RED); f.r(39, 12, 1, 1, [70, 220, 120]);
+            for (var y = 5; y < 22; y++) for (var x = 6; x < 34; x++) {
+                var dx = (x + 0.5 - 20) / 12.5, dy = (y + 0.5 - 13.5) / 8;
+                if (dx * dx + dy * dy > 1) continue;
+                var lit = -dx * 0.6 - dy * 0.8;
+                f.r(x, y, 1, 1, lit > 0.45 ? c.L : lit < -0.4 ? c.D : c.B);
+            }
+            f.r(19, 18, 2, 4, c.D);
+            f.d(20, 13.5, 2.2, METAL);
+            if (dmg >= 1) { dents(f, c, [[13, 11, 2], [27, 16], [15, 17, 2]]); f.line(24, 8, 28, 12, c.D); }
+            if (dmg >= 2) {
+                f.clear(33, 12, 7, 2);
+                f.d(14, 15, 1.6, [20, 20, 26]); f.d(26, 10, 1.2, [20, 20, 26]);
+                dents(f, c, [[17, 19, 2], [24, 7], [9, 12]]);
+                f.line(15, 3, 18, 7, c.D);
+            }
+        } else {
+            // Hover ship: deck, swept wings, tail fins, two thrusters.
+            f.r(3, 1, 2, 6, c.D); f.r(35, 1, 2, 6, c.D);
+            f.r(3, 0, 2, 1, RED); f.r(35, 0, 2, 1, RED);
+            f.r(5, 6, 30, 6, c.B); f.r(5, 6, 30, 1, c.L);
+            for (var k = 0; k < 6; k++) { f.r(5 - k, 6 + k, k, 1, c.B); f.r(35, 6 + k, k, 1, c.B); }
+            f.r(0, 11, 40, 2, c.D);
+            f.r(13, 6, 14, 1, METAL);
+            f.d(12, 9.5, 3, METAL); f.d(28, 9.5, 3, METAL);
+            f.d(12, 9.5, 1.7, [26, 26, 36]); f.d(28, 9.5, 1.7, [26, 26, 36]);
+            if (dmg >= 1) { dents(f, c, [[7, 8, 2], [20, 10], [33, 9]]); f.line(17, 7, 21, 11, c.D); }
+            if (dmg >= 2) {
+                f.clear(35, 0, 2, 4); f.clear(0, 11, 4, 2);
+                dents(f, c, [[22, 8, 2], [8, 10], [31, 11, 2]]);
+                f.r(18, 8, 2, 2, [24, 22, 24]);
+            }
+        }
+        return { back: back.outline(), front: f.outline(), gunner: buildGunner(kind, variant) };
+    }
+    function vehSprites(kind, variant, dmg) {
+        var key = kind + '|' + variant + '|' + dmg;
+        if (!vehCache[key]) vehCache[key] = buildVehicle(kind, variant, dmg);
+        return vehCache[key];
+    }
+    // Where the vehicle is drawn: its top-left, with a hover bob for the sub and ship.
+    function vehTop(kind) {
+        var v = VEH[kind], y = H - 2 - v.h;
+        if (kind === 'sub') y += Math.round(Math.sin(clock * 0.0025));
+        if (kind === 'ship') y -= 4 + Math.round(Math.sin(clock * 0.004) * 1.2);
+        return y;
+    }
+    function pivotY() { var k = vehKindNow; return H - 2 - VEH[k].h + VEH[k].piv[1] - (k === 'ship' ? 4 : 0); }
+    function pivotX(c) { var v = VEH[vehKindNow]; return c.x - Math.round(v.w / 2) + v.piv[0]; }
+    function drawJeepTyre(x, y) {
+        pctx.fillStyle = css(TYRE);
+        pctx.fillRect(x + 1, y, 5, 1);
+        pctx.fillRect(x, y + 1, 7, 7);
+        pctx.fillStyle = css(mix(TYRE, WHITE, 0.22));
+        var off = ((cam * TREAD_SPEED) % 3 + 3) % 3;
+        for (var ty = 3 - off; ty < 7; ty += 3) pctx.fillRect(x + 1, y + Math.round(ty), 5, 1);
+    }
+    function addPuff(x, y, vx, vy, r, life, col) {
+        if (puffs.length > 60) puffs.shift();
+        puffs.push({ x: x, y: y, vx: vx, vy: vy, r: r, life: life, max: life, col: col });
+    }
+    function drawPuffs() {
+        var dt = Math.min(0.05, Math.max(0, (clock - puffClock) / 1000));
+        puffClock = clock;
+        for (var i = puffs.length - 1; i >= 0; i--) {
+            var q = puffs[i];
+            q.life -= dt;
+            if (q.life <= 0) { puffs.splice(i, 1); continue; }
+            q.x += q.vx * dt; q.y += q.vy * dt;
+            var t = 1 - q.life / q.max, r = Math.max(1, Math.round(q.r * (0.6 + t)));
+            pctx.globalAlpha = (1 - t) * 0.75;
+            pctx.fillStyle = q.col;
+            pctx.fillRect(Math.round(q.x - r / 2), Math.round(q.y - r / 2), r, r);
+        }
+        pctx.globalAlpha = 1;
     }
     function drawCannon(c) {
-        if (!cannonSprite) buildCannon();
+        var kind = vehKindNow, v = VEH[kind], dmg = damage(c);
         var hurt = c.mine && clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
         var ice = clock < c.frozen;
-        var pal = hurt ? PAL.hurt.css : ice ? PAL.ice.css : c.mine ? PAL.cannon.css : PAL.opp.css;
-        var cx = c.x;
-        // A crash knocks the cart: it dips toward you and settles.
+        var sp = vehSprites(kind, hurt ? 'hurt' : ice ? 'ice' : c.mine ? 'me' : 'opp', dmg);
+        // A crash knocks the vehicle: it dips toward you and settles.
         var jt = c.mine ? (clock - joltAt) / 260 : 1;
-        var jolt = jt < 1 ? Math.round(Math.sin(jt * Math.PI) * Math.max(2, cannonH * 0.22)) : 0;
-        pctx.save();
-        pctx.translate(0, jolt);
-        // Cart: axle, tyres at each side, deck.
-        var deckW = Math.round(cannonW * 1.05);
-        var dx = Math.round(cx - deckW / 2);
-        var tw = Math.max(3, Math.round(wheelR * 0.9));
-        var span = Math.round(cannonW * 0.72);        // between the tyres' inner edges
-        var lx = Math.round(cx - span / 2) - tw, rx = Math.round(cx + span / 2);
-        pctx.fillStyle = pal[2];
-        pctx.fillRect(lx, cannonY - 1, rx + tw - lx, 2);
-        drawTyre(lx, cannonY - wheelR);
-        drawTyre(rx, cannonY - wheelR);
-        pctx.fillStyle = pal[2];
-        pctx.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
-        pctx.fillStyle = pal[1];
-        pctx.fillRect(dx, cannonY - 2, deckW, 2);
-        pctx.drawImage(hurt ? hurtSprite : ice ? iceSprite : c.mine ? cannonSprite : oppSprite, Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
-
-        // Barrel: wide at the turret, narrow at the muzzle, so it reads as
-        // pointing ahead into the distance rather than straight up.
-        var px0 = cx, py0 = pivotY() - 2;
-        var len = barrelLen * (1 - c.recoil * 0.22);
+        var jolt = jt < 1 ? Math.round(Math.sin(jt * Math.PI) * 3) : 0;
+        var x0 = c.x - Math.round(v.w / 2), y0 = vehTop(kind) + jolt;
+        var rolling = state === 'run' || state === 'rewind' || state === 'reset';
+        if (kind === 'ship') {         // its shadow on the ground
+            pctx.globalAlpha = 0.25;
+            pctx.fillStyle = css(BLACK);
+            pctx.fillRect(x0 + 6, H - 3, v.w - 12, 2);
+            pctx.globalAlpha = 1;
+        }
+        if (kind === 'jeep') { drawJeepTyre(x0, y0 + 12); drawJeepTyre(x0 + 27, y0 + 12); }
+        pctx.drawImage(sp.back, x0, y0);
+        pctx.drawImage(sp.gunner, x0 + v.charX, y0 + v.charY);
+        // The gun: a post from the vehicle up to the pivot, then the barrel.
+        var px = x0 + v.piv[0], py = y0 + v.piv[1];
+        var gunCol = kind === 'ship' ? [210, 230, 245] : kind === 'sub' ? [150, 120, 60] : [70, 74, 86];
+        pctx.fillStyle = css(mix(gunCol, BLACK, 0.3));
+        pctx.fillRect(px, py, 2, y0 + v.mount - py);
+        var len = 13 * (1 - c.recoil * 0.25);
         var ux = Math.sin(c.aim), uy = -Math.cos(c.aim);
-        var nx = -uy, ny = ux;
-        var baseW = barrelW * 1.6, tipW = Math.max(2, barrelW * 0.7);
         var i, t, w;
-        pctx.fillStyle = pal[2];
+        pctx.fillStyle = css(OUTLINE);
         for (i = 0; i <= len; i++) {
-            t = i / len; w = Math.round(baseW + (tipW - baseW) * t) + 2;
-            pctx.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
+            t = i / len; w = Math.round(4 + (2 - 4) * t) + 2;
+            pctx.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w);
         }
-        pctx.fillStyle = pal[0];
+        pctx.fillStyle = css(gunCol);
         for (i = 0; i <= len; i++) {
-            t = i / len; w = Math.round(baseW + (tipW - baseW) * t);
-            pctx.fillRect(Math.round(px0 + ux * i - w / 2), Math.round(py0 + uy * i - w / 2), w, w);
+            t = i / len; w = Math.round(4 + (2 - 4) * t);
+            pctx.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w);
         }
-        pctx.fillStyle = pal[3];
-        for (i = 1; i <= len - 2; i++) {
-            t = i / len; w = baseW + (tipW - baseW) * t;
-            pctx.fillRect(Math.round(px0 + ux * i - nx * w * 0.25), Math.round(py0 + uy * i - ny * w * 0.25), 1, 1);
-        }
-        // Muzzle ring.
-        var mx = px0 + ux * len, my = py0 + uy * len;
-        var rw = Math.round(tipW) + 2;
-        pctx.fillStyle = pal[1];
-        pctx.fillRect(Math.round(mx - rw / 2), Math.round(my - rw / 2), rw, rw);
-        pctx.fillStyle = pal[2];
-        pctx.fillRect(Math.round(mx - 1), Math.round(my - 1), 2, 2);
+        pctx.fillStyle = css(mix(gunCol, WHITE, 0.4));
+        for (i = 2; i < len - 1; i += 2) pctx.fillRect(Math.round(px + 1 + ux * i), Math.round(py + uy * i), 1, 1);
+        // Ammo box at the breech.
+        pctx.fillStyle = css(kind === 'ship' ? [80, 200, 240] : [96, 100, 60]);
+        pctx.fillRect(px - 3, py, 3, 3);
+        var mx = px + 1 + ux * len, my = py + uy * len;
         if (clock < c.flash) {
-            pctx.fillStyle = T.whiteCss;
-            pctx.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 4, 4);
-            pctx.fillStyle = c.mine ? T.primaryCss : T.oppCss;
-            pctx.fillRect(Math.round(mx + ux * 3) - 1, Math.round(my + uy * 3) - 1, 3, 3);
+            pctx.fillStyle = kind === 'ship' ? 'rgb(140,240,255)' : 'rgb(255,236,150)';
+            pctx.fillRect(Math.round(mx) - 1, Math.round(my) - 1, 3, 3);
+            pctx.fillRect(Math.round(mx + ux * 3), Math.round(my + uy * 3), 1, 1);
+            pctx.fillRect(Math.round(mx - uy * 2), Math.round(my + ux * 2), 1, 1);
+            pctx.fillRect(Math.round(mx + uy * 2), Math.round(my - ux * 2), 1, 1);
         }
-        pctx.restore();
+        // Arms from the shoulders to the grip and the barrel.
+        var shirt = c.mine ? T.primary : OPP_RGB, sleeve = css(mix(shirt, BLACK, 0.25)), skin = 'rgb(241,194,150)';
+        var sx = x0 + v.charX, sy = y0 + v.charY + 8;
+        var hands = [[px, py + 1], [px + 1 + ux * 5, py + uy * 5]];
+        [[sx + 10, sy], [sx + 1, sy]].forEach(function (s, k) {
+            var hx = hands[k][0], hy = hands[k][1], n = Math.max(1, Math.ceil(Math.max(Math.abs(hx - s[0]), Math.abs(hy - s[1]))));
+            pctx.fillStyle = sleeve;
+            for (var j = 0; j < n; j++) pctx.fillRect(Math.round(s[0] + (hx - s[0]) * j / n), Math.round(s[1] + (hy - s[1]) * j / n), 2, 2);
+            pctx.fillStyle = skin;
+            pctx.fillRect(Math.round(hx), Math.round(hy), 2, 2);
+        });
+        pctx.drawImage(sp.front, x0, y0);
+        // Live bits: propeller, thrusters.
+        if (kind === 'sub') {
+            var a = clock * (rolling ? 0.02 : 0.006);
+            pctx.fillStyle = css(METAL);
+            for (var b = 0; b < 3; b++) {
+                var ba = a + b * Math.PI * 2 / 3;
+                for (var r = 2; r <= 5; r++) pctx.fillRect(Math.round(x0 + 20 + Math.cos(ba) * r) - 1, Math.round(y0 + 13 + Math.sin(ba) * r), 2, 1);
+            }
+        }
+        if (kind === 'ship') {
+            var fl = 0.6 + 0.4 * Math.sin(clock * 0.05);
+            [12, 28].forEach(function (nx) {
+                pctx.globalAlpha = 0.5 * fl;
+                pctx.fillStyle = 'rgb(90,220,255)';
+                pctx.fillRect(x0 + nx - 3, y0 + 7, 6, 6);
+                pctx.globalAlpha = 1;
+                pctx.fillStyle = 'rgb(220,250,255)';
+                pctx.fillRect(x0 + nx - 1, y0 + 9, 2, 2);
+            });
+        }
+        // Damage: smoke (bubbles under water, sparks in space) and fire.
+        if (dmg && c.mine && state !== 'paused' && clock >= puffAt) {
+            puffAt = clock + (dmg >= 2 ? 110 : 340);
+            var ex = x0 + v.w * (0.55 + Math.random() * 0.3), ey = y0 + (kind === 'jeep' ? 8 : 6);
+            if (kind === 'sub') addPuff(ex, ey, (Math.random() - 0.5) * 6, -14 - Math.random() * 10, 2, 1.2, 'rgba(200,240,255,0.9)');
+            else addPuff(ex, ey, (Math.random() - 0.5) * 8, -10 - Math.random() * 8, dmg >= 2 ? 3 : 2, 1.1, dmg >= 2 ? 'rgb(40,38,40)' : 'rgb(140,140,140)');
+            if (kind !== 'jeep' && dmg >= 2 && Math.random() < 0.5) addPuff(ex, ey, (Math.random() - 0.5) * 40, -20 - Math.random() * 20, 1, 0.35, 'rgb(255,220,120)');
+        }
+        if (dmg >= 2 && c.mine && kind !== 'sub') {
+            var fx0 = x0 + (kind === 'jeep' ? 25 : 18), fy0 = y0 + (kind === 'jeep' ? 7 : 8);
+            pctx.fillStyle = ((clock / 70) | 0) % 2 ? 'rgb(255,190,60)' : 'rgb(255,120,40)';
+            pctx.fillRect(fx0, fy0 - 2, 2, 2);
+            pctx.fillRect(fx0 + (((clock / 110) | 0) % 2), fy0 - 3 - (((clock / 90) | 0) % 2), 1, 1);
+        }
     }
     // Balls fly in a slight arc and shrink with distance.
     function drawShots() {
@@ -1908,6 +2194,15 @@
     function draw() {
         pctx.clearRect(0, 0, W, H);
         if (maps) drawBackdrop();
+        var kind = vehKind();
+        if (kind !== vehKindNow) {
+            vehKindNow = kind;
+            // A puff as it changes into the next vehicle.
+            var cx = cannonX, cy = H - 14;
+            rings.push({ x: cx, y: cy, r: 4, max: 34, life: 1 });
+            for (var pi = 0; pi < 14; pi++) addPuff(cx + (Math.random() - 0.5) * 30, cy + (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 30, -10 - Math.random() * 20, 4, 0.7, 'rgb(230,230,236)');
+        }
+        engineTick();
         var shaking = clock < shakeUntil;
         var shake = shaking ? Math.round((Math.random() - 0.5) * 4) : 0;
         var shakeY = shaking ? Math.round((Math.random() - 0.5) * 3) : 0;
@@ -1919,6 +2214,7 @@
         drawShots();
         if (mode === 'match') drawCannon(opp);
         drawCannon(myCart());
+        drawPuffs();
         drawShards();
         pctx.restore();
         drawWords();
@@ -1946,6 +2242,7 @@
     function stopLoop() {
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
+        engineStop();
     }
 
     // ── HUD / views ──
@@ -3685,7 +3982,7 @@
             if (!el.duo.hidden) renderOpen();
         });
         window.addEventListener('keydown', onKey, { signal: signal, capture: true });
-        document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); }, { signal: signal });
+        document.addEventListener('visibilitychange', function () { if (document.hidden) { pause(); engineStop(); } }, { signal: signal });
         window.addEventListener('resize', sizeBackdrop, { signal: signal });
         if (window.ResizeObserver) {
             resizeObs = new ResizeObserver(resize);
@@ -3738,6 +4035,8 @@
         shapes = [];
         shots = [];
         target = null;
+        engineStop();
+        puffs = [];
         el = null;
         pctx = wctx = bctx = null;
         if (maps) maps.destroy();
@@ -3753,7 +4052,7 @@
         if (audio && audio.close) audio.close().catch(function () { /* ignore */ });
         audio = master = noise = null;
         spriteCache = {};
-        cannonSprite = null;
+        vehCache = {};
         heartUrl = null;
         fallbackBuckets = null;
         LISTS.forEach(function (L) { L.promise = null; L.buckets = null; });

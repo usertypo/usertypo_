@@ -1,9 +1,11 @@
 /**
  * Type Shooter maps: a pixel-art scene for each level, 1 to 10 (later levels
- * keep the level 10 map). Loaded by the router with game.js, only on
+ * get a random one). Loaded by the router with game.js, only on
  * /minigames/type-shooter; game.js's destroy() removes this script and its
  * global too. previews.js (the hub background and the rules page preview)
  * doesn't use it.
+ *
+ * After level 10 each level gets a random map (never the one before).
  *
  *   1 Meadow at dawn     6 Volcano
  *   2 Desert canyon      7 Crystal cave
@@ -1092,7 +1094,19 @@
             if (!built[i]) built[i] = build(i);
             return built[i];
         }
-        function indexFor(level) { return clamp((level | 0) - 1, 0, MAPS.length - 1); }
+        // Levels 1-10 have their own map; after that each level picks one at
+        // random (never the same as the level before).
+        var picks = {};
+        function indexFor(level) {
+            level = Math.max(1, level | 0);
+            if (level <= MAPS.length) return level - 1;
+            if (picks[level] == null) {
+                var before = indexFor(level - 1), n;
+                do { n = Math.floor(Math.random() * MAPS.length); } while (n === before);
+                picks[level] = n;
+            }
+            return picks[level];
+        }
 
         // The floor from the horizon down, per pixel; returns how many rows.
         function renderFloor(m, cam, t) {
@@ -1207,6 +1221,8 @@
                 return css(prev ? mix(prev.gateTint, cur.gateTint, fadeK) : cur.gateTint);
             },
             current: function () { return cur ? cur.index + 1 : 0; },
+            // The map the vehicle should suit: it switches halfway through a crossfade.
+            vehicleMap: function () { return prev && fadeK < 0.5 ? prev.index + 1 : cur ? cur.index + 1 : 1; },
             destroy: function () {
                 clearTimeout(prefetchTimer);
                 built = {};

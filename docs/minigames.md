@@ -99,7 +99,7 @@ two round buttons, Solo and 2-player.
   which removes the CSS, markup, audio context, sprite caches, word lists, the
   global and its own `<script>` tag. `loadScriptOnce` (js/router.js) loads a
   script again when its tag is gone.
-- A cannon on a wheeled cart rolls forward through a corridor of gates toward
+- A vehicle (see Vehicles) rolls forward through a corridor of gates toward
   glass shapes that stand still at three heights (ground, middle, top), spin
   and bob. Each shape has a fixed depth; the camera moves (`cam`), so a shape's
   distance is `wz - cam`. Seen from behind, the tyres are upright bands whose
@@ -152,7 +152,8 @@ two round buttons, Solo and 2-player.
 
 Code: `minigames/src/type-shooter/maps.js`, loaded by the router with
 `game.js` (and removed with it by `destroy()`). Each level from 1 to 10 has its
-own pixel-art map; level 11 and up keep the level 10 map. Solo and 2-player
+own pixel-art map; from level 11 each level gets a random one (never the
+same as the level before). Solo and 2-player
 use the same maps (2-player levels come from how far the carts have rolled).
 
 | Level | Map | Level | Map |
@@ -176,8 +177,10 @@ use the same maps (2-player levels come from how far the carts have rolled).
   colour is mapped by brightness onto a ramp from `--theme-bg` to
   `--theme-text`, keeping 28% of its own colour. The sky and floor are partly
   see-through and the sky fades out toward the top, so on Abyss a forest is
-  black with grey-green trees, and a background image still shows through.
-  A theme change while playing is picked up within a second.
+  black with grey-green trees. Under it the backdrop is the plain theme
+  colour, so a background image is hidden while you play and comes back on
+  the rules and results screens. A theme change while playing is picked up
+  within a second.
 - Nothing repeats: floor details and props come from hashes of their world
   position, not from a repeating tile or a fixed list. Each prop slot picks
   its prop, distance from the track, size and facing from its own hash.
@@ -189,6 +192,30 @@ use the same maps (2-player levels come from how far the carts have rolled).
   floor pass.
 - The hub background and the rules page preview (`previews.js`) don't use the
   maps.
+
+### Vehicles
+
+The cannon is a vehicle seen from behind, with a gunner (the Tug of Type /
+Type Bomb character, from the back, in your theme colour; orange for the
+rival) standing in it and holding a gun on a post. The gun turns to its target
+and fires one round per correct letter; the shapes break as before.
+
+- Jeep on most maps (roll bar, spare tyre, tail lights, tyres whose tread
+  rolls); a submarine on the Coral reef (round stern, fins, spinning
+  propeller, the gunner in a brass diving helmet in the hatch); a hover ship on
+  the Space station (thrusters, a glass space helmet). The vehicle changes
+  halfway through the map crossfade, with a puff.
+- Damage (solo): after the first lost life, dents, a crack, a broken tail
+  light and grey smoke (bubbles under water); after the second, missing parts
+  (bumper, fin, a bite out of the body), scorch marks, black smoke, sparks and
+  fire.
+- Sounds: the gun is a short filtered-noise crack with a thump (a muffled thud
+  under water, a zap in space; the rival's is quieter). A faint engine hum
+  plays while you are in a game: a chugging jeep, a slow deep sub, a hovering
+  ship; it revs while you roll and stops when you pause, leave or switch tabs.
+  Both follow the site's sound setting.
+- Sprites are built once per vehicle, colour and damage (`vehSprites`); the
+  gun, arms, tyres, propeller, thrusters and smoke are drawn live.
 
 ### Power-ups
 

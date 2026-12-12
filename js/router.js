@@ -109,8 +109,8 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=12'));
         }
         if (path === '/minigames/type-shooter') {
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/maps.js?v=2'));
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=15'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/maps.js?v=3'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=16'));
         }
         if (path === '/minigames/tug-of-type') {
             jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=7'));
