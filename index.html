@@ -4,6 +4,12 @@
 
 <head>
     <meta charset="utf-8" />
+    <script>
+    // usertypo.pages.dev shows the dev site: send visitors (same path and query) to the dev branch.
+    if (location.hostname === 'usertypo.pages.dev') {
+        location.replace('https://dev.usertypo.pages.dev' + location.pathname + location.search + location.hash);
+    }
+    </script>
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <!-- Boot overlay: first-paint full-screen cover (text injected centered by JS ? no FOUC) -->
     <style id="usertypo-boot-overlay-critical">
