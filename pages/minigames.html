@@ -235,27 +235,34 @@
         }
         .minigame-card.is-entering { animation: minigameTileIn 0.5s var(--mg-ease-out) both; }
 
-        /* ── Locked games: dimmed, still lift on hover, and say how to unlock ── */
-        .minigame-card.is-locked {
-            cursor: default;
-            opacity: 0.45;
-            filter: grayscale(1);
+        /* ── Locked games: the glass card stays, its contents keep their colors
+           but are darker; a lock icon takes the Play button's place and says
+           how to unlock. They still lift on hover. ── */
+        .minigame-card.is-locked { cursor: default; }
+        .minigame-card.is-locked > .minigame-thumb,
+        .minigame-card.is-locked > .minigame-name,
+        .minigame-card.is-locked > .minigame-desc,
+        .minigame-card.is-locked > .minigame-stats {
+            filter: brightness(0.45);
+            transition: filter 0.38s var(--mg-ease-out);
         }
-        .minigame-card.is-locked.is-lifted { opacity: 0.75; }
+        .minigame-card.is-locked.is-lifted > .minigame-thumb,
+        .minigame-card.is-locked.is-lifted > .minigame-name,
+        .minigame-card.is-locked.is-lifted > .minigame-desc,
+        .minigame-card.is-locked.is-lifted > .minigame-stats { filter: brightness(0.65); }
         .minigame-lock {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.35rem;
+            display: grid;
+            place-items: center;
+            width: 2.6rem;
+            height: 2.6rem;
             margin-top: 1.1rem;
-            padding: 0.45rem 1rem;
             border-radius: 9999px;
-            font-size: 0.75rem;
-            font-weight: 700;
             color: var(--theme-text, #cbd5e1);
             border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.2);
         }
-        .minigame-lock .material-symbols-outlined { font-size: 1rem; }
+        .minigame-lock .material-symbols-outlined { font-size: 1.25rem; }
         .minigame-lock-hint {
+            max-width: 15rem;
             margin-top: 0.6rem;
             font-size: 0.75rem;
             font-weight: 600;
@@ -365,7 +372,7 @@ window.__spaPageInit = function () {
             ? '<div class="' + cls + '"' + delay + ' data-slug="' + esc(game.slug) + '" aria-disabled="true">'
             : '<a data-spa-link class="' + cls + '"' + delay + ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">';
         var action = locked
-            ? '<span class="minigame-lock"><span class="material-symbols-outlined" aria-hidden="true">lock</span>Locked</span>' +
+            ? '<span class="minigame-lock" role="img" aria-label="Locked"><span class="material-symbols-outlined" aria-hidden="true">lock</span></span>' +
               '<div class="minigame-lock-hint">' + esc(lockHint(game)) + '</div>'
             : '<span class="minigame-play"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>Play</span>';
         return open +
