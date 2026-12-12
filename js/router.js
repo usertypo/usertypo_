@@ -64,7 +64,7 @@ window.usertypoFirstBarVisit = (function () {
     }
 
     window.usertypoLoadScriptOnce = loadScriptOnce;
-    var PREVIEWS_SRC = 'minigames/src/previews.js?v=1';
+    var PREVIEWS_SRC = 'minigames/src/previews.js?v=2';
     window.usertypoMinigamePreviewsSrc = PREVIEWS_SRC;
 
     function ensureRouteScripts(path) {

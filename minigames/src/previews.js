@@ -11,6 +11,9 @@
  *
  * `box` is a sized, position: relative element; the canvases fill it.
  * `compact` zooms the scene in for a small card; `fps` caps the frame rate.
+ * `reel` (ms) plays a short scripted clip from the start and replays it every
+ * `reel` ms: in Type Bomb a player blows up, in Tug of Type one side pulls the
+ * other over the line, in Type Shooter a shape crashes into the cannon.
  *
  * Kept light so a page full of them stays smooth:
  * - One requestAnimationFrame loop for every preview on the page. It stops
@@ -50,6 +53,45 @@
     function px(g, x, y, w, h, c) {
         g.fillStyle = c;
         g.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+    }
+
+    // Falling bits for the reel endings: { x, y, vx, vy, life, max, size, col, grav, floor }.
+    function stepSparks(list, dt) {
+        for (var i = list.length - 1; i >= 0; i--) {
+            var p = list[i];
+            p.life += dt;
+            if (p.life >= p.max) { list.splice(i, 1); continue; }
+            p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.grav * dt;
+            if (p.floor != null && p.y > p.floor - p.size) {
+                p.y = p.floor - p.size;
+                p.vy *= -0.35;
+                p.vx *= 0.6;
+            }
+        }
+    }
+    function drawSparks(g, list) {
+        for (var i = 0; i < list.length; i++) {
+            var p = list[i], left = p.max - p.life;
+            g.globalAlpha = left < 0.5 ? Math.max(0, left / 0.5) : 1;
+            g.fillStyle = p.col;
+            g.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+        }
+        g.globalAlpha = 1;
+    }
+    function drawRings(g, list, dt) {
+        for (var r = list.length - 1; r >= 0; r--) {
+            var ring = list[r];
+            ring.life -= dt * 2.2;
+            ring.r += (ring.max - ring.r) * Math.min(1, dt * 8);
+            if (ring.life <= 0) { list.splice(r, 1); continue; }
+            g.globalAlpha = ring.life;
+            g.fillStyle = ring.col;
+            for (var k = 0; k < 28; k++) {
+                var a = k / 28 * Math.PI * 2;
+                g.fillRect(Math.round(ring.x + Math.cos(a) * ring.r), Math.round(ring.y + Math.sin(a) * ring.r), 1, 1);
+            }
+        }
+        g.globalAlpha = 1;
     }
 
     var WHITE = [255, 255, 255], BLACK = [0, 0, 0];
@@ -110,6 +152,7 @@
             dia: palette([64, 140, 255]),
             orb: palette(error),
             cannon: palette(mix(primary, text, 0.35)),
+            hurt: palette(error),
         };
         T.floor = css(text);
         T.gate = css(mix(primary, text, 0.5));
@@ -157,7 +200,7 @@
     ]);
 
     // ── Tug of Type: the rope slides a space one way, then the other ──
-    function tugScene(compact) {
+    function tugScene(compact, reel) {
         var SPACES = compact ? 2 : 6;
         var SLIDE_MS = 380;
         var CHAR_W = 14, CHAR_H = BODY.length + LEGS[0].length - 1, HAND_ROW = 9, HAND_COL = 13;
@@ -244,36 +287,113 @@
         function handX(side, shift) {
             return (side === 0 ? cx - SPACES * step : cx + SPACES * step) - shift * step;
         }
+
+        // Reel: one side wins. The rope goes a space the wrong way, then the winner
+        // pulls it a space at a time until the other one is over the middle line
+        // and topples forward (same timing as the game's FALL_MS).
+        var FALL_MS = 650;
+        var win = Math.random() < 0.5 ? 0 : 1, wdir = win === 0 ? 1 : -1;
+        var plan = [];
+        if (reel) {
+            var ks = [-1, 0];
+            for (var k = 1; k <= SPACES; k++) ks.push(k);
+            var gap = Math.min(480, 3000 / ks.length);
+            ks.forEach(function (kk, i) { plan.push({ t: 250 + i * gap, shift: kk * wdir }); });
+        }
+        st.i = 0; st.overAt = 0; st.dust = false;
+        var dust = [];
+
         function update(dt, now) {
-            if (now - st.at > 1400) {
+            if (reel) {
+                var next = plan[st.i];
+                if (next && now >= next.t) {
+                    st.from = st.shift;
+                    st.to = next.shift;
+                    st.at = now;
+                    st.by = st.to > st.from ? 0 : 1;
+                    st.i++;
+                    if (st.i === plan.length) st.overAt = now + SLIDE_MS;
+                }
+            } else if (now - st.at > 1400) {
                 st.from = st.shift;
                 st.to = clamp(st.to + (Math.random() < 0.5 ? -1 : 1), -reach, reach);
                 st.at = now;
                 st.by = st.to > st.from ? 0 : 1;
             }
             st.shift = st.from + (st.to - st.from) * easeOut(clamp((now - st.at) / SLIDE_MS, 0, 1));
+            stepSparks(dust, dt);
+        }
+        // Pulled over the line: a stumble, then a topple forward with a small bounce.
+        function fallAngle(now) {
+            if (!st.overAt) return 0;
+            var since = now - st.overAt - 220;
+            if (since <= 0) return 0;
+            var k = clamp(since / FALL_MS, 0, 1);
+            var a = k * k * (Math.PI / 2) * 1.04;
+            if (k >= 1) a = Math.PI / 2 - Math.abs(Math.sin((since - FALL_MS) * 0.02)) * Math.exp(-(since - FALL_MS) / 120) * 0.25;
+            if (k >= 1 && !st.dust) {
+                st.dust = true;
+                var hx = handX(1 - win, st.shift);
+                for (var i = 0; i < 24; i++) {
+                    var d = i % 2 ? 1 : -1;
+                    dust.push({ x: hx + (Math.random() - 0.5) * step, y: groundY - 1, vx: d * (6 + Math.random() * 18) * s * 0.5,
+                        vy: -(4 + Math.random() * 14) * s * 0.4, life: 0, max: 0.35 + Math.random() * 0.35,
+                        size: Math.max(1, Math.round(s / 2)), col: T.ground, grav: 30 * s, floor: null });
+                }
+            }
+            return Math.min(a, Math.PI / 2);
+        }
+        function ropeLine(g, x0, y0, x1, y1) {
+            var th = Math.max(2, s), n = Math.max(1, Math.ceil(Math.abs(x1 - x0) + Math.abs(y1 - y0)));
+            for (var i = 0; i <= n; i++) {
+                var t = i / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * th;
+                px(g, x, y - th / 2, 1, th, T.rope[(i >> 1) % 3]);
+            }
+        }
+        function drawFallen(g, x, dir, pal, a) {
+            var px0 = x - dir * 3 * s, py0 = groundY;
+            g.save();
+            g.translate(px0, py0);
+            g.rotate(dir * a);
+            g.translate(-px0, -py0 - Math.sin(a) * 3 * s);
+            drawChar(g, x, dir, pal, 0, 1);
+            g.restore();
         }
         function draw(g, tg, now) {
             g.clearRect(0, 0, W, H);
+            var over = !!st.overAt && now >= st.overAt;
             var yank = now - st.at < 420 ? 1 - (now - st.at) / 420 : 0;
             var lean = function (side) {
+                if (over) return side === win ? 4 + Math.sin(now * 0.02) : -3;
                 var l = 3 + Math.sin(now * 0.012 + side * 1.7) * 0.8;
                 return st.by === side ? l + 2.5 * yank : l - 3.5 * yank;
             };
-            var legs = function (side) { return (Math.floor(now / 170 + side * 2) % 3 + 3) % 3; };
+            var legs = function (side) {
+                if (over) return side === win ? 0 : 1;
+                return (Math.floor(now / 170 + side * 2) % 3 + 3) % 3;
+            };
+            var fa = fallAngle(now), lose = 1 - win;
             drawPlatform(g);
             var me = handX(0, st.shift), them = handX(1, st.shift), mid = cx - st.shift * step;
-            ropeTail(g, me, 1);
-            ropeTail(g, them, -1);
+            if (!(fa && lose === 0)) ropeTail(g, me, 1);
+            if (!(fa && lose === 1)) ropeTail(g, them, -1);
             var oldY = ropeY;
-            ropeY += Math.round(Math.sin(now * 0.05) * 0.6);
-            ropeStrip(g, me, them, ropeY);
+            if (!over) ropeY += Math.round(Math.sin(now * 0.05) * 0.6);
+            if (fa) {
+                // The fallen one let go: their end of the rope drops to the ground.
+                var hold = lose === 0 ? them : me, loose = lose === 0 ? me : them;
+                var sag = Math.min(1, fa / (Math.PI / 2));
+                ropeLine(g, hold, ropeY, loose + (lose === 0 ? 1 : -1) * step * 0.3 * sag, ropeY + (groundY - ropeY - Math.max(2, s)) * sag);
+            } else {
+                ropeStrip(g, me, them, ropeY);
+            }
             drawTape(g, me + step * 0.55);
             drawTape(g, them - step * 0.55);
             drawFlag(g, mid, now);
             ropeY = oldY;
-            drawChar(g, me, 1, T.chars[0], lean(0), legs(0));
-            drawChar(g, them, -1, T.chars[1], lean(1), legs(1));
+            if (fa && lose === 0) drawFallen(g, me, 1, T.chars[0], fa); else drawChar(g, me, 1, T.chars[0], lean(0), legs(0));
+            if (fa && lose === 1) drawFallen(g, them, -1, T.chars[1], fa); else drawChar(g, them, -1, T.chars[1], lean(1), legs(1));
+            drawSparks(g, dust);
         }
         return { pixel: true, layout: layout, update: update, draw: draw };
     }
@@ -327,7 +447,7 @@
     }
 
     // ── Type Bomb: the two of them pass the bomb back and forth ──
-    function bombScene(compact) {
+    function bombScene(compact, reel) {
         var FLIGHT_MS = 550, PASS_MS = 1500;
         var CHAR_W = 14, CHAR_H = SEATED.length, UPPER = 12;
         var W = 0, H = 0, cx = 0, s = 1, groundY = 0, gapX = 0, bombH = 8;
@@ -362,13 +482,17 @@
         }
         function drawChar(g, side, pal, pose) {
             var dir = dirOf(side), top = groundY - CHAR_H * s;
+            eachCell(side, pose, function (x, y, ch) { px(g, x, y, s, s, pal[ch]); });
+        }
+        function eachCell(side, pose, fn) {
+            var dir = dirOf(side), top = groundY - CHAR_H * s + (pose.hop || 0);
             for (var r = 0; r < SEATED.length; r++) {
                 var line = SEATED[r], upper = r < UPPER;
                 var sk = upper ? -dir * Math.round((pose.lean || 0) * (UPPER - 1 - r) / (UPPER - 1)) * s : 0;
                 var y = top + r * s;
                 for (var c = 0; c < line.length; c++) {
                     var ch = line.charAt(c);
-                    if (ch !== '.') px(g, cellX(side, c) + sk, y, s, s, pal[ch]);
+                    if (ch !== '.') fn(cellX(side, c) + sk, y, ch);
                 }
             }
         }
@@ -404,26 +528,78 @@
             }
             g.restore();
         }
+        // Reel: two passes, then it blows up in the holder's hands. They burst into
+        // pixels that bounce on the ground, and the other one hops for joy.
+        var REEL_PASS_MS = 1300, BOOM_T = 3500;
+        var sparks = [], rings = [];
+        st.boomAt = 0; st.boomSide = -1; st.shakeUntil = 0;
+        function pose(side, now) {
+            var po = { lean: Math.sin(now * 0.004 + side * 1.3) * 0.4, hop: 0 };
+            if (side === st.from && now - st.at < 320) po.lean -= 1.8 * (1 - (now - st.at) / 320);
+            if (st.boomAt) {
+                var t = now - st.boomAt;
+                if (t < 320) po.lean += 2.5 * (1 - t / 320);
+                else if (side !== st.boomSide) po.hop = -Math.round(Math.abs(Math.sin((t - 320) * 0.011)) * s * 3);
+            }
+            return po;
+        }
+        function boom(now) {
+            var side = st.to, po = pose(side, now), at = heldAt(side, po), k = Math.max(1, s / 2);
+            var cols = ['#fff', 'rgb(255,200,60)', 'rgb(255,140,30)', 'rgb(235,45,40)', 'rgb(30,28,32)'];
+            for (var i = 0; i < 120; i++) {
+                var an = Math.random() * Math.PI * 2, v = (30 + Math.random() * 150) * k;
+                sparks.push({ x: at.x + (Math.random() - 0.5) * bombH * 0.5, y: at.y + (Math.random() - 0.5) * bombH * 0.5,
+                    vx: Math.cos(an) * v, vy: Math.sin(an) * v - 30 * k, life: 0, max: 0.4 + Math.random() * 0.8,
+                    size: Math.max(1, Math.round(k * (1 + Math.random() * 2))), col: cols[i % 5], grav: 50 * k, floor: null });
+            }
+            for (var j = 0; j < 26; j++) {
+                sparks.push({ x: at.x + (Math.random() - 0.5) * bombH, y: at.y + (Math.random() - 0.5) * bombH * 0.5,
+                    vx: (Math.random() - 0.5) * 22 * k, vy: -(8 + Math.random() * 22) * k, life: 0, max: 1.1 + Math.random() * 0.9,
+                    size: Math.max(2, Math.round(k * (2 + Math.random() * 3))), col: j % 2 ? 'rgb(90,90,96)' : 'rgb(60,58,64)', grav: -6 * k, floor: null });
+            }
+            var pal = T.chars[side];
+            eachCell(side, po, function (x, y, ch) {
+                sparks.push({ x: x, y: y, vx: (x - at.x) * 1.8 + (Math.random() - 0.5) * 50 * k, vy: -(40 + Math.random() * 80) * k + (y - at.y) * 0.8,
+                    life: 0, max: 1.8 + Math.random() * 0.6, size: s, col: pal[ch], grav: 150 * k, floor: groundY });
+            });
+            rings.push({ x: at.x, y: at.y, r: bombH * 0.3, max: bombH * 4.5, life: 1, col: 'rgb(255,200,80)' });
+            rings.push({ x: at.x, y: at.y, r: bombH * 0.2, max: bombH * 2.6, life: 0.8, col: 'rgb(255,90,40)' });
+            st.boomAt = now;
+            st.boomSide = side;
+            st.shakeUntil = now + 650;
+        }
+        var ringDt = 0;
         function update(dt, now) {
+            ringDt = dt;
+            if (reel) {
+                if (!st.boomAt) {
+                    if (now - st.at > REEL_PASS_MS && now <= BOOM_T - 800) { st.from = st.to; st.to = 1 - st.to; st.at = now; }
+                    else if (now >= BOOM_T && now - st.at >= FLIGHT_MS) boom(now);
+                }
+                stepSparks(sparks, dt);
+                return;
+            }
             if (now - st.at > PASS_MS) { st.from = st.to; st.to = 1 - st.to; st.at = now; }
         }
         function draw(g, tg, now) {
             g.clearRect(0, 0, W, H);
+            g.save();
+            if (now < st.shakeUntil) g.translate(Math.round((Math.random() - 0.5) * s * 2), Math.round((Math.random() - 0.5) * s * 2));
             var p = clamp((now - st.at) / FLIGHT_MS, 0, 1);
-            var pose = function (side) {
-                var po = { lean: Math.sin(now * 0.004 + side * 1.3) * 0.4 };
-                if (side === st.from && now - st.at < 320) po.lean -= 1.8 * (1 - (now - st.at) / 320);
-                return po;
-            };
-            var poses = [pose(0), pose(1)];
+            var poses = [pose(0, now), pose(1, now)];
             drawGround(g);
             for (var side = 0; side < 2; side++) {
                 drawStool(g, side);
-                drawChar(g, side, T.chars[side], poses[side]);
+                if (side !== st.boomSide) drawChar(g, side, T.chars[side], poses[side]);
             }
-            var a = heldAt(st.from, poses[st.from]), b = heldAt(st.to, poses[st.to]);
-            var at = p < 1 ? arcAt(a, b, p) : b;
-            drawBomb(g, at.x, at.y, p < 1 ? p * Math.PI * 2 * (st.to === 1 ? 1 : -1) : 0, p >= 1, now);
+            if (!st.boomAt) {
+                var a = heldAt(st.from, poses[st.from]), b = heldAt(st.to, poses[st.to]);
+                var at = p < 1 ? arcAt(a, b, p) : b;
+                drawBomb(g, at.x, at.y, p < 1 ? p * Math.PI * 2 * (st.to === 1 ? 1 : -1) : 0, p >= 1, now);
+            }
+            drawSparks(g, sparks);
+            drawRings(g, rings, ringDt);
+            g.restore();
         }
         return { pixel: true, layout: layout, update: update, draw: draw };
     }
@@ -562,8 +738,8 @@
         var key = kind + h + (kind === 'dia' ? '_' + (frame | 0) : '');
         return cache[key] || (cache[key] = kind === 'dia' ? buildGem(h, frame | 0) : buildShape(kind, h));
     }
-    function cannonSprite(w, h) {
-        var key = 'cannon' + w + 'x' + h;
+    function cannonSprite(w, h, hurt) {
+        var key = (hurt ? 'hurt' : 'cannon') + w + 'x' + h;
         if (cache[key]) return cache[key];
         var cls = rasterise(w, h, function (x, y) {
             if (y > h * 0.72) return true;
@@ -573,11 +749,11 @@
             if (y > h * 0.72) return 1;
             return x < w / 2 ? 4 : 2;
         });
-        return (cache[key] = paint(cls, w, h, T.pal.cannon, false));
+        return (cache[key] = paint(cls, w, h, hurt ? T.pal.hurt : T.pal.cannon, false));
     }
 
     // ── Type Shooter: the cart rolls up the corridor and smashes the glass ──
-    function shooterScene(compact) {
+    function shooterScene(compact, reel) {
         var DEPTH = compact ? 2.5 : 3, NEAR_SIZE = compact ? 0.3 : 0.3, FADE_FAR = 1.18, VIEW_FAR = 1;
         var GROUND_STEP = 0.1, GATE_STEP = 0.6, TREAD_SPEED = 140, SHOT_MS = 150, FADE_IN_MS = 300;
         var P_FAR = 1 / (1 + DEPTH);
@@ -592,6 +768,10 @@
         var cam = 0, clock = 0, lastWz = 0, lastRow = -1;
         var shapes = [], shots = [], bits = [], rings = [];
         var target = null, aim = 0, recoil = 0, flash = 0, nextKey = 0;
+        // Reel: from STALL_AT the typist gets stuck two letters short on one shape,
+        // which reaches the cart, flies into the cannon and makes it blink red.
+        var STALL_AT = 2000, IMPACT_Z = 0.06, IMPACT_MS = 340, HURT_MS = 650;
+        var victim = null, impact = null, impactDone = false, hurtUntil = 0, shakeUntil = 0;
 
         function persp(z) { return 1 / (1 + DEPTH * Math.max(z, -0.15)); }
         function nearness(z) { return clamp((persp(z) - P_FAR) / (1 - P_FAR), 0, 1.3); }
@@ -674,6 +854,32 @@
         function update(dt, now) {
             clock = now;
             cam += dt * 0.26;
+            if (reel && !impactDone) {
+                if (!victim && clock >= STALL_AT) {
+                    victim = target;
+                    for (var v = 0; !victim && v < shapes.length; v++) {
+                        var cand = shapes[v];
+                        if (cand.st === 'live' && cand.z > IMPACT_Z + 0.05 && (!victim || cand.z < victim.z)) victim = cand;
+                    }
+                    if (!victim) {
+                        for (v = 0; v < shapes.length; v++) {
+                            if (shapes[v].st === 'live' && shapes[v].z > IMPACT_Z && (!victim || shapes[v].z < victim.z)) victim = shapes[v];
+                        }
+                    }
+                    if (victim) { target = victim; nextKey = Math.max(nextKey, clock + 120); }
+                }
+                if (victim && !impact && clock > 3200) cam += dt * 0.5;   // make sure it lands in time
+                if (victim && !impact && victim.st === 'live' && victim.z < IMPACT_Z) {
+                    impact = victim;
+                    impact.st = 'hit';
+                    impact.hx = shapeX(impact); impact.hy = shapeCY(impact); impact.hh = shapeH(impact.z);
+                    impact.hitAt = clock;
+                    shapes.splice(shapes.indexOf(impact), 1);
+                    target = null;
+                    shots.length = 0;
+                }
+                if (impact && clock - impact.hitAt >= IMPACT_MS) finishImpact();
+            }
             while (lastWz < cam + FADE_FAR + 0.05) spawn();
             var i;
             for (i = shapes.length - 1; i >= 0; i--) {
@@ -682,13 +888,16 @@
                 if (sh.st === 'gone' || sh.z < -0.12) { shapes.splice(i, 1); if (sh === target) target = null; }
             }
             // The typist: the nearest shape first, a letter at a time.
-            if (!target) {
+            var stalled = reel && (victim || impactDone);
+            if (stalled && victim && !impact) target = victim;
+            if (!target && !stalled) {
                 for (i = 0; i < shapes.length; i++) {
                     var c = shapes[i];
                     if (c.st === 'live' && c.z > 0.08 && c.z < 0.34 && (!target || c.z < target.z)) target = c;
                 }
                 if (target) nextKey = Math.max(nextKey, clock + 120);
             }
+            if (target && stalled && target.typed >= Math.max(1, target.word.length - 2)) target = null;
             if (target && clock >= nextKey) {
                 target.typed++;
                 var mx = cannonX + Math.sin(aim) * barrelLen, my = pivotY() - 2 - Math.cos(aim) * barrelLen;
@@ -731,6 +940,35 @@
             }
         }
 
+        function finishImpact() {
+            var x = cannonX, y = pivotY(), pal = T.pal[impact.kind].css;
+            for (var i = 0; i < 60; i++) {
+                var a = -Math.PI * Math.random(), v = 40 + Math.random() * 90;
+                emit(x + (Math.random() - 0.5) * cannonW, y + (Math.random() - 0.5) * cannonH,
+                    Math.cos(a) * v, Math.sin(a) * v, 0.5 + Math.random() * 0.6, 1 + ((Math.random() * 4) | 0),
+                    i % 3 === 0 ? T.whiteCss : i % 3 === 1 ? T.pal.hurt.css[1] : pal[i % 2]);
+            }
+            rings.push({ x: x, y: y, r: cannonW * 0.3, max: cannonW * 1.6, life: 1 });
+            recoil = 1;
+            aim = (Math.random() - 0.5) * 0.8;
+            hurtUntil = clock + HURT_MS;
+            shakeUntil = clock + 360;
+            impact = null;
+            victim = null;
+            impactDone = true;
+        }
+        // The crashing shape speeds from where it was into the turret, growing.
+        function drawImpact(g) {
+            if (!impact) return;
+            var t = clamp((clock - impact.hitAt) / IMPACT_MS, 0, 1), e = t * t;
+            var x = impact.hx + (cannonX - impact.hx) * e, y = impact.hy + (pivotY() - 2 - impact.hy) * e;
+            var spr = shapeSprite(impact.kind, impact.hh * (1 + 0.7 * e), impact.kind === 'dia' ? gemFrame(impact) : 0);
+            g.save();
+            g.translate(Math.round(x), Math.round(y));
+            g.rotate(clock * 0.02);
+            g.drawImage(spr, -(spr.width >> 1), -(spr.height >> 1));
+            g.restore();
+        }
         function drawWorld(g) {
             var i, z, pz, y;
             g.fillStyle = T.floor;
@@ -844,7 +1082,8 @@
             for (var y = gap - off; y < th - 1; y += gap) g.fillRect(x + 1, top + Math.round(y), tw - 2, 1);
         }
         function drawCannon(g) {
-            var pal = T.pal.cannon.css;
+            var hurt = clock < hurtUntil && ((clock / 90) | 0) % 2 === 0;
+            var pal = hurt ? T.pal.hurt.css : T.pal.cannon.css;
             var cx = cannonX;
             var deckW = Math.round(cannonW * 1.05);
             var dx = Math.round(cx - deckW / 2);
@@ -859,7 +1098,7 @@
             g.fillRect(dx - 1, cannonY - 3, deckW + 2, 4);
             g.fillStyle = pal[1];
             g.fillRect(dx, cannonY - 2, deckW, 2);
-            g.drawImage(cannonSprite(cannonW, cannonH), Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
+            g.drawImage(cannonSprite(cannonW, cannonH, hurt), Math.round(cx - cannonW / 2), cannonY - 2 - cannonH);
             var px0 = cx, py0 = pivotY() - 2;
             var len = barrelLen * (1 - recoil * 0.22);
             var ux = Math.sin(aim), uy = -Math.cos(aim);
@@ -967,12 +1206,16 @@
         function byDepth(a, b) { return b.z - a.z; }
         function draw(g, tg) {
             g.clearRect(0, 0, W, H);
+            g.save();
+            if (clock < shakeUntil) g.translate(Math.round((Math.random() - 0.5) * 4), Math.round((Math.random() - 0.5) * 4));
             drawWorld(g);
             shapes.sort(byDepth);
             for (var i = 0; i < shapes.length; i++) if (shapes[i].st !== 'gone') drawShape(g, shapes[i]);
             drawShots(g);
+            drawImpact(g);
             drawCannon(g);
             drawBits(g);
+            g.restore();
             drawWords(tg);
         }
         return { pixel: true, text: true, psDiv: 300, layout: layout, update: update, draw: draw };
@@ -1155,9 +1398,11 @@
         }
         e.sc.layout(e.w, e.h, info);
         if (!e.warm) {
-            // Start mid-play rather than on an empty scene.
+            // Start mid-play rather than on an empty scene (a reel starts at its beginning).
             e.warm = true;
-            for (var i = 0; i < 40; i++) { e.clock += 50; e.sc.update(0.05, e.clock); }
+            if (!e.reel) {
+                for (var i = 0; i < 40; i++) { e.clock += 50; e.sc.update(0.05, e.clock); }
+            }
         }
         e.still = false;
     }
@@ -1185,6 +1430,12 @@
             var t0 = timing ? performance.now() : 0;
             e.sc.update(dt, e.clock);
             e.sc.draw(e.g, e.tg, e.clock);
+            if (e.reel && e.clock >= e.reel) {
+                // Replay the clip from its start.
+                e.sc = e.make(e.compact, true);
+                e.clock = 0;
+                e.sized = false;
+            }
             if (timing) (timing[e.slug] = timing[e.slug] || []).push(performance.now() - t0);
         }
         if (any && !document.hidden) raf = requestAnimationFrame(frame);
@@ -1215,9 +1466,10 @@
         var old = entryFor(box);
         if (old) detach(old);
         if (!themeSig) readTheme(true);
-        var sc = make(!!opts.compact);
+        var reel = Math.max(0, Number(opts.reel) || 0);
+        var sc = make(!!opts.compact, !!reel);
         var e = {
-            box: box, slug: slug, sc: sc, compact: !!opts.compact, fps: opts.fps || 60,
+            box: box, slug: slug, sc: sc, make: make, reel: reel, compact: !!opts.compact, fps: opts.fps || 60,
             visible: typeof IntersectionObserver !== 'function', sized: false, warm: false, still: false,
             last: 0, clock: 0, w: 0, h: 0, cssW: box.clientWidth, cssH: box.clientHeight,
             g: null, tg: null, txt: null,

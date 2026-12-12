@@ -5,213 +5,64 @@
 
         /* Game code is NOT loaded here: each card links to its own page under
            /minigames/<slug>, which loads that game's code only when opened.
-           The hero and the cards play each game's preview scene
+           The background and the cards play each game's preview scene
            (minigames/src/previews.js). */
 
-        /* No site background on this page: the hero's gameplay is the backdrop. */
+        /* No site background on this page: the games' gameplay is the backdrop. */
         html.mg-hub-page #app-bg-image { display: none !important; }
 
-        /* ── Hero: full viewport, behind the transparent header ── */
-        #mg-hero {
+        /* ── Gameplay behind the cards: one game at a time, dimmed ── */
+        #mg-stage {
             position: relative;
-            z-index: 0;
-            width: 100%;
-            height: 100vh;
-            height: 100svh;
-            min-height: 30rem;
-            margin-top: calc(-1 * var(--mg-header-h, 0px));
-            overflow: hidden;
-            background: #000;
-            color: #fff;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
             isolation: isolate;
         }
-        .mg-hero-stage { position: absolute; inset: 0; z-index: 0; }
-        .mg-hero-layer {
+        .mg-bg {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            overflow: clip;   /* not hidden: that would stop the sticky view inside */
+            pointer-events: none;
+            /* Soft top and bottom edges so it fades into the page. */
+            -webkit-mask-image: linear-gradient(to bottom, transparent, #000 9%, #000 88%, transparent);
+            mask-image: linear-gradient(to bottom, transparent, #000 9%, #000 88%, transparent);
+        }
+        /* Viewport-sized and sticky, so the scene keeps its shape and stays
+           behind the cards while the page scrolls. */
+        .mg-bg-view {
+            position: sticky;
+            top: 0;
+            width: 100%;
+            height: 100vh;
+        }
+        .mg-bg-layer {
             position: absolute;
             inset: 0;
             opacity: 0;
-            transition: opacity 0.9s ease;
+            transition: opacity 0.6s ease;
         }
-        .mg-hero-layer.is-shown { opacity: 1; }
-        .mg-hero-layer > canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
-        .mg-hero-layer .mg-hero-fallback {
+        .mg-bg-layer.is-shown { opacity: 1; }
+        .mg-bg-layer > canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
+        .mg-bg-fallback {
             position: absolute;
             inset: 0;
             display: grid;
             place-items: center;
-            background:
-                radial-gradient(60% 60% at 50% 45%, rgba(255, 255, 255, 0.08), transparent 70%),
-                #050505;
         }
-        .mg-hero-layer .mg-hero-fallback .material-symbols-outlined {
-            font-size: 14rem;
-            color: rgba(255, 255, 255, 0.12);
+        .mg-bg-fallback .material-symbols-outlined {
+            font-size: 22rem;
+            color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
         }
-        /* Dim the gameplay so the text reads. */
-        .mg-hero-dim {
+        .mg-bg-dim {
             position: absolute;
             inset: 0;
             z-index: 1;
             pointer-events: none;
-            background:
-                radial-gradient(70% 55% at 50% 50%, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.68)),
-                linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.15) 30%, rgba(0, 0, 0, 0.2) 70%, var(--theme-bg, #000));
+            background: rgba(var(--theme-bg-rgb, 0, 0, 0), 0.45);
         }
-        .mg-hero-content {
-            position: absolute;
-            inset: 0;
-            z-index: 2;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 6rem 1.5rem 7rem;
-        }
-        .mg-hero-text { transition: opacity 0.35s ease, transform 0.35s ease; }
-        .mg-hero-text.is-swapping { opacity: 0; transform: translateY(0.5rem); }
-        .mg-hero-title {
-            font-size: clamp(2.6rem, 6vw, 5rem);
-            font-weight: 800;
-            line-height: 1.05;
-            letter-spacing: -0.01em;
-            color: #fff;
-            text-shadow: 0 4px 30px rgba(0, 0, 0, 0.6);
-        }
-        .mg-hero-sub {
-            margin-top: 0.9rem;
-            font-size: clamp(1rem, 1.4vw, 1.25rem);
-            font-weight: 600;
-            color: rgba(255, 255, 255, 0.78);
-            text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
-        }
-        .mg-hero-play {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.45rem;
-            margin-top: 2rem;
-            padding: 0.85rem 2.2rem 0.85rem 1.8rem;
-            border-radius: 9999px;
-            font-size: 1.05rem;
-            font-weight: 800;
-            color: #000;
-            background: #fff;
-            box-shadow: 0 10px 40px -10px rgba(255, 255, 255, 0.45);
-            transition: transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1), box-shadow 0.35s ease;
-        }
-        .mg-hero-play .material-symbols-outlined { font-size: 1.5rem; }
-        .mg-hero-play:hover,
-        .mg-hero-play:focus-visible {
-            outline: none;
-            transform: scale(1.06);
-            box-shadow: 0 14px 50px -8px rgba(255, 255, 255, 0.6);
-        }
-
-        /* ── Carousel controls: ‹ | | | › ── */
-        .mg-hero-nav {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 1.6rem;
-            margin-top: 2.6rem;
-        }
-        .mg-hero-dots { display: flex; align-items: center; gap: 0.35rem; }
-        .mg-nav-btn,
-        .mg-dot {
-            position: relative;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            background: none;
-            border: 0;
-            padding: 0;
-            cursor: pointer;
-            color: rgba(255, 255, 255, 0.4);
-            -webkit-tap-highlight-color: transparent;
-            transition: color 0.25s ease, transform 0.3s cubic-bezier(0.34, 1.45, 0.64, 1), filter 0.25s ease;
-        }
-        .mg-nav-btn { width: 2.6rem; height: 3rem; }
-        .mg-nav-btn svg { width: 1.35rem; height: 2.1rem; overflow: visible; }
-        .mg-dot { width: 1.6rem; height: 3rem; }
-        .mg-dot::before {
-            content: '';
-            width: 0.22rem;
-            height: 1.75rem;
-            border-radius: 9999px;
-            background: currentColor;
-        }
-        /* Hover: the arrow (or line) brightens, like the right arrow in the design. */
-        .mg-nav-btn:hover,
-        .mg-nav-btn:focus-visible,
-        .mg-dot:hover,
-        .mg-dot:focus-visible {
-            outline: none;
-            color: rgba(255, 255, 255, 0.85);
-            transform: scale(1.12);
-        }
-        /* The current game: bright white line with a soft glow. */
-        .mg-dot.is-current {
-            color: #fff;
-            cursor: default;
-            transform: none;
-        }
-        .mg-dot.is-current::before {
-            box-shadow: 0 0 10px rgba(255, 255, 255, 0.8), 0 0 26px rgba(255, 255, 255, 0.35);
-        }
-        .mg-dot.is-current::after {
-            content: '';
-            position: absolute;
-            inset: -0.6rem -0.4rem;
-            border-radius: 9999px;
-            background: radial-gradient(closest-side, rgba(255, 255, 255, 0.14), transparent);
-            pointer-events: none;
-        }
-        .mg-hero-nav.is-single .mg-nav-btn { opacity: 0.35; pointer-events: none; }
-
-        /* ── Scroll cue ── */
-        .mg-scroll-cue {
-            position: absolute;
-            left: 50%;
-            bottom: 1.6rem;
-            z-index: 3;
-            transform: translateX(-50%);
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 0.2rem;
-            padding: 0.4rem 1rem;
-            background: none;
-            border: 0;
-            cursor: pointer;
-            font-size: 0.8rem;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            text-transform: uppercase;
-            color: rgba(255, 255, 255, 0.6);
-            transition: color 0.25s ease;
-        }
-        .mg-scroll-cue:hover,
-        .mg-scroll-cue:focus-visible { outline: none; color: #fff; }
-        .mg-scroll-cue .material-symbols-outlined {
-            font-size: 1.9rem;
-            animation: mgCueBounce 1.8s ease-in-out infinite;
-        }
-        @keyframes mgCueBounce {
-            0%, 100% { transform: translateY(0); opacity: 0.7; }
-            50% { transform: translateY(0.45rem); opacity: 1; }
-        }
-
-        /* ── All games list ── */
-        #mg-list { scroll-margin-top: 1rem; }
-        .mg-list-title {
-            margin-bottom: 2.2rem;
-            text-align: center;
-            font-size: 0.8rem;
-            font-weight: 800;
-            letter-spacing: 0.14em;
-            text-transform: uppercase;
-            color: var(--theme-text-muted, #94a3b8);
-        }
+        #mg-stage > main { position: relative; z-index: 2; }
 
         /* ── Grid: same columns as Community, but a short last row is centered
            under the rows above (flex-wrap + center instead of CSS grid). ── */
@@ -258,13 +109,14 @@
                 box-shadow 0.38s var(--mg-ease-out);
             will-change: transform;
         }
+        /* Lifted: the site's glass panel (.glass-panel in css/tailwind-input.css). */
         .minigame-card.is-lifted {
             z-index: 2;
             transform: scale(1.045);
             background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
-            border-color: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.1);
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
+            border-color: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
             box-shadow:
                 0 22px 45px -12px rgba(0, 0, 0, 0.55),
                 0 0 0 1px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.04),
@@ -401,13 +253,13 @@
         }
         .minigame-card.is-entering { animation: minigameTileIn 0.5s var(--mg-ease-out) both; }
 
-        /* ── Locked games: dimmed, no hover lift, and how to unlock ── */
+        /* ── Locked games: dimmed, still lift on hover, and say how to unlock ── */
         .minigame-card.is-locked {
             cursor: default;
-            opacity: 0.42;
+            opacity: 0.45;
             filter: grayscale(1);
         }
-        .minigame-card.is-locked .minigame-thumb > canvas { opacity: 0.6; }
+        .minigame-card.is-locked.is-lifted { opacity: 0.75; }
         .minigame-lock {
             display: inline-flex;
             align-items: center;
@@ -444,53 +296,29 @@
             .minigame-card.is-lifted .minigame-stats,
             .minigame-card.is-lifted .minigame-play { transform: none; }
             .minigame-card.is-entering { animation: none; }
-            .mg-hero-layer, .mg-hero-text { transition: none; }
-            .mg-scroll-cue .material-symbols-outlined { animation: none; }
+            .mg-bg-layer { transition: none; }
         }
 </style>
 
-<!-- Hero: each available game's gameplay, one at a time, full screen -->
-    <section id="mg-hero" aria-roledescription="carousel" aria-label="Minigames">
-        <div class="mg-hero-stage" id="mg-hero-stage" aria-hidden="true"></div>
-        <div class="mg-hero-dim" aria-hidden="true"></div>
-        <div class="mg-hero-content">
-            <div class="mg-hero-text" id="mg-hero-text" aria-live="polite">
-                <h1 class="mg-hero-title" id="mg-hero-title"></h1>
-                <p class="mg-hero-sub" id="mg-hero-sub"></p>
-                <a data-spa-link class="mg-hero-play" id="mg-hero-play" href="/minigames">
-                    <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>Play
-                </a>
+<!-- Main Content: the games, with their gameplay playing behind them -->
+    <section id="mg-stage" aria-label="Minigames">
+        <div class="mg-bg" aria-hidden="true"><div class="mg-bg-view" id="mg-bg"></div></div>
+        <div class="mg-bg-dim" aria-hidden="true"></div>
+        <main class="flex-1 w-full max-w-7xl mx-auto px-6 pt-0 pb-28 flex flex-col relative z-10 gap-6">
+            <div style="padding-top: 2.5rem;">
+                <div id="minigames-grid"></div>
+                <p id="minigames-status" class="p-8 text-center text-sm hidden" aria-live="polite"></p>
             </div>
-            <div class="mg-hero-nav" id="mg-hero-nav">
-                <button type="button" class="mg-nav-btn" id="mg-hero-prev" aria-label="Previous game">
-                    <svg viewBox="0 0 14 24" fill="none" aria-hidden="true"><path d="M11 3 3 12l8 9" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-                <div class="mg-hero-dots" id="mg-hero-dots" role="tablist" aria-label="Choose a game"></div>
-                <button type="button" class="mg-nav-btn" id="mg-hero-next" aria-label="Next game">
-                    <svg viewBox="0 0 14 24" fill="none" aria-hidden="true"><path d="m3 3 8 9-8 9" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                </button>
-            </div>
-        </div>
-        <button type="button" class="mg-scroll-cue" id="mg-scroll-cue" aria-controls="mg-list">
-            Scroll down to explore all games
-            <span class="material-symbols-outlined" aria-hidden="true">keyboard_arrow_down</span>
-        </button>
+        </main>
     </section>
-
-<!-- Main Content -->
-    <main class="flex-1 w-full max-w-7xl mx-auto px-6 pt-0 pb-28 flex flex-col relative z-10 gap-6">
-        <div id="mg-list" style="padding-top: 4rem;">
-            <h2 class="mg-list-title">All games</h2>
-            <div id="minigames-grid"></div>
-            <p id="minigames-status" class="p-8 text-center text-sm hidden" aria-live="polite"></p>
-        </div>
-    </main>
 
 <script>
 window.__spaPageInit = function () {
     var HOVER_DELAY_MS = 100;
     var SCROLL_SETTLE_MS = 150;
-    var HERO_SLIDE_MS = 8000;
+    var BG_SLIDE_MS = 5000;     // each game's gameplay shows this long behind the cards
+    // Scenes with a scripted 5-second ending (minigames/src/previews.js `reel`).
+    var REEL = { 'type-bomb': true, 'tug-of-type': true, 'type-shooter': true };
 
     // The catalog is static data only. Each game is its own route
     // (/minigames/<slug>); the router loads that game's code only when it is
@@ -516,8 +344,8 @@ window.__spaPageInit = function () {
 
     var grid = document.getElementById('minigames-grid');
     var statusEl = document.getElementById('minigames-status');
-    var hero = document.getElementById('mg-hero');
-    if (!grid || !statusEl || !hero) return;
+    var bg = document.getElementById('mg-bg');
+    if (!grid || !statusEl || !bg) return;
 
     var abort = new AbortController();
     var signal = abort.signal;
@@ -541,8 +369,12 @@ window.__spaPageInit = function () {
         var u = window.usertypoMinigameUnlocks;
         return u ? u.hint(game.slug) : '';
     }
+    function gameBySlug(slug) {
+        for (var i = 0; i < GAMES.length; i++) if (GAMES[i].slug === slug) return GAMES[i];
+        return null;
+    }
 
-    // ── All games list ──
+    // ── The cards ──
     function cardHtml(game, index) {
         var locked = !unlocked(game);
         var delay = firstRender ? ' style="animation-delay:' + (index * 60) + 'ms"' : '';
@@ -617,126 +449,73 @@ window.__spaPageInit = function () {
         load(src).then(function () {
             if (signal.aborted) return;
             attachPreviews();
-            showHero(heroIndex, true);
+            showBg(hoverSlug || cycle[cycleIndex]);
         }).catch(function () { /* the icons stay */ });
     }
 
-    // ── Hero: the available games' gameplay, one at a time ──
-    var stage = document.getElementById('mg-hero-stage');
-    var heroText = document.getElementById('mg-hero-text');
-    var titleEl = document.getElementById('mg-hero-title');
-    var subEl = document.getElementById('mg-hero-sub');
-    var playEl = document.getElementById('mg-hero-play');
-    var dotsEl = document.getElementById('mg-hero-dots');
-    var navEl = document.getElementById('mg-hero-nav');
-    var heroGames = [];
-    var heroIndex = 0;
-    var heroLayer = null;
-    var heroHandle = null;
-    var heroTimer = null;
-    var swapTimer = null;
+    // ── Background: each game's gameplay for 5 seconds, or the hovered card's ──
+    var cycle = GAMES.map(function (g) { return g.slug; }).filter(function (slug) { return slug !== 'type-fighter'; });
+    var cycleIndex = 0;
+    var bgLayer = null, bgHandle = null, bgSlug = '';
+    var cycleTimer = null;
+    var hoverSlug = '';
 
-    function syncHeaderOffset() {
-        var header = document.querySelector('body > header');
-        var h = header ? header.offsetHeight : 0;
-        hero.style.setProperty('--mg-header-h', h + 'px');
-    }
-
-    function buildDots() {
-        heroGames = GAMES.filter(unlocked);
-        if (heroIndex >= heroGames.length) heroIndex = 0;
-        dotsEl.innerHTML = heroGames.map(function (g, i) {
-            return '<button type="button" class="mg-dot" role="tab" data-i="' + i + '" aria-label="' + esc(g.name) + '"></button>';
-        }).join('');
-        navEl.classList.toggle('is-single', heroGames.length < 2);
-    }
-
-    function syncDots() {
-        dotsEl.querySelectorAll('.mg-dot').forEach(function (d, i) {
-            var on = i === heroIndex;
-            d.classList.toggle('is-current', on);
-            d.setAttribute('aria-selected', on ? 'true' : 'false');
-        });
-    }
-
-    function makeLayer(game) {
-        var layer = document.createElement('div');
-        layer.className = 'mg-hero-layer';
-        stage.appendChild(layer);
+    function showBg(slug) {
+        var game = gameBySlug(slug);
+        if (!game) return;
         var api = window.usertypoMinigamePreviews;
+        if (slug === bgSlug && (bgHandle || !api || !api.has(slug))) return;
+        bgSlug = slug;
+        var oldLayer = bgLayer, oldHandle = bgHandle;
+        var layer = document.createElement('div');
+        layer.className = 'mg-bg-layer';
+        bg.appendChild(layer);
         var handle = null;
-        if (api && api.has(game.slug)) handle = api.attach(layer, game.slug, { fps: 60 });
-        if (!handle) {
-            layer.innerHTML = '<div class="mg-hero-fallback"><span class="material-symbols-outlined">' + esc(game.icon) + '</span></div>';
+        if (api && api.has(slug)) {
+            handle = api.attach(layer, slug, REEL[slug] ? { fps: 60, reel: BG_SLIDE_MS } : { fps: 60 });
         }
-        return { layer: layer, handle: handle };
-    }
-
-    function showHero(index, instant) {
-        if (!heroGames.length) return;
-        heroIndex = (index + heroGames.length) % heroGames.length;
-        var game = heroGames[heroIndex];
-        syncDots();
-
-        // Gameplay: cross-fade to the new game, then stop the old one.
-        var oldLayer = heroLayer, oldHandle = heroHandle;
-        var made = makeLayer(game);
-        heroLayer = made.layer;
-        heroHandle = made.handle;
+        if (!handle) {
+            layer.innerHTML = '<div class="mg-bg-fallback"><span class="material-symbols-outlined">' + esc(game.icon) + '</span></div>';
+        }
+        bgLayer = layer;
+        bgHandle = handle;
         requestAnimationFrame(function () {
-            requestAnimationFrame(function () { if (heroLayer) heroLayer.classList.add('is-shown'); });
+            requestAnimationFrame(function () { layer.classList.add('is-shown'); });
         });
         if (oldLayer) {
             oldLayer.classList.remove('is-shown');
             setTimeout(function () {
                 if (oldHandle) oldHandle.stop();
                 if (oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
-            }, 950);
+            }, 650);
         }
-
-        // Text: fade out, swap, fade in.
-        clearTimeout(swapTimer);
-        var apply = function () {
-            titleEl.textContent = game.name;
-            subEl.textContent = game.desc;
-            playEl.setAttribute('href', '/minigames/' + game.slug);
-            playEl.setAttribute('aria-label', 'Play ' + game.name);
-            heroText.classList.remove('is-swapping');
-        };
-        if (instant) apply();
-        else {
-            heroText.classList.add('is-swapping');
-            swapTimer = setTimeout(apply, 300);
-        }
-        scheduleNext();
     }
 
-    function scheduleNext() {
-        clearTimeout(heroTimer);
-        if (heroGames.length < 2) return;
-        heroTimer = setTimeout(function () { showHero(heroIndex + 1); }, HERO_SLIDE_MS);
+    function scheduleCycle() {
+        clearTimeout(cycleTimer);
+        cycleTimer = setTimeout(function () {
+            if (hoverSlug) return;
+            cycleIndex = (cycleIndex + 1) % cycle.length;
+            showBg(cycle[cycleIndex]);
+            scheduleCycle();
+        }, BG_SLIDE_MS);
     }
 
-    document.getElementById('mg-hero-prev').addEventListener('click', function () {
-        showHero(heroIndex - 1);
-    }, { signal: signal });
-    document.getElementById('mg-hero-next').addEventListener('click', function () {
-        showHero(heroIndex + 1);
-    }, { signal: signal });
-    dotsEl.addEventListener('click', function (event) {
-        var dot = event.target.closest('.mg-dot');
-        if (!dot) return;
-        var i = Number(dot.dataset.i);
-        if (i !== heroIndex) showHero(i);
-    }, { signal: signal });
+    function setHoverBg(slug) {
+        if (slug === hoverSlug) return;
+        hoverSlug = slug;
+        if (slug) {
+            clearTimeout(cycleTimer);
+            showBg(slug);
+            return;
+        }
+        // Back to the rotation, from the game after the last one hovered.
+        var at = cycle.indexOf(bgSlug);
+        cycleIndex = at >= 0 ? at : cycleIndex;
+        scheduleCycle();
+    }
 
-    // ── Scroll cue: glide down to the list ──
-    document.getElementById('mg-scroll-cue').addEventListener('click', function () {
-        var list = document.getElementById('mg-list');
-        if (list) list.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, { signal: signal });
-
-    // ── Hover intent (same behaviour as Community); locked cards never lift ──
+    // ── Hover intent (same behaviour as Community), locked cards included ──
     var hoverTimer = null;
     var scrollTimer = null;
     var hovered = null;
@@ -748,14 +527,17 @@ window.__spaPageInit = function () {
 
     function cardAt(target) {
         var card = target && target.closest ? target.closest('.minigame-card') : null;
-        return card && grid.contains(card) && !card.classList.contains('is-locked') ? card : null;
+        return card && grid.contains(card) ? card : null;
     }
 
     function arm(card) {
         clearTimeout(hoverTimer);
         if (!card || scrolling) return;
         hoverTimer = setTimeout(function () {
-            if (hovered === card && !scrolling) card.classList.add('is-lifted');
+            if (hovered === card && !scrolling) {
+                card.classList.add('is-lifted');
+                setHoverBg(card.dataset.slug || '');
+            }
         }, HOVER_DELAY_MS);
     }
 
@@ -763,6 +545,7 @@ window.__spaPageInit = function () {
         if (card !== hovered) {
             lower(hovered);
             hovered = card;
+            if (!card) setHoverBg('');
             arm(card);
         } else if (card && !card.classList.contains('is-lifted')) {
             arm(card);
@@ -795,14 +578,12 @@ window.__spaPageInit = function () {
         clearTimeout(hoverTimer);
         lower(hovered);
         hovered = null;
+        setHoverBg('');
     }, { signal: signal });
 
-    window.addEventListener('resize', syncHeaderOffset, { signal: signal, passive: true });
-
-    syncHeaderOffset();
-    buildDots();
     render();
-    showHero(0, true);
+    showBg(cycle[0]);
+    scheduleCycle();
 
     if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.enable();
 
@@ -812,11 +593,10 @@ window.__spaPageInit = function () {
         stopPreviews();
         clearTimeout(hoverTimer);
         clearTimeout(scrollTimer);
-        clearTimeout(heroTimer);
-        clearTimeout(swapTimer);
-        if (heroHandle) heroHandle.stop();
-        heroHandle = null;
-        heroLayer = null;
+        clearTimeout(cycleTimer);
+        if (bgHandle) bgHandle.stop();
+        bgHandle = null;
+        bgLayer = null;
         document.documentElement.classList.remove('mg-hub-page');
         if (window.usertypoPageScrollbar) window.usertypoPageScrollbar.disable();
         if (typeof prevCleanup === 'function') {
