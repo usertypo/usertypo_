@@ -37,7 +37,7 @@ const DEFAULTS = {
         tapeMode: 'off',       // off | letter | word — shared across home, dual, and rooms
     },
     soundscape: {
-        clickSounds: false,
+        clickSounds: true,   // TEMPORARY (minigames-only launch): on by default (was false)
         errorSounds: 'off', // off | mute | beep
         masterVolume: 50,
         muted: false,
@@ -290,6 +290,16 @@ function loadSettings() {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
             }
             localStorage.setItem(GLOW_DEFAULT_50_FLAG, '1');
+        }
+    } catch (e) { /* ignore quota / private mode */ }
+
+    // TEMPORARY (minigames-only launch): turn click sounds on once for everyone, since
+    // they used to start off and stayed locked until level 2.
+    try {
+        if (!localStorage.getItem('usertypo:click-sounds-on-once')) {
+            settings.soundscape.clickSounds = true;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+            localStorage.setItem('usertypo:click-sounds-on-once', '1');
         }
     } catch (e) { /* ignore quota / private mode */ }
 
@@ -4582,6 +4592,7 @@ function getLanguageDisplayName(langFile) {
 /**
  * Sync footer theme/language pills (and mute icon on index) with saved settings.
  */
+const FOOTER_LANGUAGES_OFF = true;   // TEMPORARY (minigames-only launch)
 function applyFooterSettings(settings) {
     if (!settings) settings = loadSettings();
 
@@ -4591,7 +4602,8 @@ function applyFooterSettings(settings) {
     const langName = getLanguageDisplayName(langFile);
 
     document.querySelectorAll('[data-footer-picker]').forEach(el => {
-        el.textContent = `${themeLabel}, ${langName}`;
+        // TEMPORARY (minigames-only launch): the footer pill shows the theme only, no language.
+        el.textContent = FOOTER_LANGUAGES_OFF ? themeLabel : `${themeLabel}, ${langName}`;
     });
 
     updateFooterMuteUI(settings);
