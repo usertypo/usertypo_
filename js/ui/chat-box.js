@@ -247,6 +247,7 @@
             '</button>';
     }
 
+    var FRIENDS_IN_LIST_OFF = true;   // TEMPORARY (minigames-only launch)
     function renderList() {
         if (!els.list) return;
         var q = search.trim().toLowerCase();
@@ -256,6 +257,11 @@
         }
         if (!q || 'community'.indexOf(q) !== -1) {
             html += rowHtml(COMMUNITY, communityIcon(), 'Community', 'Everyone on usertypo_', 0);
+        }
+        // TEMPORARY (minigames-only launch): no friends section in the chat list.
+        if (FRIENDS_IN_LIST_OFF) {
+            els.list.innerHTML = html;
+            return;
         }
         if (!signedIn()) {
             html += '<p class="chat-list-note">Sign in to chat with your friends.</p>';
