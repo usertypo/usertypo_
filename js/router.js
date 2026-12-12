@@ -954,6 +954,13 @@ window.usertypoFirstBarVisit = (function () {
             return;
         }
 
+        // TEMPORARY (js/minigames-only.js): every page but the minigames goes to /minigames.
+        var onlyTo = window.usertypoMinigamesOnly && window.usertypoMinigamesOnly.redirectFor(path);
+        if (onlyTo) {
+            history.replaceState({ spa: true, path: onlyTo, search: '' }, '', onlyTo);
+            return loadRoute(onlyTo);
+        }
+
         // Staging without leaderboards — bounce to home (dev uses Cloudflare Worker + Postgres).
         var features = window.USERTYPO_CONFIG && window.USERTYPO_CONFIG.features;
         if (path === '/leaderboards' && features && features.leaderboards === false) {
