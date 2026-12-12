@@ -214,6 +214,8 @@ and fires one round per correct letter; the shapes break as before.
   plays while you are in a game: a chugging jeep, a slow deep sub, a hovering
   ship; it revs while you roll and stops when you pause, leave or switch tabs.
   Both follow the site's sound setting.
+- The hub and rules previews (`minigames/src/previews.js`) show the jeep
+  and gunner too, without damage or the other vehicles.
 - Sprites are built once per vehicle, colour and damage (`vehSprites`); the
   gun, arms, tyres, propeller, thrusters and smoke are drawn live.
 
