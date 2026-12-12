@@ -215,7 +215,8 @@
             s = compact
                 ? clamp(Math.round(Math.min(h * 0.55 / CHAR_H, step * 3.4 / CHAR_W)), 1, 7)
                 : clamp(Math.round(Math.min(h * 1.25 * 0.32 / CHAR_H, step * 2.4 / CHAR_W)), 1, 7);
-            groundY = Math.round(h * (compact ? 0.8 : 0.7));
+            // A full-screen reel stands them near the middle of the screen.
+            groundY = Math.round(h * (compact ? 0.8 : reel ? 0.62 : 0.7));
             ropeY = groundY - Math.round((CHAR_H - HAND_ROW) * s);
             platL = cx - step * (SPACES * 2 + 2.5);
             platR = cx + step * (SPACES * 2 + 2.5);
@@ -457,7 +458,7 @@
             W = w; H = h;
             cx = Math.round(w / 2);
             s = clamp(Math.round(Math.min(h * 1.5 * 0.34 / CHAR_H, w * (compact ? 0.26 : 0.11) / CHAR_W)), 1, 8);
-            groundY = Math.round(h * 0.86);
+            groundY = Math.round(h * (reel ? 0.62 : 0.86));
             gapX = Math.max(s * 9, Math.round(w * 0.13));
             bombH = Math.max(8, s * 9);
         }
