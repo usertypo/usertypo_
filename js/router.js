@@ -64,7 +64,7 @@ window.usertypoFirstBarVisit = (function () {
     }
 
     window.usertypoLoadScriptOnce = loadScriptOnce;
-    var PREVIEWS_SRC = 'minigames/src/previews.js?v=6';
+    var PREVIEWS_SRC = 'minigames/src/previews.js?v=7';
     window.usertypoMinigamePreviewsSrc = PREVIEWS_SRC;
 
     function ensureRouteScripts(path) {
@@ -101,7 +101,7 @@ window.usertypoFirstBarVisit = (function () {
         // previews.js draws each game's preview on its rules page and its card in the hub.
         // The hub loads it itself after its cards are up (see pages/minigames.html).
         if (path === '/minigames/tile-type' || path === '/minigames/type-shooter' ||
-            path === '/minigames/tug-of-type' || path === '/minigames/type-bomb') {
+            path === '/minigames/tug-of-type' || path === '/minigames/type-bomb' || path === '/minigames/type-fighter') {
             jobs.push(loadScriptOnce(PREVIEWS_SRC));
         }
         if (path === '/minigames/tile-type') {
@@ -117,6 +117,9 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/minigames/type-bomb') {
             jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=5'));
+        }
+        if (path === '/minigames/type-fighter') {
+            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=1'));
         }
         return Promise.all(jobs);
     }
@@ -257,8 +260,7 @@ window.usertypoFirstBarVisit = (function () {
             description: 'Land hits by typing faster than your opponent.',
             robots: 'noindex, follow',
             navId: 'nav-minigames',
-            compact: true,
-            hideShellFooter: true,
+            compact: false,   // the whole page scrolls
         },
         '/leaderboards': {
             page: 'pages/leaderboards.html',

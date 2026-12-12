@@ -1,20 +1,21 @@
-// Builds the game for the usertypo_ site: `npm run build:fighter` at the site's
-// root. Output goes to minigames/type-fighter-game/ and is committed (the site has
-// no build step for it), served at /minigames/type-fighter-game/usertypo.html.
+// Builds the fight scene for the usertypo_ site: `npm run build:fighter` at the
+// site's root. Output goes to minigames/type-fighter-game/ and is committed (the
+// site has no build step for it): arena.js (the scene, Phaser bundled in) and
+// the art in assets/. The site's minigames/src/type-fighter/game.js imports
+// /minigames/type-fighter-game/arena.js?v=N (bump N in that file after a build).
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
-  plugins: [react()],
-  base: "/minigames/type-fighter-game/",
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   build: {
     outDir: here("../../minigames/type-fighter-game"),
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1600,
+    chunkSizeWarningLimit: 2000,
     rollupOptions: {
-      input: here("usertypo.html"),
-      output: { manualChunks: { phaser: ["phaser"] } },
+      input: here("src/usertypo-arena.ts"),
+      preserveEntrySignatures: "exports-only",
+      output: { entryFileNames: "arena.js", inlineDynamicImports: true },
     },
   },
 });

@@ -95,7 +95,10 @@ export function previewKnockdown() {
   arenaBus.dispatchEvent(new Event("knockdown-preview"));
 }
 
-class ArenaScene extends Phaser.Scene {
+// usertypo_: the site sets where the art is, its font, and whether the stage
+// image is drawn here (on the site it is a page background instead).
+export const arenaConfig = { base: "", stage: true, font: "monospace" };
+export class ArenaScene extends Phaser.Scene {
   fighters: Fighter[];
   actors: Phaser.GameObjects.Image[] = [];
   atlas!: Atlas;
@@ -129,7 +132,8 @@ class ArenaScene extends Phaser.Scene {
   }
   preload() {
     this.load.on("progress", this.onProgress);
-    this.load.image(STAGE.texture, STAGE.image);
+    if (arenaConfig.base) this.load.setPath(arenaConfig.base);
+    if (arenaConfig.stage) this.load.image(STAGE.texture, STAGE.image);
     this.load.json("atlas", "assets/fighters/frames.json");
     for (const pose of ["ex-one", "ex-two"])
       this.load.image(`gaban-${pose}`, `assets/fighters/gaban-${pose}.webp`);
@@ -167,7 +171,7 @@ class ArenaScene extends Phaser.Scene {
           .add(name, 0, frame.x, frame.y, frame.width, frame.height);
       }
     }
-    this.drawStage();
+    if (arenaConfig.stage) this.drawStage();
     this.shadows = this.bases.map((x) =>
       this.add.ellipse(x, GROUND_Y, 155, 16, 0x090913, 0.65),
     );
@@ -305,7 +309,7 @@ class ArenaScene extends Phaser.Scene {
     );
     shade.fillRect(0, 0, 960, 125);
     this.add.text(19, 451, STAGE.name.toUpperCase(), {
-      fontFamily: "monospace",
+      fontFamily: arenaConfig.font,
       fontSize: "12px",
       color: "#fff2db",
       stroke: "#251b28",
@@ -779,7 +783,7 @@ class ArenaScene extends Phaser.Scene {
         114,
         `${prefix ? prefix + " / " : ""}${getMoveName(this.fighters[side], move).toUpperCase()}`,
         {
-          fontFamily: "monospace",
+          fontFamily: arenaConfig.font,
           fontSize: "14px",
           fontStyle: "bold",
           color: style.hex,
@@ -882,7 +886,7 @@ class ArenaScene extends Phaser.Scene {
     if (!preview && move === "jab") return;
     const label = this.add
       .text(x, y - 42, preview ? "" : `−${event?.damage ?? 0}`, {
-        fontFamily: "monospace",
+        fontFamily: arenaConfig.font,
         fontSize: move === "finisher" ? "35px" : "27px",
         fontStyle: "bold",
         color: style.hex,
@@ -1103,6 +1107,12 @@ class ArenaScene extends Phaser.Scene {
         .setScale(Math.max(0.45, 1 - lift / 230), 1)
         .setAlpha(0.65 - Math.min(0.35, lift / 300));
     });
+    if (this.actors.length === 2)
+      arenaBus.dispatchEvent(
+        new CustomEvent("anchors", {
+          detail: [this.actors[0].x / 960, this.actors[1].x / 960],
+        }),
+      );
     const actor = this.actors[0];
     if (actor?.scene)
       arenaBus.dispatchEvent(

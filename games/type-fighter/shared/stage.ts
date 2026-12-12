@@ -2,5 +2,5 @@
 export const STAGE = {
   name: "Sunset Temple",
   texture: "sunset-temple",
-  image: "assets/stages/sunset-temple.png",
+  image: "assets/stages/sunset-temple.webp",
 } as const;

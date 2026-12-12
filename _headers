@@ -37,16 +37,6 @@
 /*.js
   Cache-Control: public, max-age=31536000, immutable
 
-# Type Fighter runs in a frame on /minigames/type-fighter: allow this site (only)
-# to frame it. The rest of the site stays DENY.
-/minigames/type-fighter-game/*
-  ! X-Frame-Options
-  X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: frame-ancestors 'self'
-
-/minigames/type-fighter-game/usertypo.html
-  Cache-Control: public, max-age=0, must-revalidate
-
 # Last matching rule wins on Pages — keep these AFTER the /js/* immutable rule.
 /js/page-fragments.js
   Cache-Control: public, max-age=0, must-revalidate

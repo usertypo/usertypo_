@@ -307,7 +307,7 @@ window.__spaPageInit = function () {
     var SCROLL_SETTLE_MS = 150;
     var BG_SLIDE_MS = 5000;     // each game's gameplay shows this long behind the cards
     // Scenes with a scripted 5-second ending (minigames/src/previews.js `reel`).
-    var REEL = { 'type-bomb': true, 'tug-of-type': true, 'type-shooter': true };
+    var REEL = { 'type-bomb': true, 'tug-of-type': true, 'type-shooter': true, 'type-fighter': true };
 
     // The catalog is static data only. Each game is its own route
     // (/minigames/<slug>); the router loads that game's code only when it is
@@ -443,7 +443,7 @@ window.__spaPageInit = function () {
     }
 
     // ── Background: each game's gameplay for 5 seconds, or the hovered card's ──
-    var cycle = GAMES.map(function (g) { return g.slug; }).filter(function (slug) { return slug !== 'type-fighter'; });
+    var cycle = GAMES.map(function (g) { return g.slug; });
     var cycleIndex = 0;
     var bgLayer = null, bgHandle = null, bgSlug = '';
     var cycleTimer = null;

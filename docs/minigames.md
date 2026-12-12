@@ -17,10 +17,10 @@ calls `mount()` / `unmount()` on it.
 | Tug of Type | `/minigames/tug-of-type` | `pages/minigames/tug-of-type.html` | vs bot, 2 player online |
 | Type Bomb | `/minigames/type-bomb` | `pages/minigames/type-bomb.html` | vs bot, 2 player online |
 | Type Shooter | `/minigames/type-shooter` | `pages/minigames/type-shooter.html` | Solo, 2 player online |
+| Type Fighter | `/minigames/type-fighter` | `pages/minigames/type-fighter.html` | vs bot, 2 player online |
 
-Type Shooter, Tug of Type and Type Bomb use `compact: false` routes: the whole page
+Type Shooter, Tug of Type, Type Bomb and Type Fighter use `compact: false` routes: the whole page
 scrolls, with the header and footer in the normal flow (no inner scroll box).
-| Type Fighter | `/minigames/type-fighter` | `pages/minigames/coming-soon.html` | Solo, 2 player online |
 
 A new game route also goes in `SPA_ROUTES` (`server.js`, local dev) and
 `spaShellRoutes` (`scripts/build-cloudflare.js`).
@@ -325,37 +325,42 @@ edge scrollbar (`usertypoPageScrollbar`, as on the leaderboards page).
 
 ## Type Fighter
 
-A typing fighting game (React + Phaser, made separately as "Keyclash" in
-github.com/karthik2365/gamejam). It is brought in as is: one correct letter is
-one action, and the faster typist (current WPM) lands the damage. Best of
-three, 60 s rounds.
+A typing fighting game. The fighters and their animation come from "Keyclash"
+(React + Phaser, made separately in github.com/karthik2365/gamejam); the rest
+is the site's own, built like Tug of Type.
 
-- Source: `games/type-fighter/` (a copy of that repo without its 44 MB of
-  original PNG artwork and its old copy of the minigames page). It has its own
-  `package.json`; the site's build never touches it, and `games/` is left out
-  of the Cloudflare upload.
-- Build: `npm run build:fighter` at the site's root installs its packages and
-  runs `vite build --config vite.usertypo.config.ts`. The output goes to
-  `minigames/type-fighter-game/` and is committed (Pages has no build step for
-  it). Run it again after changing the game's source.
-- Site entry: `src/usertypo.tsx` renders only the game (no Keyclash home
-  page). Changes from the original: asset paths are relative (they were
-  `/assets/...`), and "Back to games" / Escape on the title menu leave to the
-  site's `/minigames` (the top page, not the frame).
-- `/minigames/type-fighter` (pages/minigames/type-fighter.html) shows the game
-  in a same-origin iframe, so its global styles and scripts never reach the
-  site. Leaving the page blanks the frame. The site sends
-  `X-Frame-Options: DENY` everywhere; `/minigames/type-fighter-game/*` gets
-  `SAMEORIGIN` and `frame-ancestors 'self'` instead (`_headers`, and
-  `server.js` locally).
-- The game's own tests: `npm run test:local --prefix games/type-fighter`.
-  54 pass; 7 fail only because they check the files left out above
-  (original artwork, the old minigames copy).
-- Practice against the computer runs fully in the browser. Online friend
-  battles need the game's Colyseus server (`games/type-fighter/server/`),
-  which is not hosted, so they do not work yet.
-- Not yet joined up with the site: theme, sounds setting, coins/XP, the
-  unlock reward, the hub and rules previews.
+- Code: `minigames/src/type-fighter/game.js` (`window.usertypoTypeFighter`),
+  mounted by `pages/minigames/type-fighter.html`. Rules view with a preview,
+  then Play a bot / 2-player → fighter picker (the bot gets a random fighter)
+  → match (bot) or the shared 2-player box (online). Your pick is saved in
+  `localStorage` (`usertypo_mg_type_fighter`).
+- Rules (same in `game.js` and `workers/multiplayer/src/fighter.ts`): both
+  players type the same word; the first to finish it moves both on (250 ms
+  pause). Every correct letter is a swing; it lands only while your pace (letters
+  in the last 5 s) beats your rival's. Clean streaks pick the move (jab 1,
+  launcher every 24th letter 3, other moves 2 damage); a wrong letter shows red,
+  must be backspaced, and breaks the streak. 40 correct letters fill the EX meter;
+  Enter fires EX for 6 damage. 100 HP, 60 s rounds, best of 3 (at most 5 rounds).
+  1 XP per letter, 5 coins per round won, 20 per match; the coins go to the
+  session wallet as in Tug of Type.
+- The fight scene: `games/type-fighter/src/usertypo-arena.ts` mounts the original
+  Phaser scene (`src/Arena.tsx`) on a transparent canvas, without the stage.
+  `npm run build:fighter` (root) builds it to `minigames/type-fighter-game/arena.js`
+  with its art (committed; Pages has no build step for it). `game.js` imports it
+  when the picker opens. `games/` itself is not uploaded.
+- The stage (`assets/stages/sunset-temple.webp`) is the page background
+  (`.tf-bg`, fixed behind header and footer), sized so its floor lines up with
+  the fighters' feet.
+- Art for the site: `<fighter>-card.webp` (picker) and `<fighter>-preview.webp`
+  (six-pose sheets for `minigames/src/previews.js`), made by
+  `games/type-fighter/scripts/usertypo-preview-sheets.py`.
+- Online: the multiplayer worker's shared lobby with game `fighter`; the room is
+  refereed by `fighter.ts` (`fighter:key`, `fighter:miss`, `fighter:ex`; events
+  `fighter:prog`, `fighter:ex`, `fighter:ko`, `fighter:reject`). The fighter is
+  sent with `shooter:join`.
+- The original game's own tests: `npm run test:local --prefix games/type-fighter`
+  (7 fail only because they check artwork left out of the copy). Its Colyseus
+  server is not used.
 
 ## Keeping the games and the site smooth
 

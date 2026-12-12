@@ -1,0 +1,122 @@
+// The fight scene for the usertypo_ site (minigames/src/type-fighter/game.js).
+//
+// The site runs the game itself (rules, words, rounds, bot, 2-player); this
+// module only draws the two fighters with the original Phaser scene. The stage
+// image is not drawn here: the site shows it as the page background.
+//
+// Built with `npm run build:fighter` at the site's root into
+// minigames/type-fighter-game/arena.js (Phaser is bundled in).
+import Phaser from "phaser";
+import {
+  ArenaScene,
+  arenaBus,
+  arenaConfig,
+  animateAttack,
+  animateLetter,
+  animatePhase,
+} from "./Arena";
+import { FIGHTERS, type Fighter, type Phase } from "../shared/game";
+import type { AttackMove } from "../shared/moves";
+
+export { FIGHTERS };
+
+type Hit = {
+  move: AttackMove;
+  damage?: number;
+  combo?: number;
+  word?: string;
+  special?: boolean;
+  durationMs?: number;
+};
+
+export type ArenaOptions = {
+  left: Fighter;
+  right: Fighter;
+  base: string; // URL of the folder holding assets/
+  font?: string;
+  onReady?: () => void;
+  onProgress?: (p: number) => void;
+  onAnchors?: (x: [number, number]) => void; // fighters' x, 0-1 of the scene width
+  onImpact?: (move: AttackMove, main: boolean) => void;
+};
+
+let live: { destroy: () => void } | null = null;
+
+export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
+  live?.destroy();
+  arenaConfig.base = opts.base;
+  arenaConfig.stage = false;
+  arenaConfig.font = opts.font || "monospace";
+  let fighters: Fighter[] = [opts.left, opts.right];
+  let disposed = false;
+  const scene = new ArenaScene(
+    () => fighters,
+    () => {
+      if (!disposed) opts.onReady?.();
+    },
+    (p) => {
+      if (!disposed) opts.onProgress?.(p);
+    },
+  );
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent,
+    width: 960,
+    height: 480,
+    transparent: true,
+    pixelArt: true,
+    antialias: false,
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scene: [scene],
+    audio: { noAudio: true },
+    banner: false,
+  });
+  const onAnchors = (e: Event) =>
+    opts.onAnchors?.((e as CustomEvent<[number, number]>).detail);
+  const onImpact = (e: Event) => {
+    const d = (e as CustomEvent<{ move: AttackMove; main: boolean }>).detail;
+    opts.onImpact?.(d.move, d.main);
+  };
+  arenaBus.addEventListener("anchors", onAnchors);
+  arenaBus.addEventListener("impact", onImpact);
+  const fit = () => {
+    if (disposed || !game.isBooted) return;
+    game.scale.getParentBounds();
+    game.scale.refresh();
+  };
+  const ro = new ResizeObserver(fit);
+  ro.observe(parent);
+
+  const api = {
+    canvas: () => game.canvas as HTMLCanvasElement | undefined,
+    setFighters(left: Fighter, right: Fighter) {
+      fighters = [left, right];
+      scene.setFighters(fighters);
+    },
+    /** A correct letter: the fighter swings (side 0 = left, 1 = right). */
+    letter(side: number, combo: number) {
+      animateLetter(side, combo);
+    },
+    /** A hit that landed (or the EX special: move "finisher"). */
+    hit(side: number, hit: Hit) {
+      animateAttack(side, hit);
+    },
+    phase(phase: Phase, winnerSide: number | null = null) {
+      animatePhase(phase, winnerSide);
+    },
+    reset() {
+      arenaBus.dispatchEvent(new Event("reset"));
+    },
+    destroy() {
+      if (disposed) return;
+      disposed = true;
+      ro.disconnect();
+      arenaBus.removeEventListener("anchors", onAnchors);
+      arenaBus.removeEventListener("impact", onImpact);
+      game.destroy(true);
+      if (live === api) live = null;
+    },
+  };
+  live = api;
+  return api;
+}

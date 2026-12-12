@@ -400,6 +400,22 @@
         socket.emit('tug:key', [String(roomId), idx, count]);
     }
 
+    /** Type Fighter: one correct letter (results: fighter:prog / fighter:ko / fighter:reject). */
+    function fighterKey(roomId, round, idx, count) {
+        if (!socket || !roomId) return;
+        socket.emit('fighter:key', [String(roomId), round, idx, count]);
+    }
+    /** Type Fighter: a wrong letter (it breaks your clean streak on the server). */
+    function fighterMiss(roomId, round) {
+        if (!socket || !roomId) return;
+        socket.emit('fighter:miss', [String(roomId), round]);
+    }
+    /** Type Fighter: spend a full EX meter (the result comes back as fighter:ex). */
+    function fighterEx(roomId, round) {
+        if (!socket || !roomId) return;
+        socket.emit('fighter:ex', [String(roomId), round]);
+    }
+
     /** One correct letter from the Type Bomb holder (results: bomb:prog / bomb:pass / bomb:reject). */
     function bombKey(roomId, round, wordIdx, count) {
         if (!socket || !roomId) return;
@@ -572,8 +588,10 @@
             notify({
                 id: 'shooter-invite:' + invite.inviteId,
                 type: 'duel_request',
-                title: (invite.fromName || 'A friend') + ' invited you to ' + (invite.game === 'tug' ? 'Tug of Type' : invite.game === 'bomb' ? 'Type Bomb' : 'Type Shooter'),
+                title: (invite.fromName || 'A friend') + ' invited you to ' + (invite.game === 'tug' ? 'Tug of Type' : invite.game === 'bomb' ? 'Type Bomb'
+                    : invite.game === 'fighter' ? 'Type Fighter' : 'Type Shooter'),
                 body: invite.game === 'tug' ? 'Out-type them to pull the rope your way.'
+                    : invite.game === 'fighter' ? 'Type faster than them to land your hits. Best of 3 rounds.'
                     : invite.game === 'bomb' ? 'Type the word to pass the bomb. Don\u2019t be holding it when it blows.'
                     : 'First to ' + (invite.goal || 100) + ' coins wins.',
                 data: { inviteId: invite.inviteId },
@@ -597,9 +615,9 @@
         activeSocket.on('shooter:ready', function (match) {
             if (!match || !match.roomId) return;
             window.__usertypoShooterMatch = match;
-            var tug = match.game === 'tug', bomb = match.game === 'bomb';
-            var gamePath = tug ? '/minigames/tug-of-type' : bomb ? '/minigames/type-bomb' : '/minigames/type-shooter';
-            var gameApi = tug ? window.usertypoTugOfType : bomb ? window.usertypoTypeBomb : window.usertypoTypeShooter;
+            var tug = match.game === 'tug', bomb = match.game === 'bomb', fighter = match.game === 'fighter';
+            var gamePath = tug ? '/minigames/tug-of-type' : bomb ? '/minigames/type-bomb' : fighter ? '/minigames/type-fighter' : '/minigames/type-shooter';
+            var gameApi = tug ? window.usertypoTugOfType : bomb ? window.usertypoTypeBomb : fighter ? window.usertypoTypeFighter : window.usertypoTypeShooter;
             var onPage = window.location.pathname.replace(/\/$/, '') === gamePath
                 && gameApi && gameApi.isMounted && gameApi.isMounted();
             if (!onPage) {
@@ -613,6 +631,7 @@
             'shooter:reject', 'shooter:clash', 'shooter:end', 'shooter:cube', 'shooter:cprog', 'shooter:power',
             'shooter:used', 'shooter:rematch-ask', 'shooter:rematch-off',
             'tug:prog', 'tug:pull', 'tug:reject',
+            'fighter:prog', 'fighter:ex', 'fighter:ko', 'fighter:reject',
             'bomb:round', 'bomb:word', 'bomb:prog', 'bomb:pass', 'bomb:reject', 'bomb:blink', 'bomb:boom'].forEach(function (name) {
             activeSocket.on(name, function (payload) {
                 dispatch(name.replace(':', '-'), payload);
@@ -845,7 +864,7 @@
         if (window.usertypoMultiplayerCf) return Promise.resolve();
         return new Promise(function (resolve, reject) {
             var script = document.createElement('script');
-            script.src = '/js/api/multiplayer-cf-transport.js?v=17';
+            script.src = '/js/api/multiplayer-cf-transport.js?v=18';
             script.async = true;
             script.onload = function () {
                 if (window.usertypoMultiplayerCf) resolve();
@@ -1438,6 +1457,9 @@
         shooterKey: shooterKey,
         shooterUse: shooterUse,
         tugKey: tugKey,
+        fighterKey: fighterKey,
+        fighterMiss: fighterMiss,
+        fighterEx: fighterEx,
         bombKey: bombKey,
         shooterLeaveSocket: shooterLeaveSocket,
         getReadyState: function () { return readyState; },

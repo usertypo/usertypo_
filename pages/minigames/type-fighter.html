@@ -1,44 +1,17 @@
-<!-- Type Fighter. The game is a separate React + Phaser app (source in
-     games/type-fighter, built with `npm run build:fighter` into
-     minigames/type-fighter-game/). It runs as is inside this frame, so its own
-     styles and scripts never touch the site. Leaving the page removes the
-     frame and with it the whole game. -->
-<style type="text/css">
-    .tf-page {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-        padding: 0 1rem 1rem;
-    }
-    .tf-frame {
-        flex: 1;
-        width: 100%;
-        min-height: calc(100vh - 6.5rem);
-        border: 0;
-        border-radius: var(--theme-box-radius, 1.375rem);
-        background: #101116;
-        display: block;
-    }
-</style>
-<main class="tf-page">
-    <iframe id="tf-frame" class="tf-frame" title="Type Fighter"
-        src="/minigames/type-fighter-game/usertypo.html"
-        allow="fullscreen; autoplay; clipboard-write" allowfullscreen></iframe>
-</main>
+<!-- Type Fighter. Everything (CSS, markup, game) comes from
+     minigames/src/type-fighter/game.js, which the router loads only on this
+     route; it imports the fight scene (minigames/type-fighter-game/arena.js)
+     when a match starts. Leaving the page calls destroy(), which removes all of it again. -->
+<main id="tf-root" class="tf-page"></main>
 
 <script>
 window.__spaPageInit = function () {
-    var frame = document.getElementById('tf-frame');
-    if (frame) {
-        // Typing goes straight to the game once it has loaded.
-        frame.addEventListener('load', function () {
-            try { frame.focus(); frame.contentWindow.focus(); } catch (e) { /* ignore */ }
-        });
-    }
+    var game = window.usertypoTypeFighter;
+    var root = document.getElementById('tf-root');
+    if (game && root) game.mount(root);
     var prevCleanup = window.__spaPageCleanup;
     window.__spaPageCleanup = function () {
-        if (frame) frame.src = 'about:blank';
+        if (game) game.destroy();
         if (typeof prevCleanup === 'function') {
             try { prevCleanup(); } catch (e) { /* ignore */ }
         }
