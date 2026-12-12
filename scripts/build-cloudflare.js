@@ -20,6 +20,7 @@ const SKIP_DIR_NAMES = new Set([
     'supabase',
     'workers',
     'docs',
+    'games',      // source of games built into minigames/ (e.g. Type Fighter)
     'agent-tools',
     'agent-transcripts',
 ]);

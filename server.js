@@ -67,7 +67,13 @@ app.disable('x-powered-by');
 app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // Type Fighter is framed by /minigames/type-fighter (same as _headers).
+    if (_req.path.startsWith('/minigames/type-fighter-game/')) {
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+        res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    } else {
+        res.setHeader('X-Frame-Options', 'DENY');
+    }
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     const proto = String(_req.headers['x-forwarded-proto'] || _req.protocol || '');
     if (proto.split(',')[0].trim() === 'https' || process.env.NODE_ENV === 'production') {

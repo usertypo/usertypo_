@@ -252,12 +252,13 @@ window.usertypoFirstBarVisit = (function () {
             compact: false,   // the whole page scrolls
         },
         '/minigames/type-fighter': {
-            page: 'pages/minigames/coming-soon.html',
+            page: 'pages/minigames/type-fighter.html',
             title: 'Type Fighter | usertypo_ Minigames',
             description: 'Land hits by typing faster than your opponent.',
             robots: 'noindex, follow',
             navId: 'nav-minigames',
             compact: true,
+            hideShellFooter: true,
         },
         '/leaderboards': {
             page: 'pages/leaderboards.html',

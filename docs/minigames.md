@@ -323,6 +323,40 @@ Type Shooter, Tug of Type and Type Bomb hide the mouse pointer while you type
 (`usertypoTypingCursor`; moving the mouse brings it back) and turn on the
 edge scrollbar (`usertypoPageScrollbar`, as on the leaderboards page).
 
+## Type Fighter
+
+A typing fighting game (React + Phaser, made separately as "Keyclash" in
+github.com/karthik2365/gamejam). It is brought in as is: one correct letter is
+one action, and the faster typist (current WPM) lands the damage. Best of
+three, 60 s rounds.
+
+- Source: `games/type-fighter/` (a copy of that repo without its 44 MB of
+  original PNG artwork and its old copy of the minigames page). It has its own
+  `package.json`; the site's build never touches it, and `games/` is left out
+  of the Cloudflare upload.
+- Build: `npm run build:fighter` at the site's root installs its packages and
+  runs `vite build --config vite.usertypo.config.ts`. The output goes to
+  `minigames/type-fighter-game/` and is committed (Pages has no build step for
+  it). Run it again after changing the game's source.
+- Site entry: `src/usertypo.tsx` renders only the game (no Keyclash home
+  page). Changes from the original: asset paths are relative (they were
+  `/assets/...`), and "Back to games" / Escape on the title menu leave to the
+  site's `/minigames` (the top page, not the frame).
+- `/minigames/type-fighter` (pages/minigames/type-fighter.html) shows the game
+  in a same-origin iframe, so its global styles and scripts never reach the
+  site. Leaving the page blanks the frame. The site sends
+  `X-Frame-Options: DENY` everywhere; `/minigames/type-fighter-game/*` gets
+  `SAMEORIGIN` and `frame-ancestors 'self'` instead (`_headers`, and
+  `server.js` locally).
+- The game's own tests: `npm run test:local --prefix games/type-fighter`.
+  54 pass; 7 fail only because they check the files left out above
+  (original artwork, the old minigames copy).
+- Practice against the computer runs fully in the browser. Online friend
+  battles need the game's Colyseus server (`games/type-fighter/server/`),
+  which is not hosted, so they do not work yet.
+- Not yet joined up with the site: theme, sounds setting, coins/XP, the
+  unlock reward, the hub and rules previews.
+
 ## Keeping the games and the site smooth
 
 1. **Load on demand.** Game code loads only when its route opens and is cached
