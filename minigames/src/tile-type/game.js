@@ -978,6 +978,8 @@
 
     // ── Results (in place of the game) ──
     function showStats(complete) {
+        // TEMPORARY (js/minigame-unlocks.js): a finished song unlocks Type Bomb.
+        if (complete && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'song-complete');
         if (!el || view !== 'game') return;
         var mins = Math.max(playMs / 1000, 1) / 60;
         var wpm = Math.round(correct / 5 / mins);

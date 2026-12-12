@@ -1272,6 +1272,8 @@
             level = newLevel;
             ensureLists();
             banner('Level ' + level + ' · faster' + (unlockedLists() > listsBefore ? ' · new words' : '') + '!');
+            // TEMPORARY (js/minigame-unlocks.js): reaching level 7 means level 6 is done.
+            if (level >= 7 && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'level-6');
         }
         renderHud();
     }

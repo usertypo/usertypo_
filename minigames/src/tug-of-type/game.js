@@ -1456,6 +1456,8 @@
         if (!el || !match || view !== 'game') return;
         var m = match, me = m.me, r = m.result || {};
         var won = r.winner === me, draw = !(r.winner >= 0);
+        // TEMPORARY (js/minigame-unlocks.js): beating the bot unlocks the next game.
+        if (won && m.bot && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'bot-win');
         var mins = Math.max(playMs / 1000, 1) / 60;
         var wpm = Math.round(correctKeys / 5 / mins);
         saveWpm(wpm, playMs);
