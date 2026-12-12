@@ -110,7 +110,7 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/minigames/type-shooter') {
             jobs.push(loadScriptOnce('minigames/src/type-shooter/maps.js?v=3'));
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=17'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=18'));
         }
         if (path === '/minigames/tug-of-type') {
             jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=7'));

@@ -1793,15 +1793,16 @@
     // A tyre seen from behind: a narrow upright band. Its back face moves up
     // as the cart rolls forward, so the tread lines slide upward.
     // ── Vehicles: a jeep (a sub on the reef map, a hover ship in space) with a
-    // gunner standing in it, seen from behind. Built once per kind, colour and
-    // damage as small pixel canvases: a back layer (roll bar), the gunner, and
-    // a front layer (body). The gun, arms, tyres, propeller and thrusters are
-    // drawn live each frame. Damage (lives lost) adds dents, cracks, missing
-    // bits, smoke and fire.
+    // gunner standing in it, seen from behind and a little above, as if you were
+    // following it up the road. All three are 64x48 pixels. Built once per kind,
+    // colour and damage as small pixel canvases: a far layer, the gunner, and a
+    // near layer. The gun, arms, tyres, propeller and thrusters are drawn live
+    // each frame. Damage (lives lost) adds dents, cracks, missing bits, smoke
+    // and fire. The body colour comes from the theme.
     var VEH = {
-        jeep: { w: 64, h: 48, piv: [37, 15], charX: 21, charY: 9, mount: 24, gun: 19 },
-        sub: { w: 40, h: 22, piv: [26, -2], charX: 14, charY: -9, mount: 1, gun: 13 },
-        ship: { w: 40, h: 18, piv: [26, -3], charX: 14, charY: -10, mount: 6, gun: 13 },
+        jeep: { w: 64, h: 48, piv: [37, 15], charX: 21, charY: 7, mount: 24, gun: 19 },
+        sub: { w: 64, h: 48, piv: [40, 17], charX: 19, charY: 7, mount: 27, gun: 19 },
+        ship: { w: 64, h: 48, piv: [40, 17], charX: 19, charY: 7, mount: 27, gun: 19 },
     };
     var vehCache = {};
     var vehKindNow = 'jeep';
@@ -1809,24 +1810,6 @@
     var puffAt = 0, puffClock = 0;
     var OUTLINE = [16, 14, 20], METAL = [120, 124, 136], TYRE = [34, 34, 38], RED = [230, 50, 50];
     // The gunner from behind. H hair, S skin, B shirt, P trousers.
-    var GUNNER = [
-        '....HHHH....',
-        '...HHHHHH...',
-        '..HHHHHHHH..',
-        '..HHHHHHHH..',
-        '..SHHHHHHS..',
-        '...HHHHHH...',
-        '.....SS.....',
-        '..BBBBBBBB..',
-        '.BBBBBBBBBB.',
-        '.BBBBBBBBBB.',
-        '.BBBBBBBBBB.',
-        '.BBBBBBBBBB.',
-        '..BBBBBBBB..',
-        '..PPPPPPPP..',
-        '..PPPPPPPP..',
-        '..PPP..PPP..',
-    ];
     function vehKind() {
         var n = maps ? maps.vehicleMap() : 1;
         return n === 5 ? 'sub' : n === 10 ? 'ship' : 'jeep';
@@ -1869,81 +1852,196 @@
             },
         };
     }
+    var GOLD = [226, 170, 64], GLASS = [160, 210, 235], SEAT = [52, 54, 62];
+    var GUNNER_BIG = [
+        '.....HHHHHH.....',
+        '....HHHHHHHH....',
+        '...HHHHHHHHHH...',
+        '...HHHHHHHHHH...',
+        '...HHHHHHHHHH...',
+        '..SHHHHHHHHHHS..',
+        '...HHHHHHHHHH...',
+        '....HHHHHHHH....',
+        '......SSSS......',
+        '...BBBBBBBBBB...',
+        '.BBBBBBBBBBBBBB.',
+        'BBBBBBBBBBBBBBBB',
+        'BBBBBBBBBBBBBBBB',
+        'BBBBBBBBBBBBBBBB',
+        '.BBBBBBBBBBBBBB.',
+        '..BBBBBBBBBBBB..',
+        '..BBBBBBBBBBBB..',
+        '..BBBBBBBBBBBB..',
+        '..PPPPPPPPPPPP..',
+        '..PPPPPPPPPPPP..',
+        '..PPPPP..PPPPP..',
+        '..PPPPP..PPPPP..',
+    ];
+    // The body colour: the theme primary, darkened (orange for the rival).
     function vehColours(variant) {
-        var base = variant === 'opp' ? mix(OPP_RGB, BLACK, 0.12) : variant === 'hurt' ? T.error
-            : variant === 'ice' ? [120, 190, 255] : mix(mix(T.primary, T.text, 0.35), BLACK, 0.18);
-        return { B: base, L: mix(base, WHITE, 0.3), D: mix(base, BLACK, 0.35) };
+        var base = variant === 'opp' ? mix(OPP_RGB, BLACK, 0.15) : variant === 'hurt' ? T.error
+            : variant === 'ice' ? [120, 190, 255] : mix(T.primary, BLACK, 0.22);
+        return { B: base, L: mix(base, WHITE, 0.28), D: mix(base, BLACK, 0.35), F: mix(base, BLACK, 0.62) };
     }
+    // The gunner from behind (16x24, two empty rows on top for a helmet).
     function buildGunner(kind, variant) {
         var shirt = variant === 'opp' ? OPP_RGB : T.primary;
         var cols = { H: [66, 46, 34], S: [241, 194, 150], B: shirt, P: [52, 62, 88] };
-        var p = pixCanvas(12, 16);
-        GUNNER.forEach(function (row, y) {
-            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, y, 1, 1, cols[row[x]]);
+        var p = pixCanvas(16, 24);
+        GUNNER_BIG.forEach(function (row, y) {
+            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, y + 2, 1, 1, cols[row[x]]);
         });
-        p.r(1, 8, 1, 4, mix(shirt, BLACK, 0.25));
-        p.r(10, 8, 1, 4, mix(shirt, BLACK, 0.25));
-        if (kind === 'sub') {          // a brass diving helmet
-            p.clear(0, 0, 12, 7);
-            p.d(6, 3.5, 4.2, [176, 136, 62]);
-            p.d(5, 2.6, 2.2, [214, 176, 96]);
-            p.r(2, 6, 8, 1, [120, 90, 40]);
-            [[2, 3], [9, 3], [6, 0]].forEach(function (q) { p.r(q[0], q[1], 1, 1, [96, 70, 30]); });
+        var fold = mix(shirt, BLACK, 0.25);
+        p.r(0, 13, 1, 3, fold); p.r(15, 13, 1, 3, fold);
+        p.r(7, 14, 2, 5, mix(shirt, BLACK, 0.12));          // the back's crease
+        if (kind === 'sub') {                               // a brass diving helmet
+            p.clear(0, 0, 16, 11);
+            p.d(8, 5.5, 5.8, [176, 136, 62]);
+            p.d(6.4, 4, 2.6, [214, 176, 96]);
+            p.r(3, 10, 10, 1, [120, 90, 40]);
+            [[3, 5], [12, 5], [8, 0], [5, 8], [10, 8]].forEach(function (q) { p.r(q[0], q[1], 1, 1, [96, 70, 30]); });
+        } else {
+            p.r(4, 3, 3, 1, [92, 66, 48]); p.r(3, 4, 2, 1, [92, 66, 48]);   // light on the hair
         }
         p.outline();
-        if (kind === 'ship') {         // a glass space helmet over the head
-            p.d(6, 3.5, 4.8, [150, 220, 255], 0.35);
-            p.r(3, 1, 2, 1, WHITE, 0.8);
-            p.r(2, 2, 1, 2, WHITE, 0.6);
+        if (kind === 'ship') {                              // a glass space helmet
+            p.d(8, 6, 6.4, [150, 220, 255], 0.3);
+            p.r(4, 1, 3, 1, WHITE, 0.85); p.r(3, 2, 1, 3, WHITE, 0.7);
+            p.r(13, 6, 1, 3, WHITE, 0.4);
         }
         return p.c;
     }
     function dents(p, c, spots) { spots.forEach(function (q) { p.r(q[0], q[1], q[2] || 1, 1, c.D); }); }
-    function buildVehicle(kind, variant, dmg) {
-        var c = vehColours(variant), v = VEH[kind];
-        var back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h);
-        if (kind === 'jeep') {
-            return buildJeep(variant, dmg);
-        } else if (kind === 'sub') {
-            // Conning tower (the gunner stands in its hatch), round hull seen from
-            // the stern, side fins, rudder.
-            f.r(15, 0, 11, 9, c.B); f.r(15, 0, 11, 1, c.L); f.r(25, 1, 1, 8, c.D);
-            f.r(17, 3, 2, 2, [150, 220, 240]);
-            f.r(0, 12, 9, 2, c.D); f.r(31, 12, 9, 2, c.D); f.r(0, 12, 9, 1, c.B); f.r(31, 12, 9, 1, c.B);
-            f.r(0, 12, 1, 1, RED); f.r(39, 12, 1, 1, [70, 220, 120]);
-            for (var y = 5; y < 22; y++) for (var x = 6; x < 34; x++) {
-                var dx = (x + 0.5 - 20) / 12.5, dy = (y + 0.5 - 13.5) / 8;
-                if (dx * dx + dy * dy > 1) continue;
-                var lit = -dx * 0.6 - dy * 0.8;
-                f.r(x, y, 1, 1, lit > 0.45 ? c.L : lit < -0.4 ? c.D : c.B);
-            }
-            f.r(19, 18, 2, 4, c.D);
-            f.d(20, 13.5, 2.2, METAL);
-            if (dmg >= 1) { dents(f, c, [[13, 11, 2], [27, 16], [15, 17, 2]]); f.line(24, 8, 28, 12, c.D); }
-            if (dmg >= 2) {
-                f.clear(33, 12, 7, 2);
-                f.d(14, 15, 1.6, [20, 20, 26]); f.d(26, 10, 1.2, [20, 20, 26]);
-                dents(f, c, [[17, 19, 2], [24, 7], [9, 12]]);
-                f.line(15, 3, 18, 7, c.D);
-            }
-        } else {
-            // Hover ship: deck, swept wings, tail fins, two thrusters.
-            f.r(3, 1, 2, 6, c.D); f.r(35, 1, 2, 6, c.D);
-            f.r(3, 0, 2, 1, RED); f.r(35, 0, 2, 1, RED);
-            f.r(5, 6, 30, 6, c.B); f.r(5, 6, 30, 1, c.L);
-            for (var k = 0; k < 6; k++) { f.r(5 - k, 6 + k, k, 1, c.B); f.r(35, 6 + k, k, 1, c.B); }
-            f.r(0, 11, 40, 2, c.D);
-            f.r(13, 6, 14, 1, METAL);
-            f.d(12, 9.5, 3, METAL); f.d(28, 9.5, 3, METAL);
-            f.d(12, 9.5, 1.7, [26, 26, 36]); f.d(28, 9.5, 1.7, [26, 26, 36]);
-            if (dmg >= 1) { dents(f, c, [[7, 8, 2], [20, 10], [33, 9]]); f.line(17, 7, 21, 11, c.D); }
-            if (dmg >= 2) {
-                f.clear(35, 0, 2, 4); f.clear(0, 11, 4, 2);
-                dents(f, c, [[22, 8, 2], [8, 10], [31, 11, 2]]);
-                f.r(18, 8, 2, 2, [24, 22, 24]);
-            }
+    function scorch(p, spots) { spots.forEach(function (q) { p.r(q[0], q[1], q[2] || 1, 2, [24, 22, 24]); }); }
+    // A shape that narrows as it goes away from you (up the screen), shaded
+    // with a lit stripe down its middle: the far half of the sub and ship.
+    function taper(p, c, y0, y1, h0, h1) {
+        for (var y = y0; y <= y1; y++) {
+            var t = (y - y0) / (y1 - y0), half = Math.round(h0 + (h1 - h0) * t);
+            p.r(32 - half, y, half * 2, 1, c.B);
+            p.r(32 - half, y, 2, 1, c.D); p.r(32 + half - 2, y, 2, 1, c.D);
+            p.r(32 - Math.max(1, Math.round(half * 0.22)), y, Math.max(2, Math.round(half * 0.44)), 1, c.L);
         }
-        return { back: back.outline(), front: f.outline(), gunner: buildGunner(kind, variant) };
+    }
+    function buildJeep(c, dmg) {
+        var v = VEH.jeep, back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h), y;
+        // Far: the front tyres, the windshield.
+        back.r(6, 10, 6, 10, TYRE); back.r(52, 10, 6, 10, TYRE);
+        back.r(14, 2, 2, 12, METAL); back.r(48, 2, 2, 12, METAL); back.r(14, 2, 36, 2, METAL);
+        back.r(14, 2, 36, 1, mix(METAL, WHITE, 0.3));
+        back.r(16, 4, 32, 9, GLASS, 0.6);
+        back.line(20, 12, 27, 5, WHITE); back.line(23, 12, 30, 5, WHITE);
+        if (dmg >= 1) { back.line(38, 4, 42, 9, WHITE); back.line(42, 9, 46, 7, WHITE); }
+        if (dmg >= 2) back.clear(36, 4, 10, 5);
+        // The tub: a trapezoid wider toward you, its floor dark inside.
+        for (y = 12; y < 30; y++) {
+            var t = (y - 12) / 18, l = Math.round(11 - 6 * t), r = Math.round(52 + 6 * t);
+            back.r(l, y, r - l + 1, 1, c.B);
+            if (y >= 14) { back.r(l + 2, y, 1, 1, c.D); back.r(r - 2, y, 1, 1, c.D); back.r(l + 3, y, r - l - 5, 1, c.F); }
+        }
+        back.r(11, 12, 42, 1, c.L); back.r(13, 13, 38, 1, c.D);
+        [17, 38].forEach(function (sx) {                    // front seats
+            back.r(sx, 10, 9, 10, SEAT); back.r(sx, 10, 9, 1, mix(SEAT, WHITE, 0.25));
+            back.r(sx + 4, 12, 1, 7, mix(SEAT, BLACK, 0.3));
+        });
+        back.r(9, 8, 2, 17, METAL); back.r(53, 8, 2, 17, METAL);    // roll bar
+        if (dmg >= 2) { back.r(9, 8, 22, 2, METAL); back.r(31, 10, 24, 2, METAL); back.r(29, 9, 3, 2, METAL); }
+        else { back.r(9, 8, 46, 2, METAL); back.r(9, 8, 46, 1, mix(METAL, WHITE, 0.3)); }
+        // Near: fenders over the rear tyres, tailgate, lights, spare tyre, bumper.
+        f.r(0, 27, 12, 3, [92, 96, 106]); f.r(52, 27, 12, 3, [92, 96, 106]);
+        f.r(0, 27, 12, 1, [130, 134, 144]); f.r(52, 27, 12, 1, [130, 134, 144]);
+        f.r(5, 30, 54, 11, c.B); f.r(5, 30, 54, 1, c.L); f.r(5, 40, 54, 1, c.D);
+        f.r(5, 31, 1, 9, c.D); f.r(58, 31, 1, 9, c.D);
+        f.r(12, 37, 40, 1, c.D);
+        f.r(7, 32, 3, 4, RED); f.r(7, 32, 1, 1, [255, 160, 150]);
+        f.r(54, 32, 3, 4, dmg >= 1 ? [60, 40, 40] : RED); if (!dmg) f.r(54, 32, 1, 1, [255, 160, 150]);
+        f.d(32, 34.5, 6.2, TYRE); f.d(32, 34.5, 3.6, GOLD); f.d(32, 34.5, 1.6, [60, 50, 40]);
+        f.r(1, 41, 62, 3, [150, 156, 166]); f.r(1, 41, 62, 1, [196, 200, 208]); f.r(1, 43, 62, 1, [96, 100, 110]);
+        f.r(1, 41, 3, 3, [40, 40, 46]); f.r(60, 41, 3, 3, [40, 40, 46]);
+        f.r(28, 42, 8, 2, [226, 214, 140]);
+        if (dmg >= 1) { dents(f, c, [[13, 33, 2], [46, 35], [20, 39, 2], [50, 32], [40, 38]]); f.line(41, 31, 47, 37, c.D); }
+        if (dmg >= 2) {
+            f.clear(1, 41, 14, 3);                              // the left of the bumper is gone
+            f.clear(48, 41, 15, 3); f.r(48, 42, 9, 1, [150, 156, 166]); f.r(55, 43, 8, 2, [150, 156, 166]);
+            f.clear(33, 27, 8, 6);                              // the spare tyre half torn off
+            f.clear(53, 30, 6, 4);                              // a bite out of the corner
+            scorch(f, [[15, 34, 3], [22, 31, 2], [44, 39, 2], [8, 38]]);
+        }
+        return [back, f];
+    }
+    // The sub from behind and above: the hull narrowing away toward the bow,
+    // the sail (conning tower) with a periscope, the gunner in a hatch, and
+    // the round stern with its planes, rudder and propeller (drawn live).
+    function buildSub(c, dmg) {
+        var v = VEH.sub, back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h), x, y;
+        taper(back, c, 5, 28, 4, 25);
+        back.r(19, 9, 26, 2, c.D); back.r(19, 9, 26, 1, c.B);                // sail planes
+        if (dmg < 2) { back.r(35, 0, 2, 4, METAL); back.r(33, 0, 3, 1, METAL); }  // periscope
+        back.r(25, 3, 15, 14, c.B); back.r(25, 3, 15, 1, c.L); back.r(25, 3, 1, 14, c.L); back.r(39, 4, 1, 13, c.D);
+        back.r(28, 6, 2, 2, GLASS); back.r(35, 6, 2, 2, GLASS);
+        if (dmg >= 2) back.line(27, 8, 31, 14, c.D);
+        // The stern: the near half of an ellipse, lit from the top left.
+        for (y = 27; y < 48; y++) for (x = 3; x < 61; x++) {
+            var dx = (x + 0.5 - 32) / 28, dy = (y + 0.5 - 37) / 10;
+            if (dx * dx + dy * dy > 1) continue;
+            var lit = -dx * 0.5 - dy * 0.9;
+            f.r(x, y, 1, 1, lit > 0.5 ? c.L : lit < -0.45 ? c.D : c.B);
+        }
+        for (x = 9; x < 56; x += 6) f.r(x, 38 + Math.round(Math.abs(x - 32) / 9), 1, 1, c.D);   // a row of rivets
+        f.r(0, 34, 11, 3, c.D); f.r(53, 34, 11, 3, c.D); f.r(0, 34, 11, 1, c.B); f.r(53, 34, 11, 1, c.B);
+        f.r(0, 35, 1, 1, RED); f.r(63, 35, 1, 1, [70, 220, 120]);
+        f.r(31, 41, 3, 7, c.D); f.r(31, 41, 1, 7, c.B);                      // rudder
+        // The hatch rim around the gunner's waist.
+        for (x = 19; x <= 37; x++) {
+            var e = (x - 28) / 9.5, yy = Math.round(28 + 2.2 * Math.sqrt(Math.max(0, 1 - e * e)));
+            f.r(x, yy, 1, 2, METAL); f.r(x, yy + 2, 1, 1, mix(METAL, BLACK, 0.4));
+        }
+        f.d(32, 41, 2.4, METAL);
+        if (dmg >= 1) { dents(f, c, [[14, 37, 2], [46, 40], [22, 43, 2], [42, 33]]); f.line(42, 33, 48, 39, c.D); }
+        if (dmg >= 2) {
+            f.clear(55, 34, 9, 3);                              // a stern plane snapped off
+            f.d(18, 39, 1.7, [20, 20, 26]); f.d(45, 43, 1.3, [20, 20, 26]);
+            scorch(f, [[10, 36, 2], [38, 44, 2]]);
+        }
+        return [back, f];
+    }
+    // The hover ship from behind and above: its nose narrowing away, a canopy,
+    // swept wings, two tail fins, and the engine deck with two big thrusters
+    // (their glow and flames are drawn live).
+    function buildShip(c, dmg) {
+        var v = VEH.ship, back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h), y;
+        for (y = 20; y < 30; y++) {                                           // wings
+            var reach = Math.round((y - 20) * 1.7);
+            back.r(16 - reach, y, reach + 2, 1, y === 29 ? c.D : c.B);
+            back.r(46, y, reach + 2, 1, y === 29 ? c.D : c.B);
+            back.r(16 - reach, y, 1, 1, c.L); back.r(47 + reach, y, 1, 1, c.D);
+        }
+        back.r(0, 28, 2, 2, RED); back.r(62, 28, 2, 2, [70, 220, 120]);
+        taper(back, c, 3, 28, 3, 22);
+        back.r(24, 11, 16, 8, GLASS, 0.6); back.r(24, 11, 16, 1, mix(GLASS, WHITE, 0.4));
+        back.line(27, 18, 31, 12, WHITE);
+        [10, 52].forEach(function (fx) {                                    // tail fins
+            back.r(fx, 12, 2, 17, c.D); back.r(fx, 12, 1, 17, c.L);
+            back.r(fx, 11, 2, 1, RED);
+        });
+        if (dmg >= 1) back.line(33, 12, 37, 17, WHITE);
+        if (dmg >= 2) { back.clear(56, 25, 8, 5); back.clear(52, 11, 2, 6); }
+        f.r(8, 27, 48, 14, c.B); f.r(8, 27, 48, 1, c.L); f.r(8, 40, 48, 1, c.D);
+        f.r(8, 28, 1, 12, c.D); f.r(55, 28, 1, 12, c.D);
+        f.r(32, 28, 1, 12, c.D);
+        [20, 44].forEach(function (nx) {
+            f.d(nx, 34, 5.6, METAL); f.d(nx - 0.6, 33.4, 4.4, mix(METAL, WHITE, 0.25));
+            f.d(nx, 34, 3.6, [26, 26, 36]);
+        });
+        f.r(10, 30, 3, 1, [80, 200, 240]); f.r(51, 30, 3, 1, [80, 200, 240]);
+        if (dmg >= 1) { dents(f, c, [[12, 37, 2], [30, 30], [49, 38, 2], [36, 38]]); f.line(25, 29, 30, 33, c.D); }
+        if (dmg >= 2) { f.clear(50, 27, 6, 4); scorch(f, [[14, 32, 2], [34, 35, 2], [40, 29]]); }
+        return [back, f];
+    }
+    function buildVehicle(kind, variant, dmg) {
+        var c = vehColours(variant);
+        var l = kind === 'sub' ? buildSub(c, dmg) : kind === 'ship' ? buildShip(c, dmg) : buildJeep(c, dmg);
+        return { back: l[0].outline(), front: l[1].outline(), gunner: buildGunner(kind, variant) };
     }
     function vehSprites(kind, variant, dmg) {
         var key = kind + '|' + variant + '|' + dmg;
@@ -1954,7 +2052,7 @@
     function vehTop(kind) {
         var v = VEH[kind], y = H - 2 - v.h;
         if (kind === 'sub') y += Math.round(Math.sin(clock * 0.0025));
-        if (kind === 'ship') y -= 4 + Math.round(Math.sin(clock * 0.004) * 1.2);
+        if (kind === 'ship') y -= 4 + Math.round(Math.sin(clock * 0.004) * 1.5);
         return y;
     }
     function pivotY() { var k = vehKindNow; return H - 2 - VEH[k].h + VEH[k].piv[1] - (k === 'ship' ? 4 : 0); }
@@ -1983,99 +2081,6 @@
     // front; the open tub, seats, roll bar and windshield beyond. The gunner
     // stands in the back behind a gun on a post. All colours but the metal and
     // tyres come from the theme.
-    var GOLD = [226, 170, 64], GLASS = [160, 210, 235], SEAT = [52, 54, 62];
-    var GUNNER_BIG = [
-        '.....HHHHHH.....',
-        '....HHHHHHHH....',
-        '...HHHHHHHHHH...',
-        '...HHHHHHHHHH...',
-        '...HHHHHHHHHH...',
-        '..SHHHHHHHHHHS..',
-        '...HHHHHHHHHH...',
-        '....HHHHHHHH....',
-        '......SSSS......',
-        '...BBBBBBBBBB...',
-        '.BBBBBBBBBBBBBB.',
-        'BBBBBBBBBBBBBBBB',
-        'BBBBBBBBBBBBBBBB',
-        'BBBBBBBBBBBBBBBB',
-        '.BBBBBBBBBBBBBB.',
-        '..BBBBBBBBBBBB..',
-        '..BBBBBBBBBBBB..',
-        '..BBBBBBBBBBBB..',
-        '..PPPPPPPPPPPP..',
-        '..PPPPPPPPPPPP..',
-        '..PPPPP..PPPPP..',
-        '..PPPPP..PPPPP..',
-    ];
-    function buildBigGunner(variant) {
-        var shirt = variant === 'opp' ? OPP_RGB : T.primary;
-        var cols = { H: [66, 46, 34], S: [241, 194, 150], B: shirt, P: [52, 62, 88] };
-        var p = pixCanvas(16, 22);
-        GUNNER_BIG.forEach(function (row, y) {
-            for (var x = 0; x < row.length; x++) if (cols[row[x]]) p.r(x, y, 1, 1, cols[row[x]]);
-        });
-        var fold = mix(shirt, BLACK, 0.25);
-        p.r(0, 11, 1, 3, fold); p.r(15, 11, 1, 3, fold);
-        p.r(7, 12, 2, 5, mix(shirt, BLACK, 0.12));          // the back's crease
-        p.r(4, 1, 3, 1, [92, 66, 48]); p.r(3, 2, 2, 1, [92, 66, 48]);   // light on the hair
-        return p.outline();
-    }
-    function buildJeep(variant, dmg) {
-        var base = variant === 'opp' ? mix(OPP_RGB, BLACK, 0.15) : variant === 'hurt' ? T.error
-            : variant === 'ice' ? [120, 190, 255] : mix(T.primary, BLACK, 0.22);
-        var c = { B: base, L: mix(base, WHITE, 0.28), D: mix(base, BLACK, 0.35), F: mix(base, BLACK, 0.62) };
-        var v = VEH.jeep, back = pixCanvas(v.w, v.h), f = pixCanvas(v.w, v.h);
-        var x, y;
-        // Far: the front tyres, the windshield.
-        back.r(6, 10, 6, 10, TYRE); back.r(52, 10, 6, 10, TYRE);
-        back.r(14, 2, 2, 12, METAL); back.r(48, 2, 2, 12, METAL); back.r(14, 2, 36, 2, METAL);
-        back.r(14, 2, 36, 1, mix(METAL, WHITE, 0.3));
-        back.r(16, 4, 32, 9, GLASS, 0.6);
-        back.line(20, 12, 27, 5, WHITE); back.line(23, 12, 30, 5, WHITE);
-        if (dmg >= 1) { back.line(38, 4, 42, 9, WHITE); back.line(42, 9, 46, 7, WHITE); }
-        if (dmg >= 2) back.clear(36, 4, 10, 5);
-        // The tub: a trapezoid wider toward you, its floor dark inside.
-        for (y = 12; y < 30; y++) {
-            var t = (y - 12) / 18, l = Math.round(11 - 6 * t), r = Math.round(52 + 6 * t);
-            back.r(l, y, r - l + 1, 1, c.B);
-            if (y >= 14) { back.r(l + 2, y, 1, 1, c.D); back.r(r - 2, y, 1, 1, c.D); back.r(l + 3, y, r - l - 5, 1, c.F); }
-        }
-        back.r(11, 12, 42, 1, c.L); back.r(13, 13, 38, 1, c.D);
-        // Front seats.
-        [17, 38].forEach(function (sx) {
-            back.r(sx, 10, 9, 10, SEAT); back.r(sx, 10, 9, 1, mix(SEAT, WHITE, 0.25));
-            back.r(sx + 4, 12, 1, 7, mix(SEAT, BLACK, 0.3));
-        });
-        // Roll bar.
-        back.r(9, 8, 2, 17, METAL); back.r(53, 8, 2, 17, METAL);
-        if (dmg >= 2) { back.r(9, 8, 22, 2, METAL); back.r(31, 10, 24, 2, METAL); back.r(29, 9, 3, 2, METAL); }
-        else { back.r(9, 8, 46, 2, METAL); back.r(9, 8, 46, 1, mix(METAL, WHITE, 0.3)); }
-        // Near: fenders over the rear tyres, tailgate, lights, spare tyre, bumper.
-        f.r(0, 27, 12, 3, [92, 96, 106]); f.r(52, 27, 12, 3, [92, 96, 106]);
-        f.r(0, 27, 12, 1, [130, 134, 144]); f.r(52, 27, 12, 1, [130, 134, 144]);
-        f.r(5, 30, 54, 11, c.B); f.r(5, 30, 54, 1, c.L); f.r(5, 40, 54, 1, c.D);
-        f.r(5, 31, 1, 9, c.D); f.r(58, 31, 1, 9, c.D);
-        f.r(12, 37, 40, 1, c.D);
-        f.r(7, 32, 3, 4, RED); f.r(7, 32, 1, 1, [255, 160, 150]);
-        f.r(54, 32, 3, 4, dmg >= 1 ? [60, 40, 40] : RED); if (!dmg) f.r(54, 32, 1, 1, [255, 160, 150]);
-        f.d(32, 34.5, 6.2, TYRE); f.d(32, 34.5, 3.6, GOLD); f.d(32, 34.5, 1.6, [60, 50, 40]);
-        f.r(1, 41, 62, 3, [150, 156, 166]); f.r(1, 41, 62, 1, [196, 200, 208]); f.r(1, 43, 62, 1, [96, 100, 110]);
-        f.r(1, 41, 3, 3, [40, 40, 46]); f.r(60, 41, 3, 3, [40, 40, 46]);
-        f.r(28, 42, 8, 2, [226, 214, 140]);
-        if (dmg >= 1) {
-            [[13, 33, 2], [46, 35], [20, 39, 2], [50, 32], [40, 38]].forEach(function (q) { f.r(q[0], q[1], q[2] || 1, 1, c.D); });
-            f.line(41, 31, 47, 37, c.D);
-        }
-        if (dmg >= 2) {
-            f.clear(1, 41, 14, 3);                              // the left of the bumper is gone
-            f.clear(48, 41, 15, 3); f.r(48, 42, 9, 1, [150, 156, 166]); f.r(55, 43, 8, 2, [150, 156, 166]);
-            f.clear(33, 27, 8, 6);                              // the spare tyre half torn off
-            f.clear(53, 30, 6, 4);                              // a bite out of the corner
-            [[15, 34, 3], [22, 31, 2], [44, 39, 2], [8, 38]].forEach(function (q) { f.r(q[0], q[1], q[2] || 1, 2, [24, 22, 24]); });
-        }
-        return { back: back.outline(), front: f.outline(), gunner: buildBigGunner(variant) };
-    }
     function drawBigTyre(x, y) {
         pctx.fillStyle = css(TYRE);
         pctx.fillRect(x + 1, y, 8, 1);
@@ -2138,107 +2143,68 @@
         var jolt = jt < 1 ? Math.round(Math.sin(jt * Math.PI) * 3) : 0;
         var x0 = c.x - Math.round(v.w / 2), y0 = vehTop(kind) + jolt;
         var rolling = state === 'run' || state === 'rewind' || state === 'reset';
+        var ux = Math.sin(c.aim);
         if (kind === 'ship') {         // its shadow on the ground
             pctx.globalAlpha = 0.25;
             pctx.fillStyle = css(BLACK);
-            pctx.fillRect(x0 + 6, H - 3, v.w - 12, 2);
+            pctx.fillRect(x0 + 8, H - 3, v.w - 16, 2);
             pctx.globalAlpha = 1;
         }
-        var px, py, ux = Math.sin(c.aim), uy = -Math.cos(c.aim);
-        if (kind === 'jeep') {
-            // Tyres, the far half, the gun on its post, the gunner behind it
-            // holding its two grips, then the tailgate end.
-            drawBigTyre(x0 + 1, y0 + 31); drawBigTyre(x0 + 53, y0 + 31);
-            pctx.drawImage(sp.back, x0, y0);
-            px = x0 + v.piv[0]; py = y0 + v.piv[1];
-            pctx.fillStyle = css(OUTLINE);
-            pctx.fillRect(px - 2, py, 4, y0 + v.mount - py);
-            pctx.fillStyle = css([90, 94, 106]);
-            pctx.fillRect(px - 1, py, 2, y0 + v.mount - py);
-            drawGun(c, px, py, v.gun * (1 - c.recoil * 0.25), 5, 3, [70, 74, 86], [96, 100, 60], 'rgb(255,236,150)');
-            pctx.drawImage(sp.gunner, x0 + v.charX, y0 + v.charY);
-            var gx = x0 + v.charX, gy = y0 + v.charY + 11;
-            drawArms(c, [[gx + 1, gy], [gx + 13, gy]], [[px - 4 - Math.round(ux), py + 3], [px + 1 - Math.round(ux), py + 3]]);
-            pctx.drawImage(sp.front, x0, y0);
-        } else {
-            pctx.drawImage(sp.back, x0, y0);
-            pctx.drawImage(sp.gunner, x0 + v.charX, y0 + v.charY);
-            // The gun: a post from the vehicle up to the pivot, then the barrel.
-            px = x0 + v.piv[0]; py = y0 + v.piv[1];
-            var gunCol = kind === 'ship' ? [210, 230, 245] : kind === 'sub' ? [150, 120, 60] : [70, 74, 86];
-            pctx.fillStyle = css(mix(gunCol, BLACK, 0.3));
-            pctx.fillRect(px, py, 2, y0 + v.mount - py);
-            var len = 13 * (1 - c.recoil * 0.25);
-            var i, t, w;
-            pctx.fillStyle = css(OUTLINE);
-            for (i = 0; i <= len; i++) {
-                t = i / len; w = Math.round(4 + (2 - 4) * t) + 2;
-                pctx.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w);
-            }
-            pctx.fillStyle = css(gunCol);
-            for (i = 0; i <= len; i++) {
-                t = i / len; w = Math.round(4 + (2 - 4) * t);
-                pctx.fillRect(Math.round(px + 1 + ux * i - w / 2), Math.round(py + uy * i - w / 2), w, w);
-            }
-            pctx.fillStyle = css(mix(gunCol, WHITE, 0.4));
-            for (i = 2; i < len - 1; i += 2) pctx.fillRect(Math.round(px + 1 + ux * i), Math.round(py + uy * i), 1, 1);
-            // Ammo box at the breech.
-            pctx.fillStyle = css(kind === 'ship' ? [80, 200, 240] : [96, 100, 60]);
-            pctx.fillRect(px - 3, py, 3, 3);
-            var mx = px + 1 + ux * len, my = py + uy * len;
-            if (clock < c.flash) {
-                pctx.fillStyle = kind === 'ship' ? 'rgb(140,240,255)' : 'rgb(255,236,150)';
-                pctx.fillRect(Math.round(mx) - 1, Math.round(my) - 1, 3, 3);
-                pctx.fillRect(Math.round(mx + ux * 3), Math.round(my + uy * 3), 1, 1);
-                pctx.fillRect(Math.round(mx - uy * 2), Math.round(my + ux * 2), 1, 1);
-                pctx.fillRect(Math.round(mx + uy * 2), Math.round(my - ux * 2), 1, 1);
-            }
-            // Arms from the shoulders to the grip and the barrel.
-            var shirt = c.mine ? T.primary : OPP_RGB, sleeve = css(mix(shirt, BLACK, 0.25)), skin = 'rgb(241,194,150)';
-            var sx = x0 + v.charX, sy = y0 + v.charY + 8;
-            var hands = [[px, py + 1], [px + 1 + ux * 5, py + uy * 5]];
-            [[sx + 10, sy], [sx + 1, sy]].forEach(function (s, k) {
-                var hx = hands[k][0], hy = hands[k][1], n = Math.max(1, Math.ceil(Math.max(Math.abs(hx - s[0]), Math.abs(hy - s[1]))));
-                pctx.fillStyle = sleeve;
-                for (var j = 0; j < n; j++) pctx.fillRect(Math.round(s[0] + (hx - s[0]) * j / n), Math.round(s[1] + (hy - s[1]) * j / n), 2, 2);
-                pctx.fillStyle = skin;
-                pctx.fillRect(Math.round(hx), Math.round(hy), 2, 2);
-            });
-            pctx.drawImage(sp.front, x0, y0);
-        }
-        // Live bits: propeller, thrusters.
+        if (kind === 'jeep') { drawBigTyre(x0 + 1, y0 + 31); drawBigTyre(x0 + 53, y0 + 31); }
+        // The far half, the gun on its post, the gunner behind it holding its
+        // two grips, then the near half.
+        pctx.drawImage(sp.back, x0, y0);
+        var px = x0 + v.piv[0], py = y0 + v.piv[1];
+        pctx.fillStyle = css(OUTLINE);
+        pctx.fillRect(px - 2, py, 4, y0 + v.mount - py);
+        pctx.fillStyle = css([90, 94, 106]);
+        pctx.fillRect(px - 1, py, 2, y0 + v.mount - py);
+        drawGun(c, px, py, v.gun * (1 - c.recoil * 0.25), 5, 3,
+            kind === 'ship' ? [210, 230, 245] : kind === 'sub' ? [84, 100, 108] : [70, 74, 86],
+            kind === 'ship' ? [80, 200, 240] : [96, 100, 60],
+            kind === 'ship' ? 'rgb(140,240,255)' : 'rgb(255,236,150)');
+        pctx.drawImage(sp.gunner, x0 + v.charX, y0 + v.charY);
+        var gx = x0 + v.charX, gy = y0 + v.charY + 13;
+        drawArms(c, [[gx + 1, gy], [gx + 13, gy]], [[px - 4 - Math.round(ux), py + 3], [px + 1 - Math.round(ux), py + 3]]);
+        pctx.drawImage(sp.front, x0, y0);
+        // Live bits: the propeller, the thrusters.
         if (kind === 'sub') {
             var a = clock * (rolling ? 0.02 : 0.006);
-            pctx.fillStyle = css(METAL);
             for (var b = 0; b < 3; b++) {
                 var ba = a + b * Math.PI * 2 / 3;
-                for (var r = 2; r <= 5; r++) pctx.fillRect(Math.round(x0 + 20 + Math.cos(ba) * r) - 1, Math.round(y0 + 13 + Math.sin(ba) * r), 2, 1);
+                for (var r = 3; r <= 8; r++) {
+                    pctx.fillStyle = css(r === 8 ? OUTLINE : METAL);
+                    pctx.fillRect(Math.round(x0 + 32 + Math.cos(ba) * r) - 1, Math.round(y0 + 41 + Math.sin(ba) * r * 0.7), 2, 2);
+                }
             }
+            pctx.fillStyle = css(mix(METAL, WHITE, 0.3));
+            pctx.fillRect(x0 + 31, y0 + 40, 2, 2);
         }
         if (kind === 'ship') {
-            var fl = 0.6 + 0.4 * Math.sin(clock * 0.05);
-            [12, 28].forEach(function (nx) {
-                pctx.globalAlpha = 0.5 * fl;
+            var fl = 0.6 + 0.4 * Math.sin(clock * 0.05), len = (rolling ? 6 : 3) + Math.round(Math.random() * 2);
+            [20, 44].forEach(function (nx) {
+                pctx.globalAlpha = 0.55 + 0.35 * fl;
                 pctx.fillStyle = 'rgb(90,220,255)';
-                pctx.fillRect(x0 + nx - 3, y0 + 7, 6, 6);
+                pctx.fillRect(x0 + nx - 3, y0 + 31, 6, 6);
+                pctx.fillRect(x0 + nx - 2, y0 + 37, 4, len);
                 pctx.globalAlpha = 1;
                 pctx.fillStyle = 'rgb(220,250,255)';
-                pctx.fillRect(x0 + nx - 1, y0 + 9, 2, 2);
+                pctx.fillRect(x0 + nx - 1, y0 + 32, 2, 4 + Math.round(len / 2));
             });
         }
         // Damage: smoke (bubbles under water, sparks in space) and fire.
         if (dmg && c.mine && state !== 'paused' && clock >= puffAt) {
             puffAt = clock + (dmg >= 2 ? 110 : 340);
-            var ex = x0 + v.w * (0.55 + Math.random() * 0.3), ey = y0 + (kind === 'jeep' ? 12 : 6);
+            var ex = x0 + v.w * (0.55 + Math.random() * 0.3), ey = y0 + 14;
             if (kind === 'sub') addPuff(ex, ey, (Math.random() - 0.5) * 6, -14 - Math.random() * 10, 2, 1.2, 'rgba(200,240,255,0.9)');
             else addPuff(ex, ey, (Math.random() - 0.5) * 8, -10 - Math.random() * 8, dmg >= 2 ? 3 : 2, 1.1, dmg >= 2 ? 'rgb(40,38,40)' : 'rgb(140,140,140)');
             if (kind !== 'jeep' && dmg >= 2 && Math.random() < 0.5) addPuff(ex, ey, (Math.random() - 0.5) * 40, -20 - Math.random() * 20, 1, 0.35, 'rgb(255,220,120)');
         }
         if (dmg >= 2 && c.mine && kind !== 'sub') {
-            var fx0 = x0 + (kind === 'jeep' ? 50 : 18), fy0 = y0 + (kind === 'jeep' ? 30 : 8);
+            var fx0 = x0 + (kind === 'jeep' ? 50 : 46), fy0 = y0 + (kind === 'jeep' ? 30 : 28);
             pctx.fillStyle = ((clock / 70) | 0) % 2 ? 'rgb(255,190,60)' : 'rgb(255,120,40)';
-            pctx.fillRect(fx0, fy0 - 2, 2, 2);
-            pctx.fillRect(fx0 + (((clock / 110) | 0) % 2), fy0 - 3 - (((clock / 90) | 0) % 2), 1, 1);
+            pctx.fillRect(fx0, fy0 - 3, 3, 3);
+            pctx.fillRect(fx0 + (((clock / 110) | 0) % 2), fy0 - 5 - (((clock / 90) | 0) % 2), 2, 2);
         }
     }
     // Balls fly in a slight arc and shrink with distance.

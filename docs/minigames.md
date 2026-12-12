@@ -200,14 +200,18 @@ Type Bomb character, from the back, in your theme colour; orange for the
 rival) standing in it and holding a gun on a post. The gun turns to its target
 and fires one round per correct letter; the shapes break as before.
 
-- Jeep on most maps, seen from behind and a little above as if following it
-  up the road (64x48 pixels): tailgate with a spare tyre, bumper, big rear
-  tyres whose tread rolls, the open tub with seats, a roll bar and a
-  windshield. Its body is the theme primary (darkened); the gunner stands in
-  the back holding the two grips of a gun on a post. A submarine on the Coral reef (round stern, fins, spinning
-  propeller, the gunner in a brass diving helmet in the hatch); a hover ship on
-  the Space station (thrusters, a glass space helmet). The vehicle changes
-  halfway through the map crossfade, with a puff.
+- All three are 64x48 pixels, seen from behind and a little above as if
+  following them up the road, with the body in the theme primary (darkened).
+  The gunner stands in the back holding the two grips of a gun on a post.
+  - Jeep on most maps: tailgate with a spare tyre, bumper, big rear tyres
+    whose tread rolls, the open tub with seats, a roll bar and a windshield.
+  - Submarine on the Coral reef: the hull narrowing toward the bow, a sail
+    with a periscope, the gunner in a hatch wearing a brass diving helmet,
+    and a round stern with planes, a rudder and a spinning propeller.
+  - Hover ship on the Space station: the nose narrowing away, a canopy, swept
+    wings, two tail fins, two thrusters that glow and flame (longer while
+    moving), a glass space helmet, and a shadow on the ground.
+  - The vehicle changes halfway through the map crossfade, with a puff.
 - Damage (solo): after the first lost life, dents, a crack, a broken tail
   light and grey smoke (bubbles under water); after the second, missing parts
   (bumper, fin, a bite out of the body), scorch marks, black smoke, sparks and
