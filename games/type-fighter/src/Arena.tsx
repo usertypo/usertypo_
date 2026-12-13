@@ -2,7 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Phaser from "phaser";
 import { STAGE } from "../shared/stage";
 import { EX_DURATION_MS } from "../shared/ex";
-import { AttackCycle, getVisualAttackDefinition } from "../shared/attack-cycle";
+import {
+  AttackCycle,
+  getVisualAttackDefinition,
+  MALE_ATTACK_CYCLE,
+  REGULAR_ATTACK_CYCLE,
+  type VisualAttackMove,
+} from "../shared/attack-cycle";
 import {
   MALE_ATTACK_PROFILES,
   attackMotionX,
@@ -97,7 +103,13 @@ export function previewKnockdown() {
 
 // usertypo_: the site sets where the art is, its font, and whether the stage
 // image is drawn here (on the site it is a page background instead).
-export const arenaConfig = { base: "", stage: true, font: "monospace" };
+// tempo > 1 plays the moves slower; calm shows every hit's damage and name
+// (the site sends one swing per word instead of one per letter).
+export const arenaConfig = { base: "", stage: true, font: "monospace", tempo: 1, calm: false };
+/** One attack with a random move; its damage lands when the weapon connects. */
+export function animateSwing(side: number, damage: number) {
+  arenaBus.dispatchEvent(new CustomEvent("swing", { detail: { side, damage } }));
+}
 export class ArenaScene extends Phaser.Scene {
   fighters: Fighter[];
   actors: Phaser.GameObjects.Image[] = [];
@@ -119,6 +131,8 @@ export class ArenaScene extends Phaser.Scene {
   private pendingAttacks: AttackRequest[][] = [[], []];
   private attackCycles = [new AttackCycle(), new AttackCycle()];
   private pendingImpacts: (AttackVisual | null)[] = [null, null];
+  private pendingSwings = [0, 0];
+  private lastSwing = ["", ""];
   private contactActive = [false, false];
   private exSide: number | null = null;
   private exEndsAt = 0;
@@ -207,6 +221,10 @@ export class ArenaScene extends Phaser.Scene {
         } else this.impact(detail.side, move, detail.event, true, false);
       } else this.attack(detail);
     };
+    const onSwing = (e: Event) => {
+      const { side, damage } = (e as CustomEvent<{ side: number; damage: number }>).detail;
+      this.swing(side, damage);
+    };
     const onLetter = (e: Event) => {
       const { side, combo } = (
         e as CustomEvent<{ side: number; combo: number }>
@@ -260,6 +278,7 @@ export class ArenaScene extends Phaser.Scene {
     for (const [type, listener] of [
       ["attack", onAttack],
       ["letter", onLetter],
+      ["swing", onSwing],
       ["reset", onReset],
       ["phase", onPhase],
       ["showcase", onShowcase],
@@ -399,6 +418,8 @@ export class ArenaScene extends Phaser.Scene {
       this.pendingAttacks[i] = [];
       this.attackCycles[i].reset(this.fighters[i]);
       this.pendingImpacts[i] = null;
+      this.pendingSwings[i] = 0;
+      this.lastSwing[i] = "";
       this.contactActive[i] = false;
     });
   }
@@ -419,8 +440,31 @@ export class ArenaScene extends Phaser.Scene {
     );
     this.knockdown(0, -1);
   }
+  private swing(side: number, damage: number) {
+    if (this.finished || !this.actors[side]?.scene) return;
+    if (this.busy[side] || this.exSide !== null) {
+      this.pendingSwings[side] += damage;
+      return;
+    }
+    const fighter = this.fighters[side];
+    const moves: readonly VisualAttackMove[] = MALE_ATTACK_PROFILES[fighter]
+      ? MALE_ATTACK_CYCLE
+      : REGULAR_ATTACK_CYCLE;
+    const choices = moves.filter((m) => m !== this.lastSwing[side]);
+    const move = choices[Math.floor(Math.random() * choices.length)];
+    this.lastSwing[side] = move;
+    const definition = getVisualAttackDefinition(move, fighter);
+    this.pendingImpacts[side] = { move: definition.effectMove, damage };
+    this.letterMotion(side, 0, move);
+  }
   private continueMotion(side: number) {
     if (this.finished || this.exSide !== null) return;
+    if (this.pendingSwings[side] > 0) {
+      const damage = this.pendingSwings[side];
+      this.pendingSwings[side] = 0;
+      this.swing(side, damage);
+      return;
+    }
     const attack = this.pendingAttacks[side].shift();
     if (attack) {
       this.attack(attack);
@@ -434,13 +478,14 @@ export class ArenaScene extends Phaser.Scene {
     )
       this.letterMotion(side, combo);
   }
-  private letterMotion(side: number, combo: number) {
+  private letterMotion(side: number, combo: number, forced?: VisualAttackMove) {
+    const T = arenaConfig.tempo;
     const actor = this.actors[side];
     if (!actor?.scene || this.finished || this.exSide !== null) return;
     const fighter = this.fighters[side];
     const style = FIGHTER_STYLES[fighter];
     const dir = side === 0 ? 1 : -1;
-    if (MALE_ATTACK_PROFILES[fighter]) {
+    if (MALE_ATTACK_PROFILES[fighter] && !forced) {
       // Immediate, subtle input acknowledgement; this is not a damage effect.
       const pulse = this.add.graphics().setDepth(2);
       pulse.lineStyle(1, style.color, 0.45);
@@ -452,7 +497,7 @@ export class ArenaScene extends Phaser.Scene {
         onComplete: () => pulse.destroy(),
       });
     }
-    if (!MALE_ATTACK_PROFILES[fighter]) {
+    if (!MALE_ATTACK_PROFILES[fighter] && !forced) {
       const x = actor.x + dir * 64;
       const y = 290 + (combo % 3) * 12;
       const spark = this.add.graphics().setDepth(3);
@@ -467,7 +512,7 @@ export class ArenaScene extends Phaser.Scene {
     }
     // Keep the full silhouette readable even when several letters arrive at once.
     // Coalesce excess letters so animations never build a long delayed backlog.
-    if (this.busy[side]) {
+    if (this.busy[side] && !forced) {
       this.pendingLetters[side] = combo;
       this.pendingLetterTimes[side] = this.time.now;
       if (
@@ -486,14 +531,14 @@ export class ArenaScene extends Phaser.Scene {
     }
     // Advance only when a motion actually starts, not for coalesced letters.
     const token = this.cancelMotion(side);
-    const move = this.attackCycles[side].next();
+    const move = forced ?? this.attackCycles[side].next();
     const definition = getVisualAttackDefinition(move, fighter);
     const effectMove = definition.effectMove;
     this.busy[side] = true;
     this.motionKinds[side] = "letter";
     this.contactActive[side] = false;
-    this.motionEnds[side] = this.time.now + definition.steps.at(-1)!.at + 90;
-    const window = comboWindow(definition, !!MALE_ATTACK_PROFILES[fighter]);
+    this.motionEnds[side] = this.time.now + (definition.steps.at(-1)!.at + 90) * T;
+    const window = comboWindow(definition, !!MALE_ATTACK_PROFILES[fighter]) * T;
     this.chainReadyAt[side] = this.time.now + window;
     actor.setAlpha(1).setRotation(0).clearTint();
     arenaBus.dispatchEvent(
@@ -516,11 +561,8 @@ export class ArenaScene extends Phaser.Scene {
           Math.abs(actor.y - GROUND_Y) < 1
         )
           actor.setY(y);
-        const duration = stepMotionDuration(
-          definition,
-          i,
-          !!MALE_ATTACK_PROFILES[fighter],
-        );
+        const duration =
+          stepMotionDuration(definition, i, !!MALE_ATTACK_PROFILES[fighter]) * T;
         this.tweens.add({
           targets: actor,
           x: attackMotionX(
@@ -565,7 +607,7 @@ export class ArenaScene extends Phaser.Scene {
         }
       };
       if (step.at === 0) apply();
-      else this.later(side, step.at, token, apply);
+      else this.later(side, step.at * T, token, apply);
     }
     this.later(side, window, token, () => {
       const queued = this.pendingLetters[side] !== null;
@@ -879,11 +921,13 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
     arenaBus.dispatchEvent(
-      new CustomEvent("impact", { detail: { move, main } }),
+      new CustomEvent("impact", {
+        detail: { move, main, side, damage: main ? (event?.damage ?? 0) : 0 },
+      }),
     );
     if (!main) return;
     if (!preview && move !== "jab") this.moveLabel(side, move);
-    if (!preview && move === "jab") return;
+    if (!preview && move === "jab" && !arenaConfig.calm) return;
     const label = this.add
       .text(x, y - 42, preview ? "" : `−${event?.damage ?? 0}`, {
         fontFamily: arenaConfig.font,

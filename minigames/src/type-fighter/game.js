@@ -2,8 +2,8 @@
  * Type Fighter: a typing fight, against a bot or a real player.
  *
  * Two fighters face each other on the Sunset Temple stage; you are always on
- * the left. The same word shows under both of them, as in Tug of Type; the
- * first to finish it moves both on to the next word. Every correct letter is
+ * the left. One word shows under the timer for both players, with your caret
+ * and your rival's, as in Tug of Type; the first to finish it moves both on. Every correct letter is
  * a swing, and it lands (takes HP) only while you are typing faster than your
  * rival over the last 5 seconds. Long clean streaks swing bigger moves. 40
  * correct letters fill the EX meter: Enter spends it on an EX special. 100 HP,
@@ -23,6 +23,12 @@
  * Typing works like Tug of Type: the word is real DOM with `.char` spans,
  * `#caret` and the rival's ghost caret `#bot-caret`. A wrong letter shows red,
  * must be backspaced, and breaks your clean streak.
+ *
+ * Calm fighting: damage still counts letter by letter (the referee), but the
+ * fighters don't move per letter. The damage each player earns during a word
+ * is saved up; when the word is done, the player who earned it swings once,
+ * a random move of the eight, slowed down (TEMPO), and the HP bar drops when
+ * the weapon connects. A knockout shows after the last swing lands.
  *
  * Online matches use the multiplayer worker (workers/multiplayer/src/fighter.ts):
  * the shared lobby (listings, invites, rematch with game 'fighter'). Your
@@ -44,7 +50,7 @@
     var SCRIPT_MATCH = 'type-fighter/game.js';
     var STORE_KEY = 'usertypo_mg_type_fighter';
     var ART = '/minigames/type-fighter-game/';
-    var ARENA_SRC = ART + 'arena.js?v=1';
+    var ARENA_SRC = ART + 'arena.js?v=2';
     var STAGE_SRC = ART + 'assets/stages/sunset-temple.webp';
     var STAGE_W = 1672, STAGE_H = 941;
     var SCENE_W = 960, SCENE_H = 480, FLOOR_Y = 410;   // the arena (games/type-fighter/shared/fighter-geometry.ts)
@@ -63,6 +69,9 @@
     var ROUND_COINS = 5;
     var WIN_COINS = 20;
     var OPP_RGB = [255, 138, 61];
+    var TEMPO = 1.6;          // the fighters' moves play this much slower than the original's
+    var SWING_GAP = 650;      // ms between two swings released together
+    var SWING_MAX_MS = 2600;  // a swing that never connects (scene missing, EX) shows its damage anyway
     var TAB_HINT = 'Tab · start the word again';
     var BOT_NAMES = ['TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace', 'IronKeys'];
     var FALLBACK_WORDS = ['strike', 'blade', 'guard', 'swift', 'power', 'focus', 'combo', 'storm', 'flash', 'parry',
@@ -146,13 +155,14 @@
 .tf-clock span { margin-top: 0.2rem; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
 .tf-clock.is-low b { color: var(--theme-error, #ff5050); }
 
-.tf-field { position: relative; height: clamp(18rem, calc(100svh - 19rem), 38rem); margin-top: 0.4rem; }
+.tf-field { position: relative; height: clamp(16rem, calc(100svh - 23rem), 36rem); margin-top: 0.2rem; }
 .tf-arena { position: absolute; inset: 0; }
 .tf-arena canvas { display: block; }
-.tf-type { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; white-space: nowrap; will-change: transform;
-    padding: 0.05em 0.4em 0.12em; border-radius: 0.45rem; background: rgba(8, 8, 16, 0.55);
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
-.tf-type[hidden] { display: none; }
+.tf-word-row { display: flex; justify-content: center; margin-top: 0.7rem; min-height: 3.4rem; }
+.tf-type { position: relative; pointer-events: none; white-space: nowrap; font-size: clamp(1.7rem, 4.2vh, 2.6rem);
+    padding: 0.08em 0.55em 0.16em; border-radius: 0.6rem; background: rgba(8, 8, 16, 0.55);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid rgba(255, 255, 255, 0.08); }
+.tf-type.is-off { visibility: hidden; }
 .tf-tc { position: relative; }
 .tf-type .word { display: inline-block; line-height: 1.2; }
 .tf-type .char.text-slate-500 { color: rgba(255, 255, 255, 0.55) !important; }
@@ -160,7 +170,12 @@
 .tf-type .char.tf-bad { color: var(--theme-error, #ff5050) !important; filter: drop-shadow(0 0 7px rgba(255, 80, 80, 0.75)); }
 .tf-type .char.tf-opp-on { color: rgb(255, 138, 61) !important; }
 .tf-type #caret, .tf-type #bot-caret { position: absolute; left: 0; top: 0; height: 1.2em; pointer-events: none; }
-.tf-banner { position: absolute; left: 50%; top: 9%; z-index: 3; display: flex; flex-direction: column; align-items: center;
+.tf-type #bot-caret { background: none !important; border: 0 !important; }
+.tf-type #bot-caret::after { content: ''; position: absolute; left: 0; right: 0; bottom: -0.1em; height: 0.12em;
+    border-radius: 9999px; background: rgb(255, 138, 61); box-shadow: 0 0 6px rgba(255, 138, 61, 0.6); }
+.tf-wpm b { margin-left: 0.35rem; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.1em; color: #ffd166; }
+.tf-side.is-opp .tf-wpm b { margin: 0 0.35rem 0 0; }
+.tf-banner { position: absolute; left: 50%; top: 4%; z-index: 3; display: flex; flex-direction: column; align-items: center;
     gap: 0.25rem; transform: translateX(-50%); pointer-events: none; text-align: center; white-space: nowrap; }
 .tf-banner[hidden] { display: none; }
 .tf-banner small { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #fff;
@@ -350,9 +365,10 @@
         <div>
             <h4>How to play</h4>
             <ul class="tf-rules">
-                <li><span>Pick a fighter. The <b>same word</b> shows under both of you; finish it to move you both on to the next one.</span></li>
-                <li><span>Every correct letter is a <b>swing</b>. It lands only while you are <b>typing faster</b> than your rival (the last 5 seconds).</span></li>
-                <li><span>A long <b>clean streak</b> swings bigger moves. A wrong letter turns red and breaks the streak: <b>backspace</b> it.</span></li>
+                <li><span>Pick a fighter. You both type the <b>same word</b>, shown under the timer; the first to finish it moves you both on.</span></li>
+                <li><span>Correct letters do damage only while you are <b>typing faster</b> than your rival (the last 5 seconds). The faster one is marked <b>Hitting</b>.</span></li>
+                <li><span>At the end of each word, your fighter <b>attacks once</b> with all the damage you did on it. A long <b>clean streak</b> hits harder.</span></li>
+                <li><span>A wrong letter turns red and breaks your streak: <b>backspace</b> it.</span></li>
                 <li><span><b>${EX_MAX} correct letters</b> fill your EX meter. Press <b>Enter</b> for an EX special: <b>${EX_DAMAGE} damage</b> that nothing can interrupt.</span></li>
                 <li><span><b>${HP} HP</b> each, <b>${ROUND_MS / 1000}-second rounds</b>, <b>best of 3</b>. A knockout wins the round; at time, more HP wins.</span></li>
                 <li><span><b>1 XP</b> for every letter, <b>${ROUND_COINS} coins</b> for every round you win, <b>${WIN_COINS}</b> more for the match.</span></li>
@@ -377,10 +393,11 @@
         <div class="tf-clock" id="tf-clock"><b id="tf-time">60</b><span id="tf-round">Round 1</span></div>
         ${sideMarkup(1)}
     </div>
+    <div class="tf-word-row">
+        <div id="tf-mine" class="tf-type font-mono is-off" aria-label="The word"><div class="tf-tc"><span id="caret" class="text-primary animate-breath"></span><span id="bot-caret"></span><div class="word" id="tf-mine-word"></div></div></div>
+    </div>
     <div id="tf-field" class="tf-field">
         <div id="tf-arena" class="tf-arena" aria-hidden="true"></div>
-        <div id="tf-mine" class="tf-type font-mono" aria-label="Your word"><div class="tf-tc"><span id="caret" class="text-primary animate-breath"></span><span id="bot-caret"></span><div class="word" id="tf-mine-word"></div></div></div>
-        <div id="tf-theirs" class="tf-type font-mono" aria-hidden="true"><div class="tf-tc"><div class="word" id="tf-theirs-word"></div></div></div>
         <div id="tf-banner" class="tf-banner" hidden aria-live="polite"><small id="tf-banner-kicker"></small><b id="tf-banner-text"></b></div>
         <div id="tf-loading" class="tf-loading" hidden>Loading the fighters…</div>
     </div>
@@ -685,11 +702,10 @@
         var show = state === 'count' || state === 'run';
         var h = m.hold;
         var word = h ? h.word : m.words[m.idx] || '';
-        el.mine.hidden = el.theirs.hidden = !show || !word;
-        if (el.mine.hidden) return;
+        el.mine.classList.toggle('is-off', !show || !word);
+        if (!show || !word) return;
         var key = m.round + ':' + (h ? h.idx : m.idx) + ':' + word;
         setChars(el.mineWord, word, key);
-        setChars(el.theirsWord, word, key);
         var typed = h ? h.typed : m.typed, kids = el.mineWord.children, i;
         for (i = 0; i < word.length; i++) {
             var cls = i >= typed.length ? CH_BASE : typed.charAt(i) === word.charAt(i) ? CH_OK : CH_BAD;
@@ -704,28 +720,10 @@
             }
             kids[i].textContent = typed.charAt(i);
         }
-        var their = h ? h.their : m.prog[1 - m.me], tk = el.theirsWord.children;
-        for (i = 0; i < tk.length; i++) tk[i].className = i < their ? CH_BASE + ' tf-opp-on' : CH_BASE;
+        var their = h ? h.their : m.prog[1 - m.me];
         caretTo(el.caret, el.mineWord, typed.length);
         caretTo(el.ghost, el.mineWord, Math.min(their, word.length));
     }
-    function wordSize() { return clamp(Math.round(sceneBox().w / 26), 20, 40); }
-    // The words sit on the floor under the fighters and follow them side to side.
-    function placeWords() {
-        if (!el || !match || el.mine.hidden) return;
-        var b = sceneBox(), y = b.y + b.h * (FLOOR_Y + 16) / SCENE_H;
-        var size = wordSize() + 'px', resized = false;
-        var put = function (box, frac) {
-            if (box.style.fontSize !== size) { box.style.fontSize = size; resized = true; }
-            var w = box.offsetWidth;
-            var x = clamp(b.x + frac * b.w - w / 2, 4, fieldW - w - 4);
-            box.style.transform = 'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0)';
-        };
-        put(el.mine, anchors[0]);
-        put(el.theirs, anchors[1]);
-        if (resized) renderTyping();
-    }
-
     // ── HUD ──
     function sideOf(p) { return !match || p < 0 ? -1 : p === match.me ? 0 : 1; }
     function timeLeft() {
@@ -740,6 +738,14 @@
         var span = Math.min(PACE_MS, Math.max(1000, now - m.startPerf));
         return Math.round(r.length / 5 / span * 60000);
     }
+    // Damage that counts already but whose swing hasn't connected yet: the HP bar
+    // shows it when the weapon lands.
+    function unseen(p) {
+        var m = match, d = m.pend[p];
+        for (var i = 0; i < m.flying.length; i++) if (m.flying[i].p === p) d += m.flying[i].dmg;
+        return d;
+    }
+    function shownHp(p) { return Math.min(HP, match.hp[p] + unseen(1 - p)); }
     function renderHud() {
         if (!el || !match) return;
         var m = match, me = m.me;
@@ -754,7 +760,7 @@
             var who = s === 0 ? 'You' : m.oppName;
             var nameHtml = esc(who) + '<small>' + esc(info.name) + '</small>';
             if (el.names[s].innerHTML !== nameHtml) el.names[s].innerHTML = nameHtml;
-            el.hp[s].style.width = (m.hp[p] / HP * 100) + '%';
+            el.hp[s].style.width = (shownHp(p) / HP * 100) + '%';
             el.ex[s].style.width = (m.meter[p] / EX_MAX * 100) + '%';
             el.exBars[s].classList.toggle('is-full', m.meter[p] >= EX_MAX);
             var pips = el.pips[s].children;
@@ -776,8 +782,9 @@
         if (!m || !el) return;
         var running = state === 'run';
         var a = running ? paceOf(m.me, clock) : 0, b = running ? paceOf(1 - m.me, clock) : 0;
-        el.wpm[0].textContent = a + ' WPM';
-        el.wpm[1].textContent = b + ' WPM';
+        var tag = '<b>HITTING</b>';
+        el.wpm[0].innerHTML = a + ' WPM' + (a > b ? tag : '');
+        el.wpm[1].innerHTML = (b > a ? tag : '') + b + ' WPM';
         el.wpm[0].classList.toggle('is-lead', a > b);
         el.wpm[1].classList.toggle('is-lead', b > a);
     }
@@ -865,7 +872,8 @@
                     if (match === m) onArenaReady();
                 },
                 onAnchors: function (x) { anchors = x; },
-                onImpact: function (move, main) { if (main) soundHit(move); },
+                tempo: TEMPO,
+                onImpact: function (move, main, side) { if (main) { soundHit(move); landed(side); } },
             });
         }).catch(function (err) {
             console.warn('[type-fighter] scene', err);
@@ -896,7 +904,6 @@
         if (view !== 'game' || !match) return;
         update(dt);
         placeBackdrop();
-        placeWords();
     }
     function startLoop() {
         if (raf) return;
@@ -910,6 +917,7 @@
 
     function update(dt) {
         var m = match;
+        for (var i = m.flying.length - 1; i >= 0; i--) if (clock - m.flying[i].at > SWING_MAX_MS) landShot(m.flying[i]);
         if (state === 'count') {
             if (!m.startPerf) { setBanner('Get ready', '', ''); return; }
             var n = Math.ceil((m.startPerf - clock) / 1000);
@@ -940,6 +948,7 @@
             }
             return;
         }
+        if (m.ko && !m.ko.shown && (!m.flying.length || clock - m.ko.at > 2400)) showKo();
         if (state === 'break' && m.nextStart && clock >= m.nextStart - COUNT_MS) beginRound(m.round + 1, m.nextStart, m.nextIdx);
     }
 
@@ -976,6 +985,7 @@
             rounds: [0, 0], letters: [0, 0], damage: [0, 0], xp: [0, 0], coins: [0, 0],
             bot: null, runId: uuid(), claimed: false, ended: false, result: null, rematch: null,
             lastCount: -1, typed: '', sent: -1, hold: null, myClean: 0,
+            pend: [0, 0], flying: [], ko: null,
             cps: loadWpm() * 5 / 60, cpsW: 0.6, wordAt: 0,
         };
         correctKeys = 0; wrongKeys = 0; playMs = 0;
@@ -1018,6 +1028,9 @@
         m.sent = -1;
         m.hold = null;
         m.lastCount = -1;
+        m.pend = [0, 0];
+        m.flying = [];
+        m.ko = null;
         state = 'count';
         banner.key = '';
         if (arena) arena.reset();
@@ -1188,7 +1201,6 @@
             correctKeys++;
             soundKey(k);
             m.myClean++;
-            if (arena && clock >= m.exUntil) arena.letter(0, m.myClean);
         } else {
             wrongKeys++;
             soundMiss(k);
@@ -1303,14 +1315,8 @@
     // ── What happened (from the local referee or the server) ──
     function onLetter(p, idx, count, done, move, dmg, combo) {
         var m = match, side = sideOf(p);
-        if (side === 1) {
-            m.prog[p] = Math.max(m.prog[p], count);
-            if (arena && clock >= m.exUntil) arena.letter(1, combo);
-        }
-        if (dmg > 0) {
-            if (arena) arena.hit(side, { move: move, damage: dmg, combo: combo, word: m.words[idx] || '' });
-            flashHp(1 - side);
-        }
+        if (side === 1) m.prog[p] = Math.max(m.prog[p], count);
+        if (dmg > 0) m.pend[p] += dmg;
         if (done) onWordDone(idx, p);
         renderHud();
         renderTyping();
@@ -1329,19 +1335,58 @@
             typed: side === 0 ? (m.words[idx] || '') : m.typed, their: shown[1 - m.me],
         };
         m.wordAt = m.hold.until;
+        releaseSwings();
         m.idx = idx + 1;
         m.prog = [0, 0];
         m.sent = -1;
         m.typed = '';
         if (m.bot) botNext(m.hold.until);
     }
+    // The damage saved up on a word goes out as one swing per player (the bigger first).
+    function releaseSwings() {
+        var m = match;
+        if (!m) return;
+        var now = performance.now();
+        var order = m.pend[0] >= m.pend[1] ? [0, 1] : [1, 0], k = 0;
+        order.forEach(function (p) {
+            var dmg = m.pend[p];
+            if (dmg <= 0) return;
+            m.pend[p] = 0;
+            var shot = { p: p, dmg: dmg, at: now + k * SWING_GAP };
+            m.flying.push(shot);
+            var go = function () {
+                if (match !== m || m.flying.indexOf(shot) < 0) return;
+                shot.at = performance.now();
+                if (arena && arenaReady) arena.swing(sideOf(p), dmg);
+                else landShot(shot);
+            };
+            if (k) later(go, k * SWING_GAP); else go();
+            k++;
+        });
+    }
+    function landShot(shot) {
+        var m = match, i = m ? m.flying.indexOf(shot) : -1;
+        if (i < 0) return;
+        m.flying.splice(i, 1);
+        flashHp(1 - sideOf(shot.p));
+        renderHud();
+    }
+    // A weapon connected (side 0 = you): its damage shows on the bar now.
+    function landed(side) {
+        var m = match;
+        if (!m) return;
+        var p = side === 0 ? m.me : 1 - m.me;
+        for (var i = 0; i < m.flying.length; i++) if (m.flying[i].p === p) { landShot(m.flying[i]); return; }
+    }
     function onEx(p, dmg) {
         var m = match, side = sideOf(p);
         clock = performance.now();
         m.exUntil = clock + EX_MS;
         m.exBy = p;
-        if (arena) arena.hit(side, { move: 'finisher', special: true, damage: dmg, durationMs: EX_MS });
-        flashHp(1 - side);
+        var shot = { p: p, dmg: dmg, at: clock };
+        m.flying.push(shot);
+        if (arena && arenaReady) arena.hit(side, { move: 'finisher', special: true, damage: dmg, durationMs: EX_MS });
+        else landShot(shot);
         setBanner('', 'EX SPECIAL', 'is-ex', true);
         runHint();
         renderHud();
@@ -1353,20 +1398,33 @@
         m.hold = null;
         state = 'break';
         clock = performance.now();
-        var ws = sideOf(winner);
-        if (arena) arena.phase(nextIn < 0 ? 'matchEnd' : 'roundEnd', ws < 0 ? null : ws);
-        if (reason === 'ko') soundKo();
-        var kicker = reason === 'ko' ? 'K.O.' : reason === 'time' ? 'Time' : '';
-        var text = ws === 0 ? 'You win round ' + round : ws === 1 ? m.oppName + ' wins round ' + round : 'Round ' + round + ' is a draw';
-        setBanner(kicker, text, ws === 0 ? 'is-me' : ws === 1 ? 'is-opp' : '', true);
-        setHint('');
         if (nextIn >= 0) {
             m.nextStart = clock + nextIn;
             m.nextIdx = idx + 1;
         }
+        // The last hits play out first; the knockout shows when they land.
+        releaseSwings();
+        m.ko = { round: round, winner: winner, reason: reason, last: nextIn < 0, at: clock };
+        setBanner('', '', '');
+        setHint('');
         renderHud();
         renderTyping();
         renderPace();
+        if (!m.flying.length) showKo();
+    }
+    function showKo() {
+        var m = match, k = m && m.ko;
+        if (!k || k.shown) return;
+        k.shown = true;
+        m.flying = [];
+        var round = k.round, winner = k.winner, reason = k.reason;
+        var ws = sideOf(winner);
+        if (arena) arena.phase(k.last ? 'matchEnd' : 'roundEnd', ws < 0 ? null : ws);
+        if (reason === 'ko') soundKo();
+        var kicker = reason === 'ko' ? 'K.O.' : reason === 'time' ? 'Time' : '';
+        var text = ws === 0 ? 'You win round ' + round : ws === 1 ? m.oppName + ' wins round ' + round : 'Round ' + round + ' is a draw';
+        setBanner(kicker, text, ws === 0 ? 'is-me' : ws === 1 ? 'is-opp' : '', true);
+        renderHud();
     }
 
     // ── Online messages ──
@@ -1492,7 +1550,7 @@
         showCursor();
         soundWin(sideOf(res.winner) === 0);
         clearTimeout(overTimer);
-        overTimer = later(showMatchStats, 2600);
+        overTimer = later(showMatchStats, m.ko && !m.ko.shown ? 4200 : 2800);
     }
 
     // ── Rewards ──
@@ -1865,7 +1923,7 @@
             hp: [q('tf-hp-0'), q('tf-hp-1')], hpBars: [q('tf-hpbar-0'), q('tf-hpbar-1')],
             ex: [q('tf-ex-0'), q('tf-ex-1')], exBars: [q('tf-exbar-0'), q('tf-exbar-1')], wpm: [q('tf-wpm-0'), q('tf-wpm-1')],
             back: q('tf-back'), backLabel: q('tf-back-label'),
-            mine: q('tf-mine'), mineWord: q('tf-mine-word'), theirs: q('tf-theirs'), theirsWord: q('tf-theirs-word'),
+            mine: q('tf-mine'), mineWord: q('tf-mine-word'),
             caret: q('caret'), ghost: q('bot-caret'),
         };
         fontStack = getComputedStyle(root).fontFamily || 'monospace';

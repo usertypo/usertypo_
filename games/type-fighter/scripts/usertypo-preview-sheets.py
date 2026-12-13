@@ -1,7 +1,7 @@
 """Small sprite sheets for the usertypo_ minigame previews (minigames/src/previews.js).
 
 The game's own sheets are large (about 4 MB for a pair of fighters). The
-previews on the Minigames page only need six poses per fighter, so this cuts
+previews on the Minigames page only need seven poses per fighter, so this cuts
 those out of public/assets/fighters/, scales them to one size (SCALE sheet
 pixels per arena unit, the arena being 960 wide), and writes
 public/assets/fighters/<fighter>-preview.webp. It prints the frame table that
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.join(HERE, '..', 'public', 'assets', 'fighters')
 FIGHTER_SCALE = 0.48
 SCALE = 1.5
-POSES = ['idle', 'attack', 'windup', 'guard', 'special', 'knockdown']
+POSES = ['idle', 'attack', 'windup', 'guard', 'special', 'knockdown', 'low']
 
 atlas = json.load(open(os.path.join(ART, 'frames.json')))
 table = {}

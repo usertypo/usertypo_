@@ -14,6 +14,7 @@ import {
   animateAttack,
   animateLetter,
   animatePhase,
+  animateSwing,
 } from "./Arena";
 import { FIGHTERS, type Fighter, type Phase } from "../shared/game";
 import type { AttackMove } from "../shared/moves";
@@ -37,7 +38,8 @@ export type ArenaOptions = {
   onReady?: () => void;
   onProgress?: (p: number) => void;
   onAnchors?: (x: [number, number]) => void; // fighters' x, 0-1 of the scene width
-  onImpact?: (move: AttackMove, main: boolean) => void;
+  onImpact?: (move: AttackMove, main: boolean, side: number, damage: number) => void;
+  tempo?: number; // > 1 plays the moves slower
 };
 
 let live: { destroy: () => void } | null = null;
@@ -47,6 +49,8 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
   arenaConfig.base = opts.base;
   arenaConfig.stage = false;
   arenaConfig.font = opts.font || "monospace";
+  arenaConfig.tempo = opts.tempo || 1;
+  arenaConfig.calm = true;
   let fighters: Fighter[] = [opts.left, opts.right];
   let disposed = false;
   const scene = new ArenaScene(
@@ -74,8 +78,8 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
   const onAnchors = (e: Event) =>
     opts.onAnchors?.((e as CustomEvent<[number, number]>).detail);
   const onImpact = (e: Event) => {
-    const d = (e as CustomEvent<{ move: AttackMove; main: boolean }>).detail;
-    opts.onImpact?.(d.move, d.main);
+    const d = (e as CustomEvent<{ move: AttackMove; main: boolean; side: number; damage: number }>).detail;
+    opts.onImpact?.(d.move, d.main, d.side, d.damage);
   };
   arenaBus.addEventListener("anchors", onAnchors);
   arenaBus.addEventListener("impact", onImpact);
@@ -96,6 +100,10 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
     /** A correct letter: the fighter swings (side 0 = left, 1 = right). */
     letter(side: number, combo: number) {
       animateLetter(side, combo);
+    },
+    /** One attack with a random move of the eight; `damage` shows when it connects. */
+    swing(side: number, damage: number) {
+      animateSwing(side, damage);
     },
     /** A hit that landed (or the EX special: move "finisher"). */
     hit(side: number, hit: Hit) {

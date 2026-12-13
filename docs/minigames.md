@@ -343,6 +343,14 @@ is the site's own, built like Tug of Type.
   Enter fires EX for 6 damage. 100 HP, 60 s rounds, best of 3 (at most 5 rounds).
   1 XP per letter, 5 coins per round won, 20 per match; the coins go to the
   session wallet as in Tug of Type.
+- What you see: one word under the timer, with your caret and the rival's
+  (orange). Damage still counts letter by letter, but the fighters don't move
+  per letter: the damage each player earns on a word is saved up and, when the
+  word is done, that player swings once with a random move of the eight
+  (jab, thrust, sweep, overhead, launcher, dash, double strike, aerial slam),
+  played 1.6x slower than the original (`TEMPO`). The HP bar drops when the
+  weapon connects; a knockout shows after the last swing lands. The faster
+  typist is marked HITTING next to their WPM.
 - The fight scene: `games/type-fighter/src/usertypo-arena.ts` mounts the original
   Phaser scene (`src/Arena.tsx`) on a transparent canvas, without the stage.
   `npm run build:fighter` (root) builds it to `minigames/type-fighter-game/arena.js`
@@ -352,7 +360,7 @@ is the site's own, built like Tug of Type.
   (`.tf-bg`, fixed behind header and footer), sized so its floor lines up with
   the fighters' feet.
 - Art for the site: `<fighter>-card.webp` (picker) and `<fighter>-preview.webp`
-  (six-pose sheets for `minigames/src/previews.js`), made by
+  (seven-pose sheets for `minigames/src/previews.js`), made by
   `games/type-fighter/scripts/usertypo-preview-sheets.py`.
 - Online: the multiplayer worker's shared lobby with game `fighter`; the room is
   refereed by `fighter.ts` (`fighter:key`, `fighter:miss`, `fighter:ex`; events
