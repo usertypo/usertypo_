@@ -266,14 +266,10 @@
             padding: 3rem 3.6rem 2.8rem;
             text-align: center;
             border-radius: var(--theme-box-radius, 1.375rem);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            /* Glass tint over a nearly solid base, so the text reads clearly
-               over the gameplay. */
-            background:
-                linear-gradient(var(--theme-menu-bg, rgba(68, 68, 68, 0.4)), var(--theme-menu-bg, rgba(68, 68, 68, 0.4))),
-                rgba(var(--theme-bg-rgb, 0, 0, 0), 0.86);
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
             box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
             animation: mgFadeIn 0.45s ease both;
         }
@@ -316,8 +312,8 @@
         .mg-intro-step {
             padding: 1.25rem 1.25rem 1.35rem;
             border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.07);
-            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
         }
         .mg-intro-step .material-symbols-outlined {
             font-size: 1.7rem;
@@ -331,9 +327,11 @@
         }
         .mg-intro-step p {
             margin-top: 0.4rem;
-            font-size: 0.95rem;
+            font-size: 0.98rem;
+            font-weight: 600;
             line-height: 1.55;
-            color: var(--theme-text, #cbd5e1);
+            color: var(--theme-fg-strong, #fff);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
         }
         .mg-intro-go {
             margin-top: 1.9rem;
