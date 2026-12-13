@@ -2,13 +2,16 @@
  * Coins wallet (session only)
  * Public API: window.usertypoWallet
  *
- * Coins live in memory for this page load: the balance starts at 0, every game
- * and typing test adds what it earned, and a reload resets it to 0. Nothing is
+ * Coins live in memory for this page load: the balance starts at START_COINS,
+ * every game and typing test adds what it earned, spend() takes coins for a
+ * purchase, and a reload resets it. Nothing is
  * read from or written to the server, for guests and signed-in players alike.
  * Event: window 'usertypo:wallet-updated' { detail: { balance, award, animate } }
  */
 (function () {
-    var cached = { coins: 0, lifetimeEarned: 0, locked: 0 };
+    // TEMPORARY: enough to buy all five Type Fighter fighters (1,000 each).
+    var START_COINS = 5000;
+    var cached = { coins: START_COINS, lifetimeEarned: 0, locked: 0 };
 
     function toInt(v) {
         var n = Math.floor(Number(v) || 0);
@@ -31,6 +34,15 @@
         cached.lifetimeEarned += n;
         notify({ skipped: false, coinsAwarded: n, balance: cached.coins }, true);
         return cached.coins;
+    }
+
+    /** Take coins for a purchase. False (and nothing taken) if there are not enough. */
+    function spend(amount) {
+        var n = toInt(amount);
+        if (n <= 0 || cached.coins < n) return false;
+        cached.coins -= n;
+        notify(null, true);
+        return true;
     }
 
     function getMine() {
@@ -58,6 +70,7 @@
 
     window.usertypoWallet = {
         add: add,
+        spend: spend,
         getMine: getMine,
         getCached: getCached,
         getAwardForSession: getAwardForSession,

@@ -95,6 +95,14 @@
         { id: 'chainsaw-fighter', name: 'Chainsaw Fighter', tag: 'Full throttle' },
         { id: 'spiked-club-fighter', name: 'Spiked Club Fighter', tag: 'Heavy hitter' },
     ];
+    // TEMPORARY: fighters are bought with coins (session wallet, js/api/wallet.js).
+    // What you own lasts for this page load, like the coins.
+    var FIGHTER_PRICE = 1000;
+    var owned = window.usertypoTfOwned || (window.usertypoTfOwned = {});
+    function coins() {
+        var w = window.usertypoWallet;
+        return w && w.getCached ? Math.floor(Number(w.getCached().coins) || 0) : 0;
+    }
     function fighterInfo(id) {
         for (var i = 0; i < FIGHTERS.length; i++) if (FIGHTERS[i].id === id) return FIGHTERS[i];
         return FIGHTERS[2];
@@ -283,6 +291,16 @@
 .tf-fighter.is-on { border-color: var(--theme-primary, #fff); background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.09);
     box-shadow: 0 0 16px rgba(var(--theme-primary-rgb, 255, 255, 255), 0.28); }
 .tf-fighter.is-on span { color: var(--theme-primary, #fff); }
+.tf-fighter { position: relative; }
+.tf-fighter.is-locked img { filter: brightness(0.35); }
+.tf-lock { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column;
+    align-items: center; gap: 0.15rem; pointer-events: none; }
+.tf-lock .material-symbols-outlined { font-size: 1.3rem; color: var(--theme-fg-strong, #fff); }
+.tf-lock em { font-style: normal; font-size: 0.68rem; font-weight: 800; color: var(--theme-fg-strong, #fff);
+    padding: 0.1rem 0.45rem; border-radius: 9999px; background: rgba(0, 0, 0, 0.55); white-space: nowrap; }
+.tf-pick-note { margin: 0.85rem 0 0; font-size: 0.74rem; line-height: 1.45; color: var(--theme-text-muted, #94a3b8); }
+.tf-pick-note b { color: var(--theme-text, #cbd5e1); }
+.tf-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
 .tf-pick-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.15rem; }
 .tf-pick-name b { display: block; font-size: 1.05rem; color: var(--theme-fg-strong, #fff); }
 .tf-pick-name span { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-text-muted, #94a3b8); }
@@ -441,6 +459,7 @@
         </div>
         <p class="tf-box-sub" id="tf-pick-sub"></p>
         <div class="tf-roster" id="tf-roster" role="radiogroup" aria-label="Fighters"></div>
+        <p class="tf-pick-note" id="tf-pick-note">Every fighter has <b>their own moves</b>. Each one costs <b>1,000 coins</b>; you earn coins by playing.</p>
         <div class="tf-pick-foot">
             <div class="tf-pick-name"><b id="tf-pick-name"></b><span id="tf-pick-tag"></span></div>
             <button type="button" class="tf-btn is-primary" data-act="go" id="tf-pick-go">Fight <kbd>Enter</kbd></button>
@@ -1787,8 +1806,10 @@
     // ── The fighter picker ──
     function renderRoster() {
         el.roster.innerHTML = FIGHTERS.map(function (f, i) {
-            return '<button type="button" class="tf-fighter" role="radio" data-i="' + i + '" aria-checked="false" aria-label="' + esc(f.name) + '">' +
+            return '<button type="button" class="tf-fighter' + (owned[f.id] ? '' : ' is-locked') + '" role="radio" data-i="' + i + '" aria-checked="false" aria-label="' +
+                esc(f.name) + (owned[f.id] ? '' : ', locked, 1,000 coins') + '">' +
                 '<img src="' + ART + 'assets/fighters/' + f.id + '-card.webp?v=1" alt="" draggable="false" loading="lazy">' +
+                (owned[f.id] ? '' : '<span class="tf-lock" aria-hidden="true"><span class="material-symbols-outlined">lock</span><em>1,000</em></span>') +
                 '<span>' + esc(f.name) + '</span></button>';
         }).join('');
     }
@@ -1804,6 +1825,7 @@
         var f = FIGHTERS[pickIdx];
         el.pickName.textContent = f.name;
         el.pickTag.textContent = f.tag;
+        renderPickGo();
         if (focus && kids[pickIdx]) kids[pickIdx].focus();
     }
     function openPick(kind) {
@@ -1813,7 +1835,7 @@
         el.pickSub.textContent = pickFor === 'duo'
             ? '2-player · your rival picks their own fighter.'
             : 'Against the bot · it gets a fighter at random.';
-        el.pickGo.innerHTML = pickFor === 'duo' ? 'Next <kbd>Enter</kbd>' : 'Fight <kbd>Enter</kbd>';
+        renderRoster();   // owned fighters may have changed since last time
         el.pick.hidden = false;
         var i = 0;
         FIGHTERS.forEach(function (f, k) { if (f.id === picked) i = k; });
@@ -1823,7 +1845,29 @@
     function closePick() {
         if (el && el.pick) el.pick.hidden = true;
     }
+    // The picker's main button: Fight / Next for a fighter you own, Buy for one you don't.
+    function renderPickGo() {
+        var f = FIGHTERS[pickIdx];
+        if (!f || !el.pickGo) return;
+        if (owned[f.id]) {
+            el.pickGo.disabled = false;
+            el.pickGo.innerHTML = pickFor === 'duo' ? 'Next <kbd>Enter</kbd>' : 'Fight <kbd>Enter</kbd>';
+            return;
+        }
+        var afford = coins() >= FIGHTER_PRICE;
+        el.pickGo.disabled = !afford;
+        el.pickGo.innerHTML = afford ? 'Buy for 1,000 coins <kbd>Enter</kbd>' : 'Not enough coins (1,000)';
+    }
+    function buyFighter() {
+        var f = FIGHTERS[pickIdx];
+        var w = window.usertypoWallet;
+        if (!f || owned[f.id] || !w || !w.spend || !w.spend(FIGHTER_PRICE)) { renderPickGo(); return; }
+        owned[f.id] = true;
+        renderRoster();
+        selectFighter(pickIdx, true);
+    }
     function confirmPick() {
+        if (!owned[FIGHTERS[pickIdx].id]) { buyFighter(); return; }
         picked = FIGHTERS[pickIdx].id;
         saveStore({ fighter: picked });
         closePick();
@@ -1842,7 +1886,7 @@
         if (card) {
             var i = Number(card.dataset.i);
             // A second click on the chosen fighter goes ahead.
-            if (i === pickIdx && e.detail > 1) confirmPick();
+            if (i === pickIdx && e.detail > 1 && owned[FIGHTERS[i].id]) confirmPick();
             else selectFighter(i, false);
             return;
         }
