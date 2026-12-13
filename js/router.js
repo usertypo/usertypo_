@@ -64,7 +64,7 @@ window.usertypoFirstBarVisit = (function () {
     }
 
     window.usertypoLoadScriptOnce = loadScriptOnce;
-    var PREVIEWS_SRC = 'minigames/src/previews.js?v=8';
+    var PREVIEWS_SRC = 'minigames/src/previews.js?v=9';
     window.usertypoMinigamePreviewsSrc = PREVIEWS_SRC;
 
     function ensureRouteScripts(path) {
@@ -119,7 +119,7 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=5'));
         }
         if (path === '/minigames/type-fighter') {
-            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=3'));
+            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=4'));
         }
         return Promise.all(jobs);
     }

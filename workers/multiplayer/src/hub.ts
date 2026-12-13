@@ -57,7 +57,6 @@ import {
   endFighterRoundByTime,
   fighterEndPayload,
   fighterKoPayload,
-  fighterPace,
   fighterRoomPayload,
   finishFighter,
   nextFighterRound,
@@ -4835,10 +4834,9 @@ export class MultiplayerHub implements DurableObject {
       try { ws.send(JSON.stringify({ t: 'ev', e: 'fighter:reject', p: [round, idx, r.prog ?? 0, r.reason] })); } catch { /* ignore */ }
       return;
     }
-    // [round, wordIndex, player, count, done, move, damage, hp0, hp1, meter0, meter1, combo, pace0, pace1, xp0, xp1]
-    this.emitShooter(room, 'fighter:prog', [round, idx, p, r.count, r.done ? 1 : 0, r.move, r.damage,
-      room.hp[0], room.hp[1], room.meter[0], room.meter[1], room.clean[p],
-      fighterPace(room, 0, now), fighterPace(room, 1, now), room.xp[0], room.xp[1]]);
+    // [round, wordIndex, player, count, done, tier (0: no attack), damage, hp0, hp1, meter0, meter1, xp0, xp1, coins0, coins1]
+    this.emitShooter(room, 'fighter:prog', [round, idx, p, r.count, r.done ? 1 : 0, r.tier, r.damage,
+      room.hp[0], room.hp[1], room.meter[0], room.meter[1], room.xp[0], room.xp[1], room.coins[0], room.coins[1]]);
     if (r.roundOver) await this.fighterRoundOver(room, now);
     else if (r.done) await this.persist();
   }
@@ -4854,8 +4852,9 @@ export class MultiplayerHub implements DurableObject {
     const now = Date.now();
     const r = applyFighterEx(room, p, Math.floor(Number(arr[1])), now);
     if (!r.ok) return;
-    // [round, player, damage, hp0, hp1, meter0, meter1]
-    this.emitShooter(room, 'fighter:ex', [room.round, p, r.damage, room.hp[0], room.hp[1], room.meter[0], room.meter[1]]);
+    // [round, player, damage, hp0, hp1, meter0, meter1, xp0, xp1, coins0, coins1, nextWordIndex, nextWordIn]
+    this.emitShooter(room, 'fighter:ex', [room.round, p, r.damage, room.hp[0], room.hp[1], room.meter[0], room.meter[1],
+      room.xp[0], room.xp[1], room.coins[0], room.coins[1], room.idx, Math.max(0, room.nextAt - now)]);
     if (r.roundOver) await this.fighterRoundOver(room, now);
     else await this.persist();
   }

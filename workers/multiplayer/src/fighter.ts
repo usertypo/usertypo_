@@ -2,22 +2,26 @@
  * Type Fighter 2-player: both players type the same word, as in Tug of Type.
  * The first to finish it moves both of them on to the next word.
  *
- * The fight keeps the original game's rules (Keyclash, games/type-fighter):
+ * Rules (keep in step with minigames/src/type-fighter/game.js, which runs
+ * them locally for matches against the bot):
  * - 100 HP each, rounds of FIGHT_ROUND_MS, best of 3 (first to 2 rounds).
- * - Every correct letter is a swing. It lands (takes HP) only while you are
- *   typing faster than your rival: pace = letters in the last 5 seconds.
- *   Damage by the clean streak: launcher (every 24th) 3, jab 1, the rest 2.
- * - A wrong letter breaks the clean streak (`fighter:miss`).
- * - 40 correct letters fill the EX meter; `fighter:ex` spends it for
- *   EX_DAMAGE. No other hit lands while an EX plays (FIGHT_EX_MS).
+ * - Whoever is ahead in the word attacks. Every correct letter typed while
+ *   ahead charges an attack; it goes off every 2nd or 3rd such letter
+ *   (2, 3, 2, 3, ...). Finishing the word first always attacks. Losing the
+ *   lead or a wrong letter (`fighter:miss`) empties the charge.
+ * - The attack's size is the lead at that moment: 1 letter ahead tier 1,
+ *   2 ahead tier 2, 3 or more tier 3 (FIGHT_TIER_DAMAGE / _XP / _COINS).
+ * - 20 correct letters fill the EX meter; `fighter:ex` spends it: EX_DAMAGE,
+ *   the most XP and coins, and both move on to the next word after
+ *   FIGHT_EX_MS (the screen blacks out and the rival is knocked down).
+ * - 1 XP per correct letter as well; coins for each round and the match won.
  * - A round ends at 0 HP (KO) or when time is up (more HP wins; even is a
  *   draw and nobody gets the round). The next round starts after a break.
  *
  * Every letter is a `fighter:key [roomId, round, wordIndex, count]`; the
  * server is the referee (count goes up by one, only on the current word).
  * Shares the lobby and the match DO plumbing with Type Shooter, Tug of Type
- * and Type Bomb. Keep the rules in step with minigames/src/type-fighter/game.js,
- * which runs them locally for matches against the bot.
+ * and Type Bomb.
  */
 import type { ShooterPlayer } from './shooter';
 
@@ -26,10 +30,14 @@ export const FIGHT_ROUND_MS = 60_000;
 export const FIGHT_COUNT_MS = 3_200;    // the 3-2-1 before each round
 export const FIGHT_BREAK_MS = 3_000;    // the round's result shows this long
 export const FIGHT_NEXT_MS = 250;       // the next word shows this long after one is typed
-export const FIGHT_EX_MAX = 40;
-export const FIGHT_EX_DAMAGE = 6;
-export const FIGHT_EX_MS = 1_300;
-export const FIGHT_PACE_MS = 5_000;
+export const FIGHT_EX_MAX = 20;
+export const FIGHT_EX_DAMAGE = 15;
+export const FIGHT_EX_MS = 1_900;       // the EX plays this long; then the next word
+export const FIGHT_EX_XP = 12;
+export const FIGHT_EX_COINS = 5;
+export const FIGHT_TIER_DAMAGE = [0, 2, 3, 5];
+export const FIGHT_TIER_XP = [0, 2, 4, 6];
+export const FIGHT_TIER_COINS = [0, 1, 2, 3];
 export const FIGHT_ROUNDS_TO_WIN = 2;
 export const FIGHT_MAX_ROUNDS = 5;      // after this many (draws), the rounds won decide
 export const FIGHT_ROUND_COINS = 5;     // per round you win
@@ -57,8 +65,8 @@ export interface FighterRoom {
   roundWinner: number;     // the last round's winner (-1 draw)
   hp: [number, number];
   meter: [number, number];
-  clean: [number, number];
-  recent: [number[], number[]];
+  charge: [number, number];   // letters typed while ahead since the last attack
+  strikes: [number, number];  // attacks made this round (2 / 3 letters alternate)
   exUntil: number;
   exBy: number;
   rounds: [number, number];
@@ -96,8 +104,8 @@ export function createFighterRoom(id: string, players: [ShooterPlayer, ShooterPl
     roundWinner: -1,
     hp: [FIGHT_HP, FIGHT_HP],
     meter: [0, 0],
-    clean: [0, 0],
-    recent: [[], []],
+    charge: [0, 0],
+    strikes: [0, 0],
     exUntil: 0,
     exBy: -1,
     rounds: [0, 0],
@@ -110,23 +118,9 @@ export function createFighterRoom(id: string, players: [ShooterPlayer, ShooterPl
   };
 }
 
-/** The move a clean streak makes (the original getAttackMove) and the damage it does. */
-export function fighterMove(clean: number): string {
-  if (clean > 0 && clean % 24 === 0) return 'launcher';
-  if (clean > 0 && clean % 16 === 0) return 'overhead';
-  if (clean > 0 && clean % 12 === 0) return 'sweep';
-  return clean > 0 && clean % 6 === 0 ? 'thrust' : 'jab';
-}
-export function fighterDamage(move: string): number {
-  return move === 'launcher' ? 3 : move === 'jab' ? 1 : 2;
-}
-
-/** Words a minute over the last 5 seconds of this round. */
-export function fighterPace(room: FighterRoom, p: number, now: number): number {
-  const recent = room.recent[p];
-  while (recent.length && recent[0] <= now - FIGHT_PACE_MS) recent.shift();
-  const elapsed = Math.min(FIGHT_PACE_MS, Math.max(1000, now - room.startAt));
-  return Math.round((recent.length / 5 / elapsed) * 60000);
+/** Letters typed while ahead before the next attack: 2, 3, 2, 3, ... */
+export function fighterNeed(strikes: number): number {
+  return 2 + (strikes % 2);
 }
 
 /** A round: fresh HP and meters, a fresh word; the fight starts at `startAt`. */
@@ -137,8 +131,8 @@ export function startFighterRound(room: FighterRoom, round: number, startAt: num
   room.between = false;
   room.hp = [FIGHT_HP, FIGHT_HP];
   room.meter = [0, 0];
-  room.clean = [0, 0];
-  room.recent = [[], []];
+  room.charge = [0, 0];
+  room.strikes = [0, 0];
   room.exUntil = 0;
   room.exBy = -1;
   if (round > 1) room.idx += 1;
@@ -148,7 +142,19 @@ export function startFighterRound(room: FighterRoom, round: number, startAt: num
 
 export type FighterKeyResult =
   | { ok: false; reason: string; prog?: number }
-  | { ok: true; count: number; done: boolean; move: string; damage: number; roundOver: boolean };
+  | { ok: true; count: number; done: boolean; tier: number; damage: number; roundOver: boolean };
+
+function strike(room: FighterRoom, p: number, tier: number) {
+  const o = 1 - p;
+  const damage = Math.min(room.hp[o], FIGHT_TIER_DAMAGE[tier]);
+  room.hp[o] -= damage;
+  room.damage[p] += damage;
+  room.xp[p] += FIGHT_TIER_XP[tier];
+  room.coins[p] += FIGHT_TIER_COINS[tier];
+  room.strikes[p] += 1;
+  room.charge[p] = 0;
+  return damage;
+}
 
 export function applyFighterKey(room: FighterRoom, p: number, round: number, idx: number, count: number, now: number): FighterKeyResult {
   if (room.state !== 'running' || room.between || round !== room.round || now < room.startAt) return { ok: false, reason: 'not_running' };
@@ -162,20 +168,23 @@ export function applyFighterKey(room: FighterRoom, p: number, round: number, idx
   room.letters[p] += 1;
   room.xp[p] += 1;
   room.meter[p] = Math.min(FIGHT_EX_MAX, room.meter[p] + 1);
-  room.clean[p] += 1;
-  room.recent[p].push(now);
-  const move = fighterMove(room.clean[p]);
-  let damage = 0;
-  // A swing lands only while you are the faster typist, and never during an EX.
-  if (now >= room.exUntil && fighterPace(room, p, now) > fighterPace(room, o, now)) {
-    damage = Math.min(room.hp[o], fighterDamage(move));
-    room.hp[o] -= damage;
-    room.damage[p] += damage;
-  }
+  const lead = room.prog[p] - room.prog[o];
   const done = count >= word.length;
+  if (lead <= 0) room.charge[p] = 0;
+  if (lead >= 0) room.charge[o] = 0;
+  let tier = 0;
+  let damage = 0;
+  if (lead >= 1) {
+    room.charge[p] += 1;
+    if (done || room.charge[p] >= fighterNeed(room.strikes[p])) {
+      tier = Math.min(3, lead);
+      damage = strike(room, p, tier);
+    }
+  }
   if (done) {
     room.idx += 1;
     room.prog = [0, 0];
+    room.charge = [0, 0];
     room.nextAt = now + FIGHT_NEXT_MS;
   }
   let roundOver = false;
@@ -183,19 +192,19 @@ export function applyFighterKey(room: FighterRoom, p: number, round: number, idx
     endFighterRound(room, p, 'ko', now);
     roundOver = true;
   }
-  return { ok: true, count, done, move, damage, roundOver };
+  return { ok: true, count, done, tier, damage, roundOver };
 }
 
-/** A wrong letter: the clean streak starts again. */
+/** A wrong letter: the attack charge empties. */
 export function applyFighterMiss(room: FighterRoom, p: number, round: number) {
   if (room.state !== 'running' || room.between || round !== room.round) return false;
-  room.clean[p] = 0;
+  room.charge[p] = 0;
   return true;
 }
 
 export type FighterExResult = { ok: false } | { ok: true; damage: number; roundOver: boolean };
 
-/** The EX special: a full meter for EX_DAMAGE, and no other hit lands while it plays. */
+/** The EX special: a full meter for EX_DAMAGE; both move on to the next word after FIGHT_EX_MS. */
 export function applyFighterEx(room: FighterRoom, p: number, round: number, now: number): FighterExResult {
   if (room.state !== 'running' || room.between || round !== room.round || now < room.startAt || now >= room.roundEnd) return { ok: false };
   if (room.meter[p] < FIGHT_EX_MAX || now < room.exUntil) return { ok: false };
@@ -206,6 +215,12 @@ export function applyFighterEx(room: FighterRoom, p: number, round: number, now:
   const damage = Math.min(room.hp[o], FIGHT_EX_DAMAGE);
   room.hp[o] -= damage;
   room.damage[p] += damage;
+  room.xp[p] += FIGHT_EX_XP;
+  room.coins[p] += FIGHT_EX_COINS;
+  room.idx += 1;
+  room.prog = [0, 0];
+  room.charge = [0, 0];
+  room.nextAt = room.exUntil;
   let roundOver = false;
   if (room.hp[o] <= 0) {
     endFighterRound(room, p, 'ko', now);

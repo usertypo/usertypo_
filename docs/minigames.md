@@ -334,23 +334,29 @@ is the site's own, built like Tug of Type.
   then Play a bot / 2-player → fighter picker (the bot gets a random fighter)
   → match (bot) or the shared 2-player box (online). Your pick is saved in
   `localStorage` (`usertypo_mg_type_fighter`).
-- Rules (same in `game.js` and `workers/multiplayer/src/fighter.ts`): both
-  players type the same word; the first to finish it moves both on (250 ms
-  pause). Every correct letter is a swing; it lands only while your pace (letters
-  in the last 5 s) beats your rival's. Clean streaks pick the move (jab 1,
-  launcher every 24th letter 3, other moves 2 damage); a wrong letter shows red,
-  must be backspaced, and breaks the streak. 40 correct letters fill the EX meter;
-  Enter fires EX for 6 damage. 100 HP, 60 s rounds, best of 3 (at most 5 rounds).
-  1 XP per letter, 5 coins per round won, 20 per match; the coins go to the
-  session wallet as in Tug of Type.
+- Rules (same in `game.js` and `workers/multiplayer/src/fighter.ts`, tested in
+  `test/fighter-referee.test.js`): both players type the same word (from
+  `lang/english.json`, as on the home page); the first to finish it moves both
+  on (250 ms pause). Whoever is ahead in the word attacks: each correct letter
+  typed while ahead adds to a charge, and an attack fires every 2nd, then 3rd,
+  letter (alternating), and whenever you finish the word first. The attack's
+  size is the lead (1, 2, 3+ letters): 2 / 3 / 5 damage, 2 / 4 / 6 XP, 1 / 2 / 3
+  coins. Losing the lead or a wrong letter (red, must be backspaced) empties the
+  charge. 20 correct letters fill the EX meter; Enter fires EX: 15 damage,
+  12 XP, 5 coins, and both players move to a new word after 1.9 s. 100 HP, 60 s
+  rounds, best of 3 (at most 5 rounds). Also 1 XP per letter, 5 coins per round
+  won, 20 per match. Attack and EX rewards are paid as they happen (session
+  wallet, header XP count-up, a "+XP +coins" pop over your fighter); the rest
+  when the match ends.
 - What you see: one word under the timer, with your caret and the rival's
-  (orange). Damage still counts letter by letter, but the fighters don't move
-  per letter: the damage each player earns on a word is saved up and, when the
-  word is done, that player swings once with a random move of the eight
-  (jab, thrust, sweep, overhead, launcher, dash, double strike, aerial slam),
-  played 1.6x slower than the original (`TEMPO`). The HP bar drops when the
-  weapon connects; a knockout shows after the last swing lands. The faster
-  typist is marked HITTING next to their WPM.
+  (orange); the one ahead is marked AHEAD +n next to their WPM. The attacker
+  swings a move of its size (1: jab, double strike, thrust; 2: dash, sweep,
+  overhead; 3: launcher, aerial slam, overhead), played 1.3x slower than the
+  original (`TEMPO`); the one hit guards and is pushed back further by bigger
+  attacks. The HP bar drops when the weapon connects; screen shake, a flash and
+  phone vibration grow with the attack (`screenFx`). EX: the attacker lunges,
+  the screen goes black for about 0.5 s, and fades back in on the rival lying
+  on the ground; they get up and the next word shows.
 - During a fight the site header and the page's title row are hidden (Esc
   leaves the match), and the scene's camera is zoomed 1.3x (`ZOOM`,
   `FOCUS_Y`) so the fighters show bigger; the stage background follows.

@@ -15,6 +15,8 @@ import {
   animateLetter,
   animatePhase,
   animateSwing,
+  animateExStrike,
+  animateExDown,
 } from "./Arena";
 import { FIGHTERS, type Fighter, type Phase } from "../shared/game";
 import type { AttackMove } from "../shared/moves";
@@ -38,7 +40,7 @@ export type ArenaOptions = {
   onReady?: () => void;
   onProgress?: (p: number) => void;
   onAnchors?: (x: [number, number]) => void; // fighters' x, 0-1 of the scene width
-  onImpact?: (move: AttackMove, main: boolean, side: number, damage: number) => void;
+  onImpact?: (move: AttackMove, main: boolean, side: number, damage: number, tier: number) => void;
   tempo?: number; // > 1 plays the moves slower
   zoom?: number; // > 1 shows the fighters bigger
   focusY?: number; // the scene y the camera centres on when zoomed
@@ -82,8 +84,8 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
   const onAnchors = (e: Event) =>
     opts.onAnchors?.((e as CustomEvent<[number, number]>).detail);
   const onImpact = (e: Event) => {
-    const d = (e as CustomEvent<{ move: AttackMove; main: boolean; side: number; damage: number }>).detail;
-    opts.onImpact?.(d.move, d.main, d.side, d.damage);
+    const d = (e as CustomEvent<{ move: AttackMove; main: boolean; side: number; damage: number; tier: number }>).detail;
+    opts.onImpact?.(d.move, d.main, d.side, d.damage, d.tier);
   };
   arenaBus.addEventListener("anchors", onAnchors);
   arenaBus.addEventListener("impact", onImpact);
@@ -106,8 +108,15 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
       animateLetter(side, combo);
     },
     /** One attack with a random move of the eight; `damage` shows when it connects. */
-    swing(side: number, damage: number) {
-      animateSwing(side, damage);
+    swing(side: number, damage: number, tier = 1) {
+      animateSwing(side, damage, tier);
+    },
+    /** The EX: the attacker lunges in; then exDown(rival) once the screen is black. */
+    exStrike(side: number) {
+      animateExStrike(side);
+    },
+    exDown(side: number, damage: number, holdMs: number) {
+      animateExDown(side, damage, holdMs);
     },
     /** A hit that landed (or the EX special: move "finisher"). */
     hit(side: number, hit: Hit) {

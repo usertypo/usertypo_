@@ -42,7 +42,14 @@ import {
 type AttackVisual = Pick<
   GameEvent,
   "move" | "word" | "special" | "damage" | "combo" | "durationMs"
->;
+> & { tier?: number };
+// usertypo_: attack sizes 1-3 (how far ahead in the word) pick from these moves.
+const TIER_MOVES: Record<number, readonly VisualAttackMove[]> = {
+  1: ["jab", "double-strike", "thrust"],
+  2: ["dash-strike", "sweep", "overhead"],
+  3: ["launcher", "aerial-slam", "overhead"],
+};
+const TIER_PUSH = [0, 14, 26, 44];
 type AttackRequest = {
   side: number;
   event?: AttackVisual;
@@ -108,8 +115,16 @@ export function previewKnockdown() {
 // zoom > 1 shows the fighters bigger, the camera centred on (480, focusY).
 export const arenaConfig = { base: "", stage: true, font: "monospace", tempo: 1, calm: false, zoom: 1, focusY: 240 };
 /** One attack with a random move; its damage lands when the weapon connects. */
-export function animateSwing(side: number, damage: number) {
-  arenaBus.dispatchEvent(new CustomEvent("swing", { detail: { side, damage } }));
+export function animateSwing(side: number, damage: number, tier = 1) {
+  arenaBus.dispatchEvent(new CustomEvent("swing", { detail: { side, damage, tier } }));
+}
+/** The EX: the attacker lunges in (the site blacks the screen out after this). */
+export function animateExStrike(side: number) {
+  arenaBus.dispatchEvent(new CustomEvent("ex-strike", { detail: { side } }));
+}
+/** The EX lands: the rival lies on the ground for holdMs, then gets up. */
+export function animateExDown(side: number, damage: number, holdMs: number) {
+  arenaBus.dispatchEvent(new CustomEvent("ex-down", { detail: { side, damage, holdMs } }));
 }
 export class ArenaScene extends Phaser.Scene {
   fighters: Fighter[];
@@ -133,6 +148,7 @@ export class ArenaScene extends Phaser.Scene {
   private attackCycles = [new AttackCycle(), new AttackCycle()];
   private pendingImpacts: (AttackVisual | null)[] = [null, null];
   private pendingSwings = [0, 0];
+  private pendingTiers = [0, 0];
   private lastSwing = ["", ""];
   private contactActive = [false, false];
   private exSide: number | null = null;
@@ -225,8 +241,14 @@ export class ArenaScene extends Phaser.Scene {
       } else this.attack(detail);
     };
     const onSwing = (e: Event) => {
-      const { side, damage } = (e as CustomEvent<{ side: number; damage: number }>).detail;
-      this.swing(side, damage);
+      const { side, damage, tier } = (e as CustomEvent<{ side: number; damage: number; tier: number }>).detail;
+      this.swing(side, damage, tier);
+    };
+    const onExStrike = (e: Event) =>
+      this.exStrike((e as CustomEvent<{ side: number }>).detail.side);
+    const onExDown = (e: Event) => {
+      const d = (e as CustomEvent<{ side: number; damage: number; holdMs: number }>).detail;
+      this.exDown(d.side, d.damage, d.holdMs);
     };
     const onLetter = (e: Event) => {
       const { side, combo } = (
@@ -282,6 +304,8 @@ export class ArenaScene extends Phaser.Scene {
       ["attack", onAttack],
       ["letter", onLetter],
       ["swing", onSwing],
+      ["ex-strike", onExStrike],
+      ["ex-down", onExDown],
       ["reset", onReset],
       ["phase", onPhase],
       ["showcase", onShowcase],
@@ -422,6 +446,7 @@ export class ArenaScene extends Phaser.Scene {
       this.attackCycles[i].reset(this.fighters[i]);
       this.pendingImpacts[i] = null;
       this.pendingSwings[i] = 0;
+      this.pendingTiers[i] = 0;
       this.lastSwing[i] = "";
       this.contactActive[i] = false;
     });
@@ -443,29 +468,108 @@ export class ArenaScene extends Phaser.Scene {
     );
     this.knockdown(0, -1);
   }
-  private swing(side: number, damage: number) {
+  private swing(side: number, damage: number, tier = 1) {
     if (this.finished || !this.actors[side]?.scene) return;
-    if (this.busy[side] || this.exSide !== null) {
+    // A swing still recovering can be cut short (as the original chains letters).
+    const chain =
+      this.busy[side] &&
+      this.motionKinds[side] === "letter" &&
+      !this.contactActive[side] &&
+      !this.pendingImpacts[side] &&
+      this.time.now >= this.chainReadyAt[side];
+    if ((this.busy[side] && !chain) || this.exSide !== null) {
       this.pendingSwings[side] += damage;
+      this.pendingTiers[side] = Math.max(this.pendingTiers[side], tier);
       return;
     }
     const fighter = this.fighters[side];
-    const moves: readonly VisualAttackMove[] = MALE_ATTACK_PROFILES[fighter]
-      ? MALE_ATTACK_CYCLE
-      : REGULAR_ATTACK_CYCLE;
+    const moves: readonly VisualAttackMove[] = TIER_MOVES[tier]
+      ?? (MALE_ATTACK_PROFILES[fighter] ? MALE_ATTACK_CYCLE : REGULAR_ATTACK_CYCLE);
     const choices = moves.filter((m) => m !== this.lastSwing[side]);
     const move = choices[Math.floor(Math.random() * choices.length)];
     this.lastSwing[side] = move;
     const definition = getVisualAttackDefinition(move, fighter);
-    this.pendingImpacts[side] = { move: definition.effectMove, damage };
+    this.pendingImpacts[side] = { move: definition.effectMove, damage, tier };
+    this.busy[side] = false;
     this.letterMotion(side, 0, move);
+  }
+  private exStrike(side: number) {
+    const actor = this.actors[side];
+    if (!actor?.scene || this.finished) return;
+    const token = this.cancelMotion(side);
+    this.cancelMotion(1 - side);
+    const dir = side === 0 ? 1 : -1;
+    const strikePose = MALE_ATTACK_PROFILES[this.fighters[side]]?.strike ?? "attack";
+    this.busy[side] = true;
+    this.motionKinds[side] = "attack";
+    this.pose(side, "windup");
+    this.tweens.add({ targets: actor, x: this.bases[side] - dir * 18, duration: 110 });
+    this.later(side, 130, token, () => {
+      this.pose(side, strikePose);
+      this.tweens.add({
+        targets: actor,
+        x: attackMotionX(this.fighters[side], this.bases[side], this.actors[1 - side].x, dir, 120, true),
+        duration: 120,
+        ease: "Quad.easeOut",
+      });
+      this.maleWeaponTrail(side, "finisher", strikePose);
+    });
+  }
+  private exDown(side: number, damage: number, holdMs: number) {
+    const target = this.actors[side], attacker = this.actors[1 - side];
+    if (!target?.scene || !attacker?.scene) return;
+    const a = 1 - side, dir = a === 0 ? 1 : -1;
+    const tt = this.cancelMotion(side), at = this.cancelMotion(a);
+    this.pendingImpacts[a] = null;
+    this.pendingSwings = [0, 0];
+    this.busy = [true, true];
+    this.motionKinds[side] = "knockdown";
+    this.motionKinds[a] = "attack";
+    // The attacker stands over the rival, who lies on the ground.
+    this.pose(a, "guard");
+    attacker.setPosition(this.bases[a] + dir * 40, GROUND_Y).setAlpha(1).clearTint();
+    this.pose(side, "knockdown");
+    target.setPosition(this.bases[side] + dir * 46, this.baseline(side, "knockdown")).setAlpha(1).clearTint();
+    const label = this.add
+      .text(target.x, GROUND_Y - 150, `−${damage}`, {
+        fontFamily: arenaConfig.font,
+        fontSize: "42px",
+        fontStyle: "bold",
+        color: FIGHTER_STYLES[this.fighters[a]].hex,
+        stroke: "#16121e",
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setDepth(4);
+    this.tweens.add({ targets: label, y: GROUND_Y - 210, alpha: 0, delay: 500, duration: 700, onComplete: () => label.destroy() });
+    this.later(a, 380, at, () => {
+      this.pose(a, "idle");
+      this.tweens.add({ targets: attacker, x: this.bases[a], duration: 220 });
+      this.later(a, 230, at, () => {
+        this.busy[a] = false;
+        this.motionKinds[a] = "idle";
+      });
+    });
+    this.later(side, holdMs, tt, () => {
+      this.pose(side, "low");
+      target.setY(this.baseline(side, "low"));
+      this.tweens.add({ targets: target, x: this.bases[side], duration: 200 });
+      this.later(side, 220, tt, () => {
+        this.pose(side, "idle");
+        target.setPosition(this.bases[side], GROUND_Y);
+        this.busy[side] = false;
+        this.motionKinds[side] = "idle";
+      });
+    });
   }
   private continueMotion(side: number) {
     if (this.finished || this.exSide !== null) return;
     if (this.pendingSwings[side] > 0) {
       const damage = this.pendingSwings[side];
+      const tier = this.pendingTiers[side] || 1;
       this.pendingSwings[side] = 0;
-      this.swing(side, damage);
+      this.pendingTiers[side] = 0;
+      this.swing(side, damage, tier);
       return;
     }
     const attack = this.pendingAttacks[side].shift();
@@ -891,7 +995,36 @@ export class ArenaScene extends Phaser.Scene {
         (!!MALE_ATTACK_PROFILES[this.fighters[targetSide]] &&
           this.motionKinds[targetSide] === "letter" &&
           this.contactActive[targetSide]);
-      if (this.exSide === side && this.motionKinds[targetSide] === "ex-stun") {
+      if (event?.tier) {
+        // usertypo_: the one hit defends (guard), pushed back further by bigger attacks.
+        const kind = this.motionKinds[targetSide];
+        if (!attacking && kind !== "knockdown") {
+          const token = this.cancelMotion(targetSide);
+          const push = TIER_PUSH[event.tier] ?? 14;
+          const hold = 200 + event.tier * 70;
+          this.busy[targetSide] = true;
+          this.motionKinds[targetSide] = "reaction";
+          this.motionEnds[targetSide] = this.time.now + hold + 120;
+          this.pose(targetSide, "guard");
+          target.setY(GROUND_Y);
+          this.tweens.add({
+            targets: target,
+            x: this.bases[targetSide] + dir * push,
+            duration: 70 + event.tier * 15,
+            ease: "Quad.easeOut",
+          });
+          this.later(targetSide, hold, token, () => {
+            this.tweens.add({ targets: target, x: this.bases[targetSide], duration: 120 });
+            this.later(targetSide, 120, token, () => {
+              target.setPosition(this.bases[targetSide], GROUND_Y);
+              this.pose(targetSide, "idle");
+              this.busy[targetSide] = false;
+              this.motionKinds[targetSide] = "idle";
+              this.continueMotion(targetSide);
+            });
+          });
+        }
+      } else if (this.exSide === side && this.motionKinds[targetSide] === "ex-stun") {
         // EX owns the whole sequence. Hit reactions cannot create counterattack
         // timers or restart knockdowns beyond the shared protection window.
         this.pose(targetSide, main ? "guard" : "knockdown");
@@ -925,7 +1058,7 @@ export class ArenaScene extends Phaser.Scene {
     }
     arenaBus.dispatchEvent(
       new CustomEvent("impact", {
-        detail: { move, main, side, damage: main ? (event?.damage ?? 0) : 0 },
+        detail: { move, main, side, damage: main ? (event?.damage ?? 0) : 0, tier: event?.tier ?? 0 },
       }),
     );
     if (!main) return;
@@ -934,7 +1067,7 @@ export class ArenaScene extends Phaser.Scene {
     const label = this.add
       .text(x, y - 42, preview ? "" : `−${event?.damage ?? 0}`, {
         fontFamily: arenaConfig.font,
-        fontSize: move === "finisher" ? "35px" : "27px",
+        fontSize: move === "finisher" ? "35px" : event?.tier ? `${20 + event.tier * 6}px` : "27px",
         fontStyle: "bold",
         color: style.hex,
         stroke: "#16121e",

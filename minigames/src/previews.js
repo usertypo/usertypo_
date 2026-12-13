@@ -1327,7 +1327,7 @@
         return { pixel: false, layout: layout, update: update, draw: draw };
     }
 
-    // ── Type Fighter: both type the same word; the faster one lands a move ──
+    // ── Type Fighter: both type the same word; whoever is ahead attacks ──
     // The art is the game's own (minigames/type-fighter-game/assets/fighters),
     // seven poses per fighter cut into a small sheet by
     // games/type-fighter/scripts/usertypo-preview-sheets.py, which also prints
@@ -1372,9 +1372,24 @@
     };
     var FT_EFFECT = { jab: 'jab', thrust: 'thrust', sweep: 'sweep', overhead: 'overhead', launcher: 'launcher', dash: 'thrust', double: 'jab', aerial: 'overhead' };
     var FT_EXTRA_NAMES = { dash: 'Dash cut', double: 'Double strike', aerial: 'Short-hop cleave' };
-    var FT_TEMPO = 1.6;   // as in the game: moves play slower than the original's
-    var FT_WORDS = ['strike', 'blade', 'guard', 'swift', 'power', 'focus', 'combo', 'storm', 'flash', 'parry',
-        'dodge', 'rally', 'spark', 'fury', 'steel', 'clash', 'quick', 'brave'];
+    var FT_TEMPO = 1.3;   // as in the game: moves play slower than the original's
+    // The game's rules (minigames/src/type-fighter/game.js): attack sizes by the lead.
+    var FT_TIER_MOVES = [null, ['jab', 'double', 'thrust'], ['dash', 'sweep', 'overhead'], ['launcher', 'aerial', 'overhead']];
+    var FT_TIER_DAMAGE = [0, 2, 3, 5];
+    var FT_EX_MAX = 20, FT_EX_DAMAGE = 15;
+    // The words: the home page's English list (lang/english.json), as in the game.
+    var ftWords = ['time', 'people', 'world', 'house', 'place', 'right', 'small', 'large', 'water', 'number',
+        'great', 'point', 'little', 'night', 'think', 'light', 'never', 'between'];
+    var ftWordsAsked = false;
+    function ftLoadWords() {
+        if (ftWordsAsked || typeof fetch !== 'function') return;
+        ftWordsAsked = true;
+        fetch('/lang/english.json?v=2').then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+            var list = data && Array.isArray(data.words) ? data.words : Array.isArray(data) ? data : [];
+            var ok = list.filter(function (w) { return typeof w === 'string' && /^[a-z]{3,9}$/.test(w); });
+            if (ok.length >= 50) ftWords = ok;
+        }).catch(function () { /* keep the short list */ });
+    }
     var ftImages = {};
     function ftImage(name) {
         if (!ftImages[name]) {
@@ -1387,44 +1402,71 @@
     }
 
     function fighterScene(compact, reel) {
+        ftLoadWords();
         var names = Object.keys(FT_SHEETS);
         var a = pick(names), b = pick(names.filter(function (n) { return n !== a; }));
         var fighters = [
-            { name: a, img: ftImage(a), base: 310, dir: 1, hp: 100, move: null, react: null, x: 310 },
-            { name: b, img: ftImage(b), base: 650, dir: -1, hp: 100, move: null, react: null, x: 650 },
+            { name: a, img: ftImage(a), base: 310, dir: 1, hp: 100, ex: 0, move: null, queued: null, react: null, x: 310 },
+            { name: b, img: ftImage(b), base: 650, dir: -1, hp: 100, ex: 0, move: null, queued: null, react: null, x: 650 },
         ];
         var W = 0, H = 0, z = 1, gy = 0, cx = 0, dpr = 1, font = 'monospace';
-        var word = pick(FT_WORDS), typed = [0, 0], nextAt = 0, lead = 0;
+        var word = pick(ftWords), typed = [0, 0], nextAt = 0, lead = 0;
+        var charge = [0, 0], strikes = [0, 0], streak = [0, 0], typeAt = [0, 0], gaps = [120, 170];
+        var caret = [null, null];                 // the carets' drawn x (they slide)
         var pops = [], labels = [], sparks = [];
         var win = Math.random() < 0.5 ? 0 : 1;
         var koAt = 0, lastMove = '';
+        var shake = { amp: 0, at: 0, ms: 1 }, flash = { a: 0, at: 0, ms: 1 };
+        var ex = null;                            // the EX playing: { by, at, landed }
+        var EX_BLACK = 200, EX_DOWN = 340, EX_LIGHT = 760, EX_END = 1700;
 
         function layout(w, h, info) {
             W = w; H = h;
             dpr = info.dpr || 1;
             font = info.font || 'monospace';
             cx = w / 2;
+            caret = [null, null];
             // Arena units to canvas pixels: the pair fills a card; the rules and the hub show more room.
             if (compact) { z = Math.min(w / 560, h / 330); gy = Math.round(h * 0.86); }
-            else if (reel) { z = Math.min(w / 900, h / 560); gy = Math.round(h * 0.7); }
+            else if (reel) { z = Math.min(w / 900, h / 520); gy = Math.round(h * 0.8); }
             else {
                 // The rules page: bars and the word along the top, the fighters under them.
-                z = Math.min(w / 760, (h - 56 * dpr) / 260);
+                z = Math.min(w / 760, (h - 64 * dpr) / 260);
                 gy = Math.round(h - 8 * dpr);
             }
         }
         function sx(wx) { return cx + (wx - 480) * z; }
-        function barY() { return Math.round(compact ? H * 0.07 : reel ? Math.max(24 * dpr, gy - 330 * z) : 6 * dpr); }
+        function barY() { return Math.round(compact ? H * 0.07 : reel ? Math.max(24 * dpr, gy - 360 * z) : 6 * dpr); }
+        function bump(amp, ms, fl, now) {
+            if (amp >= shake.amp * Math.max(0, 1 - (now - shake.at) / shake.ms)) shake = { amp: amp, at: now, ms: ms };
+            if (fl) flash = { a: fl, at: now, ms: ms + 120 };
+        }
 
-        // A move: the fighter steps through its poses, lunging so the weapon reaches the rival.
-        function startMove(i, dmg, now) {
+        // An attack of size tier: a move from that tier's set; a fighter still swinging queues it.
+        function attack(i, tier, dmg, now) {
             var f = fighters[i];
-            var list = FT_MOVE_LIST.filter(function (m) { return m !== lastMove; });
+            streak[i] += 1;
+            streak[1 - i] = 0;
+            if (f.move) {
+                if (f.queued) { f.queued.dmg += dmg; f.queued.tier = Math.max(f.queued.tier, tier); }
+                else f.queued = { tier: tier, dmg: dmg };
+                return;
+            }
+            startMove(i, tier, dmg, now);
+        }
+        function startMove(i, tier, dmg, now) {
+            var f = fighters[i];
+            var list = FT_TIER_MOVES[tier].filter(function (m) { return m !== lastMove; });
             var m = pick(list);
             lastMove = m;
-            f.move = { name: m, at: now, dmg: dmg, hits: 0 };
+            f.move = { name: m, at: now, dmg: dmg, tier: tier, hits: 0 };
             var nm = FT_EXTRA_NAMES[m] || FT_MOVE_NAMES[f.name][m];
-            labels.push({ side: i, text: nm, at: now });
+            showLabel(i, streak[i] >= 2 ? nm + '  x' + streak[i] : nm, now, tier);
+        }
+        // One label at a time: the new one replaces the old.
+        function showLabel(i, text, now, tier) {
+            labels.length = 0;
+            labels.push({ side: i, text: text, at: now, tier: tier });
         }
         function stepTarget(f, st) {
             var prof = FT_PROFILE[f.name];
@@ -1436,28 +1478,40 @@
         }
         function poseName(f, p) { var prof = FT_PROFILE[f.name]; return p === 'S' ? prof[0] : p === 'A' ? prof[1] : p; }
         function land(i, now, main) {
-            var f = fighters[i], t = fighters[1 - i], eff = FT_EFFECT[f.move.name];
+            var f = fighters[i], t = fighters[1 - i], tier = f.move.tier;
             var dmg = main ? f.move.dmg : 0;
             if (dmg) {
                 t.hp = Math.max(0, t.hp - dmg);
-                pops.push({ x: t.base - f.dir * 30, y: -170, text: '\u2212' + dmg, side: i, at: now, big: dmg >= 6 });
+                pops.push({ x: t.base - f.dir * 30, y: -170, text: '−' + dmg, side: i, at: now, size: tier });
+                bump([0, 2, 4, 7][tier] * dpr, [0, 150, 220, 320][tier], [0, 0, 0.1, 0.22][tier], now);
             }
-            sparks.push({ x: t.base - f.dir * 36, y: eff === 'sweep' ? -60 : -130, side: i, at: now });
-            if (t.hp <= 0) { t.react = { kind: 'ko', at: now }; koAt = now; return; }
-            if (!t.move) t.react = { kind: main && FT_KNOCKDOWN[eff] ? 'down' : 'push', at: now };
+            sparks.push({ x: t.base - f.dir * 36, y: f.move.name === 'sweep' ? -60 : -130, side: i, at: now, size: tier });
+            if (t.hp <= 0) { t.react = { kind: 'ko', at: now }; koAt = now; bump(9 * dpr, 420, 0.3, now); return; }
+            // The one hit defends: guard, pushed back further by bigger attacks.
+            if (!t.move) t.react = { kind: 'push', at: now, push: [0, 14, 26, 44][tier] };
         }
         // Where a fighter is and which pose it shows right now.
         function poseOf(f, now) {
             var r = f.react;
             if (r) {
                 var rt = now - r.at;
-                if (r.kind === 'ko' || (r.kind === 'down' && rt < 1100)) {
-                    if (rt < 120) return { pose: 'guard', x: f.base - f.dir * 22 * rt / 120, lift: 0 };
-                    if (r.kind === 'down' && rt > 850) return { pose: 'low', x: f.base - f.dir * 38 * (1 - (rt - 850) / 250), lift: 0 };
-                    return { pose: 'knockdown', x: f.base - f.dir * 38, lift: 0 };
+                var downMs = r.kind === 'ex' ? 1050 : 1100;
+                if (r.kind === 'ko' || ((r.kind === 'down' || r.kind === 'ex') && rt < downMs)) {
+                    if (r.kind !== 'ex' && rt < 120) return { pose: 'guard', x: f.base - f.dir * 22 * rt / 120, lift: 0 };
+                    if (r.kind !== 'ko' && rt > downMs - 250) return { pose: 'low', x: f.base - f.dir * 46 * (1 - (rt - downMs + 250) / 250), lift: 0 };
+                    return { pose: 'knockdown', x: f.base - f.dir * 46, lift: 0 };
                 }
-                if (r.kind === 'push' && rt < 420) return { pose: 'guard', x: f.base - f.dir * 18 * Math.sin(Math.min(1, rt / 420) * Math.PI), lift: 0 };
+                var pm = 260 + (r.push || 14) * 4;
+                if (r.kind === 'push' && rt < pm) return { pose: 'guard', x: f.base - f.dir * (r.push || 14) * Math.sin(Math.min(1, rt / pm) * Math.PI), lift: 0 };
                 f.react = null;
+            }
+            if (f.exPose) {
+                var et = now - f.exPose.at;
+                if (et < 160) return { pose: 'windup', x: f.base - f.dir * 16 * et / 160, lift: 0 };
+                if (et < EX_DOWN) return { pose: FT_PROFILE[f.name][0], x: f.base + f.dir * 150 * easeOut(clamp((et - 160) / 120, 0, 1)), lift: 0 };
+                if (et < EX_DOWN + 650) return { pose: 'guard', x: f.base + f.dir * 40, lift: 0 };
+                if (et < EX_DOWN + 900) return { pose: 'idle', x: f.base + f.dir * 40 * (1 - (et - EX_DOWN - 650) / 250), lift: 0 };
+                f.exPose = null;
             }
             var m = f.move;
             if (!m) return { pose: 'idle', x: f.base, lift: 0 };
@@ -1471,8 +1525,54 @@
             return { pose: poseName(f, st[1]), x: from + (to - from) * e, lift: lift };
         }
 
+        function newWord(now) {
+            nextAt = 0;
+            var w = word;
+            for (var n = 0; n < 5 && w === word; n++) w = pick(ftWords);
+            word = w;
+            typed = [0, 0];
+            charge = [0, 0];
+            streak = [0, 0];
+            // Who types faster this word (the reel's winner mostly), and by how much.
+            lead = reel ? (Math.random() < 0.8 ? win : 1 - win) : (Math.random() < 0.5 ? 0 : 1);
+            gaps[lead] = 85 + Math.random() * 40;
+            gaps[1 - lead] = 140 + Math.random() * 80;
+            typeAt = [now + 80, now + 80 + Math.random() * 120];
+        }
+        // One correct letter (the game's referee rule: ahead → charge; every 2nd / 3rd letter, or finishing first, attacks).
+        function typeLetter(i, now) {
+            var o = 1 - i;
+            typed[i] += 1;
+            fighters[i].ex = Math.min(FT_EX_MAX, fighters[i].ex + 1);
+            var lead = typed[i] - typed[o], done = typed[i] >= word.length;
+            if (lead <= 0) charge[i] = 0;
+            if (lead >= 0) charge[o] = 0;
+            if (lead >= 1) {
+                charge[i] += 1;
+                if (done || charge[i] >= 2 + (strikes[i] % 2)) {
+                    var tier = Math.min(3, lead), dmg = FT_TIER_DAMAGE[tier];
+                    if (!reel) dmg = Math.min(dmg, Math.max(0, fighters[o].hp - 1));
+                    strikes[i] += 1;
+                    charge[i] = 0;
+                    attack(i, tier, dmg, now);
+                }
+            }
+            if (done) nextAt = now + 260;
+        }
+        function startEx(i, now) {
+            var f = fighters[i];
+            f.ex = 0;
+            f.move = null;
+            f.queued = null;
+            fighters[1 - i].move = null;
+            fighters[1 - i].queued = null;
+            f.exPose = { at: now };
+            ex = { by: i, at: now, landed: false };
+            showLabel(i, 'EX', now, 4);
+        }
+
         function update(dt, now) {
-            // Moves: the hits land when the strike pose reaches the rival.
+            // Moves: the hits land when the strike pose reaches the rival; a queued attack follows.
             for (var j = 0; j < 2; j++) {
                 var f = fighters[j], m = f.move;
                 if (!m) continue;
@@ -1480,37 +1580,49 @@
                 for (var s = 0; s < steps.length; s++) {
                     if (steps[s][4] && t >= steps[s][0] + 105 && m.hits < steps[s][4]) { m.hits = steps[s][4]; land(j, now, steps[s][4] === 1); }
                 }
-                if (t > steps[steps.length - 1][0] + 90) f.move = null;
+                if (m.hits && t > steps[steps.length - 1][0] - 60 && f.queued && !koAt) {
+                    var qd = f.queued; f.queued = null; startMove(j, qd.tier, qd.dmg, now);
+                } else if (t > steps[steps.length - 1][0] + 90) f.move = null;
+            }
+            // The EX: lunge, blackout, the rival on the ground, then a new word.
+            if (ex) {
+                var et = now - ex.at, tgt = fighters[1 - ex.by];
+                if (!ex.landed && et >= EX_DOWN) {
+                    ex.landed = true;
+                    var dmg = Math.min(FT_EX_DAMAGE, reel ? tgt.hp : Math.max(0, tgt.hp - 1));
+                    tgt.hp = Math.max(0, tgt.hp - dmg);
+                    tgt.react = { kind: tgt.hp <= 0 ? 'ko' : 'ex', at: now };
+                    pops.push({ x: tgt.base - fighters[ex.by].dir * 40, y: -150, text: '−' + dmg, side: ex.by, at: now + EX_LIGHT - EX_DOWN, size: 4 });
+                    if (tgt.hp <= 0) koAt = now + EX_LIGHT - EX_DOWN;
+                }
+                if (!ex.shook && et >= EX_LIGHT) { ex.shook = true; bump(12 * dpr, 520, 0.55, now); }
+                if (et >= EX_END) { ex = null; if (!koAt) newWord(now); }
             }
             if (koAt) {
                 for (var q = pops.length - 1; q >= 0; q--) if (now - pops[q].at > 900) pops.splice(q, 1);
+                for (var q2 = labels.length - 1; q2 >= 0; q2--) if (now - labels[q2].at > 1300) labels.splice(q2, 1);
                 return;
             }
-            // Typing: the same word for both; the leader types faster.
-            if (nextAt && now >= nextAt) {
-                nextAt = 0;
-                word = pick(FT_WORDS.filter(function (w) { return w !== word; }));
-                typed = [0, 0];
-                lead = reel ? win : (Math.random() < 0.5 ? 0 : 1);
-            }
-            if (!nextAt && !fighters[0].move && !fighters[1].move) {
-                for (var i = 0; i < 2; i++) {
-                    var gap = i === lead ? 115 : 165;
-                    if (Math.random() < dt * 1000 / gap) typed[i] = Math.min(word.length, typed[i] + 1);
+            if (!ex) {
+                if (nextAt && now >= nextAt) newWord(now);
+                // A full meter is spent soon after.
+                for (var e = 0; e < 2; e++) {
+                    if (fighters[e].ex >= FT_EX_MAX && (!fighters[e].move || fighters[e].move.hits) && !fighters[1 - e].move && !nextAt && typed[e] >= 2 && !(reel && e !== win)) { startEx(e, now); break; }
                 }
-                if (typed[0] >= word.length || typed[1] >= word.length) {
-                    // The word is done: the faster typist lands one move.
-                    var dmg = reel && fighters[1 - lead].hp <= 20 ? fighters[1 - lead].hp : word.length + (Math.random() * 3 | 0);
-                    if (!reel) dmg = Math.min(dmg, 9);
-                    startMove(lead, dmg, now);
-                    nextAt = now + FT_TEMPO * 700 + 200;
+            }
+            if (!ex && !nextAt) {
+                for (var i = 0; i < 2; i++) {
+                    if (now < typeAt[i] || typed[i] >= word.length) continue;
+                    typeAt[i] = now + gaps[i] * (0.75 + Math.random() * 0.5);
+                    typeLetter(i, now);
+                    if (nextAt) break;
                 }
             }
             // Outside the reel nobody is knocked out: both get their health back.
             if (!reel && (fighters[0].hp < 25 || fighters[1].hp < 25)) { fighters[0].hp = 100; fighters[1].hp = 100; }
             for (var p = pops.length - 1; p >= 0; p--) if (now - pops[p].at > 900) pops.splice(p, 1);
             for (var l = labels.length - 1; l >= 0; l--) if (now - labels[l].at > 1300) labels.splice(l, 1);
-            for (var c = sparks.length - 1; c >= 0; c--) if (now - sparks[c].at > 200) sparks.splice(c, 1);
+            for (var c = sparks.length - 1; c >= 0; c--) if (now - sparks[c].at > 240) sparks.splice(c, 1);
         }
 
         function drawFighter(g, f, ps) {
@@ -1539,6 +1651,10 @@
         function draw(g, tg, now) {
             g.clearRect(0, 0, W, H);
             g.imageSmoothingEnabled = false;
+            // Screen shake: the whole scene jolts, harder for bigger attacks.
+            var sk = shake.amp * Math.max(0, 1 - (now - shake.at) / shake.ms);
+            g.save();
+            if (sk > 0.3) g.translate(Math.round((Math.random() * 2 - 1) * sk), Math.round((Math.random() * 2 - 1) * sk));
             var ps = [poseOf(fighters[0], now), poseOf(fighters[1], now)];
             for (var i = 0; i < 2; i++) {
                 g.fillStyle = css(BLACK, 0.28);
@@ -1547,18 +1663,18 @@
                 g.fill();
             }
             // The one that is striking is drawn in front.
-            var order = fighters[1].move && !fighters[0].move ? [0, 1] : [1, 0];
-            drawFighter(g, fighters[order[0]], ps[order[0]]);
-            drawFighter(g, fighters[order[1]], ps[order[1]]);
-            // Sparks where a hit lands.
+            var front = ex ? ex.by : fighters[1].move && !fighters[0].move ? 1 : 0;
+            drawFighter(g, fighters[1 - front], ps[1 - front]);
+            drawFighter(g, fighters[front], ps[front]);
+            // Sparks where a hit lands, bigger for bigger attacks.
             for (var s = 0; s < sparks.length; s++) {
-                var sp = sparks[s], since = now - sp.at;
-                var hx = sx(sp.x), hy = gy + sp.y * z, r = (12 + since * 0.2) * z;
+                var sp = sparks[s], since = now - sp.at, big = 1 + (sp.size - 1) * 0.45;
+                var hx = sx(sp.x), hy = gy + sp.y * z, r = (12 + since * 0.22) * z * big;
                 g.strokeStyle = sp.side === 0 ? T.primaryCss : T.oppCss;
-                g.globalAlpha = 1 - since / 200;
-                g.lineWidth = Math.max(1, 3 * z);
-                for (var q = 0; q < 6; q++) {
-                    var ang = q * Math.PI / 3 + sp.side;
+                g.globalAlpha = 1 - since / 240;
+                g.lineWidth = Math.max(1, (2 + sp.size) * z);
+                for (var q = 0; q < 6 + sp.size * 2; q++) {
+                    var ang = q * Math.PI * 2 / (6 + sp.size * 2) + sp.side;
                     g.beginPath();
                     g.moveTo(hx + Math.cos(ang) * r * 0.4, hy + Math.sin(ang) * r * 0.4);
                     g.lineTo(hx + Math.cos(ang) * r, hy + Math.sin(ang) * r);
@@ -1566,11 +1682,19 @@
                 }
                 g.globalAlpha = 1;
             }
-            // Health bars (the left one is you, as in the game).
+            // Health bars (the left one is you, as in the game) and the EX meters under them.
             var bw = Math.round(W * (compact ? 0.36 : 0.3)), bh = Math.max(3, Math.round((compact ? 5 : 7) * dpr));
-            var by = barY();
-            drawBar(g, Math.round(cx - bw - 12 * dpr), by, bw, bh, fighters[0].hp / 100, T.primaryCss, true);
-            drawBar(g, Math.round(cx + 12 * dpr), by, bw, bh, fighters[1].hp / 100, T.oppCss, false);
+            var by = barY(), eh = Math.max(2, Math.round(bh * 0.45)), ey = by + bh + Math.max(2, Math.round(3 * dpr));
+            var lx = Math.round(cx - bw - 12 * dpr), rx = Math.round(cx + 12 * dpr);
+            drawBar(g, lx, by, bw, bh, fighters[0].hp / 100, T.primaryCss, true);
+            drawBar(g, rx, by, bw, bh, fighters[1].hp / 100, T.oppCss, false);
+            var glow = 0.65 + 0.35 * Math.sin(now / 120);
+            for (var m = 0; m < 2; m++) {
+                var full = fighters[m].ex >= FT_EX_MAX;
+                g.globalAlpha = full ? glow : 1;
+                drawBar(g, m ? rx : lx + Math.round(bw * 0.4), ey, Math.round(bw * 0.6), eh, fighters[m].ex / FT_EX_MAX, '#ffd166', !m);
+                g.globalAlpha = 1;
+            }
             if (reel) {
                 g.font = '700 ' + Math.round(11 * dpr) + 'px ' + font;
                 g.textBaseline = 'bottom';
@@ -1580,52 +1704,80 @@
                 g.textAlign = 'left';
                 g.fillText(FT_NAMES[fighters[1].name], cx + 12 * dpr, by - 4 * dpr);
             }
-            // The one word, under the bars: your letters fill in; both carets show.
-            var size = Math.round(compact ? clamp(H * 0.11, 9 * dpr, 20 * dpr) : clamp(z * 36, 12 * dpr, 34 * dpr));
-            g.font = '600 ' + size + 'px ' + font;
-            g.textBaseline = 'top';
-            g.textAlign = 'left';
-            var full = g.measureText(word).width, x0 = Math.round(cx - full / 2), wy = by + bh + Math.round(size * 0.45);
-            g.fillStyle = css(T.primary, 0.35);
-            g.fillText(word, x0, wy);
-            g.fillStyle = T.primaryCss;
-            g.fillText(word.slice(0, typed[0]), x0, wy);
-            for (var ci = 1; ci >= 0; ci--) {
-                var cxp = x0 + g.measureText(word.slice(0, typed[ci])).width;
-                g.fillStyle = ci === 0 ? T.primaryCss : T.oppCss;
-                g.fillRect(Math.round(cxp), wy + size * 1.05, Math.max(2, Math.round(g.measureText('m').width)), Math.max(1, Math.round(2 * dpr)));
+            // The one word, under the bars: your letters fill in; both carets slide along it.
+            if (!ex) {
+                var size = Math.round(compact ? clamp(H * 0.11, 9 * dpr, 20 * dpr) : clamp(z * 36, 12 * dpr, 34 * dpr));
+                g.font = '600 ' + size + 'px ' + font;
+                g.textBaseline = 'top';
+                g.textAlign = 'left';
+                var fullW = g.measureText(word).width, x0 = Math.round(cx - fullW / 2), wy = ey + eh + Math.round(size * 0.4);
+                g.fillStyle = css(T.primary, 0.35);
+                g.fillText(word, x0, wy);
+                g.fillStyle = T.primaryCss;
+                g.fillText(word.slice(0, typed[0]), x0, wy);
+                var cw = Math.max(2, Math.round(g.measureText('m').width));
+                for (var ci = 1; ci >= 0; ci--) {
+                    var target = x0 + g.measureText(word.slice(0, typed[ci])).width;
+                    if (caret[ci] === null || Math.abs(caret[ci] - target) > fullW + cw * 2) caret[ci] = target;
+                    caret[ci] += (target - caret[ci]) * 0.28;          // slides to the next letter
+                    var idle = now - typeAt[ci] > -gaps[ci] * 0.4 ? 0.55 + 0.45 * Math.cos(now / 180) : 1;
+                    g.globalAlpha = ci === 0 ? Math.max(0.35, idle) : 0.85;
+                    g.fillStyle = ci === 0 ? T.primaryCss : T.oppCss;
+                    var ch = Math.max(1, Math.round(2.4 * dpr));
+                    g.beginPath();
+                    if (g.roundRect) g.roundRect(Math.round(caret[ci]), wy + size * 1.06, cw, ch, ch / 2);
+                    else g.rect(Math.round(caret[ci]), wy + size * 1.06, cw, ch);
+                    g.fill();
+                    g.globalAlpha = 1;
+                }
             }
             // Move names over the attacker, damage over the one hit.
             g.textAlign = 'center';
             g.textBaseline = 'middle';
-            if (!compact) {
-                for (var l = 0; l < labels.length; l++) {
-                    var lb = labels[l], la = (now - lb.at) / 1300;
-                    g.globalAlpha = la < 0.75 ? 1 : (1 - la) * 4;
-                    g.font = '700 ' + Math.round(clamp(14 * z + 3 * dpr, 10 * dpr, 18 * dpr)) + 'px ' + font;
-                    g.fillStyle = T.textCss;
-                    g.fillText(lb.text, sx(fighters[lb.side].base), gy - 250 * z);
-                }
+            for (var l = 0; l < labels.length; l++) {
+                var lb = labels[l], la = (now - lb.at) / 1300;
+                if (compact && lb.tier < 3) continue;
+                var exl = lb.tier === 4;
+                g.globalAlpha = la < 0.75 ? 1 : (1 - la) * 4;
+                var lsz = clamp((exl ? 26 : 12 + lb.tier * 2) * z + 3 * dpr, 9 * dpr, (exl ? 40 : 20) * dpr);
+                g.font = '800 ' + Math.round(lsz * (exl ? 1.25 - 0.25 * easeOut(clamp(la * 4, 0, 1)) : 1)) + 'px ' + font;
+                g.fillStyle = exl ? '#ffd166' : lb.tier >= 3 ? (lb.side === 0 ? T.primaryCss : T.oppCss) : T.textCss;
+                g.fillText(lb.text, sx(fighters[lb.side].base), gy - (exl ? 290 : 250) * z);
             }
             for (var p = 0; p < pops.length; p++) {
                 var pp = pops[p], age = (now - pp.at) / 900;
+                if (age < 0) continue;
                 g.globalAlpha = 1 - age;
-                g.font = '800 ' + Math.round((pp.big ? 30 : 22) * z + 4 * dpr) + 'px ' + font;
-                g.fillStyle = pp.side === 0 ? T.primaryCss : T.oppCss;
+                g.font = '800 ' + Math.round((16 + pp.size * 6) * z + 4 * dpr) + 'px ' + font;
+                g.fillStyle = pp.size >= 4 ? '#ffd166' : pp.side === 0 ? T.primaryCss : T.oppCss;
                 g.fillText(pp.text, sx(pp.x), gy + (pp.y - age * 40) * z);
             }
             g.globalAlpha = 1;
+            g.restore();
+            // A flash on big hits, the EX blackout over everything.
+            var fa = flash.a * Math.max(0, 1 - (now - flash.at) / flash.ms);
+            if (fa > 0.01) { g.fillStyle = css(WHITE, fa); g.fillRect(0, 0, W, H); }
+            if (ex) {
+                var et = now - ex.at;
+                var black = et < EX_BLACK ? 0 : et < EX_BLACK + 120 ? (et - EX_BLACK) / 120 : et < EX_LIGHT ? 1 : Math.max(0, 1 - (et - EX_LIGHT) / 320);
+                if (black > 0) { g.fillStyle = css(BLACK, black); g.fillRect(0, 0, W, H); }
+            }
             if (koAt && now - koAt > 250) {
                 var ka = clamp((now - koAt - 250) / 250, 0, 1);
                 g.font = '800 ' + Math.round(clamp(H / 6, 18 * dpr, 110 * dpr) * (1.3 - 0.3 * easeOut(ka))) + 'px ' + font;
+                g.textAlign = 'center';
+                g.textBaseline = 'middle';
                 g.globalAlpha = ka;
                 g.fillStyle = fighters[win].dir > 0 ? T.primaryCss : T.oppCss;
                 g.fillText('K.O.', cx, gy - 150 * z);
                 g.globalAlpha = 1;
             }
         }
-        // The reel: the winner pulls ahead and knocks the rival out near the end.
-        if (reel) { fighters[1 - win].hp = 30; lead = win; }
+        // The reel (5 seconds): an EX early on, a run of attacks, and a knockout near the end.
+        if (reel) { fighters[1 - win].hp = 36; fighters[win].ex = FT_EX_MAX - 3; lead = win; }
+        else { fighters[0].ex = 8 + (Math.random() * 8 | 0); fighters[1].ex = 4 + (Math.random() * 10 | 0); }
+        newWord(0);
+        if (reel) { lead = win; gaps[win] = 85; gaps[1 - win] = 190; }
         return { pixel: false, layout: layout, update: update, draw: draw };
     }
 
