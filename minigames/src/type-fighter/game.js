@@ -99,7 +99,11 @@
     // TEMPORARY: fighters are bought with coins (session wallet, js/api/wallet.js).
     // What you own lasts for this page load, like the coins.
     var FIGHTER_PRICE = 1000;
-    var owned = window.usertypoTfOwned || (window.usertypoTfOwned = {});
+    // Gaban is free: everyone owns him from the start.
+    var owned = window.usertypoTfOwned || (window.usertypoTfOwned = { gaban: true });
+    function coinIcon() {
+        return window.usertypoCoinIcon ? window.usertypoCoinIcon.render({ className: 'tf-coin' }) : '';
+    }
     function coins() {
         var w = window.usertypoWallet;
         return w && w.getCached ? Math.floor(Number(w.getCached().coins) || 0) : 0;
@@ -296,6 +300,8 @@
 .tf-lock .material-symbols-outlined { font-size: 1.3rem; color: var(--theme-fg-strong, #fff); }
 .tf-lock em { font-style: normal; font-size: 0.68rem; font-weight: 800; color: var(--theme-fg-strong, #fff);
     padding: 0.1rem 0.45rem; border-radius: 9999px; background: rgba(0, 0, 0, 0.55); white-space: nowrap; }
+.tf-lock em { display: inline-flex; align-items: center; gap: 0.25rem; }
+.tf-coin { --coin-size: 0.9rem; vertical-align: -0.15em; margin-right: 0.2rem; }
 .tf-pick-note { margin: 0.85rem 0 0; font-size: 0.74rem; line-height: 1.45; color: var(--theme-text-muted, #94a3b8); }
 .tf-pick-note b { color: var(--theme-text, #cbd5e1); }
 .tf-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
@@ -457,7 +463,7 @@
         </div>
         <p class="tf-box-sub" id="tf-pick-sub"></p>
         <div class="tf-roster" id="tf-roster" role="radiogroup" aria-label="Fighters"></div>
-        <p class="tf-pick-note" id="tf-pick-note">Every fighter has <b>their own moves</b>. Each one costs <b>1,000 coins</b>; you earn coins by playing.</p>
+        <p class="tf-pick-note" id="tf-pick-note">Every fighter has <b>their own moves</b>. Gaban is free; every other fighter costs <b>1,000 coins</b>, and you earn coins by playing.</p>
         <div class="tf-pick-foot">
             <div class="tf-pick-name"><b id="tf-pick-name"></b><span id="tf-pick-tag"></span></div>
             <button type="button" class="tf-btn is-primary" data-act="go" id="tf-pick-go">Fight <kbd>Enter</kbd></button>
@@ -1860,7 +1866,7 @@
             return '<button type="button" class="tf-fighter' + (owned[f.id] ? '' : ' is-locked') + '" role="radio" data-i="' + i + '" aria-checked="false" aria-label="' +
                 esc(f.name) + (owned[f.id] ? '' : ', locked, 1,000 coins') + '">' +
                 '<img src="' + ART + 'assets/fighters/' + f.id + '-card.webp?v=1" alt="" draggable="false" loading="lazy">' +
-                (owned[f.id] ? '' : '<span class="tf-lock" aria-hidden="true"><span class="material-symbols-outlined">lock</span><em>1,000</em></span>') +
+                (owned[f.id] ? '' : '<span class="tf-lock" aria-hidden="true"><span class="material-symbols-outlined">lock</span><em>' + coinIcon() + '1,000</em></span>') +
                 '<span>' + esc(f.name) + '</span></button>';
         }).join('');
     }
@@ -1907,7 +1913,7 @@
         }
         var afford = coins() >= FIGHTER_PRICE;
         el.pickGo.disabled = !afford;
-        el.pickGo.innerHTML = afford ? 'Buy for 1,000 coins <kbd>Enter</kbd>' : 'Not enough coins (1,000)';
+        el.pickGo.innerHTML = afford ? 'Buy for ' + coinIcon() + '1,000 <kbd>Enter</kbd>' : 'Not enough coins (' + coinIcon() + '1,000)';
     }
     function buyFighter() {
         var f = FIGHTERS[pickIdx];
