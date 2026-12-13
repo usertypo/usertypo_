@@ -50,7 +50,7 @@
     var SCRIPT_MATCH = 'type-fighter/game.js';
     var STORE_KEY = 'usertypo_mg_type_fighter';
     var ART = '/minigames/type-fighter-game/';
-    var ARENA_SRC = ART + 'arena.js?v=2';
+    var ARENA_SRC = ART + 'arena.js?v=3';
     var STAGE_SRC = ART + 'assets/stages/sunset-temple.webp';
     var STAGE_W = 1672, STAGE_H = 941;
     var SCENE_W = 960, SCENE_H = 480, FLOOR_Y = 410;   // the arena (games/type-fighter/shared/fighter-geometry.ts)
@@ -70,9 +70,13 @@
     var WIN_COINS = 20;
     var OPP_RGB = [255, 138, 61];
     var TEMPO = 1.6;          // the fighters' moves play this much slower than the original's
+    // The camera zooms in on the fighters: they show ZOOM times bigger, the
+    // scene centred on (480, FOCUS_Y) so the floor stays in view.
+    var ZOOM = 1.3, FOCUS_Y = 256;
+    var FLOOR_FRAC = (FLOOR_Y - (FOCUS_Y - SCENE_H / ZOOM / 2)) / (SCENE_H / ZOOM);   // the floor, 0-1 down the canvas
     var SWING_GAP = 650;      // ms between two swings released together
     var SWING_MAX_MS = 2600;  // a swing that never connects (scene missing, EX) shows its damage anyway
-    var TAB_HINT = 'Tab · start the word again';
+    var TAB_HINT = 'Tab · start the word again · Esc · leave the match';
     var BOT_NAMES = ['TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace', 'IronKeys'];
     var FALLBACK_WORDS = ['strike', 'blade', 'guard', 'swift', 'power', 'focus', 'combo', 'storm', 'flash', 'parry',
         'dodge', 'rally', 'spark', 'steel', 'clash', 'quick', 'brave', 'fight', 'round', 'punch'];
@@ -155,7 +159,9 @@
 .tf-clock span { margin-top: 0.2rem; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
 .tf-clock.is-low b { color: var(--theme-error, #ff5050); }
 
-.tf-field { position: relative; height: clamp(16rem, calc(100svh - 23rem), 36rem); margin-top: 0.2rem; }
+.tf-field { position: relative; height: clamp(16rem, calc(100svh - 13.5rem), 60rem); margin-top: 0.2rem; }
+.tf-page.is-fighting { padding-top: 1rem; }
+.tf-page.is-fighting > .tf-top { display: none; }
 .tf-arena { position: absolute; inset: 0; }
 .tf-arena canvas { display: block; }
 .tf-word-row { display: flex; justify-content: center; margin-top: 0.7rem; min-height: 3.4rem; }
@@ -382,7 +388,7 @@
                 <kbd>Backspace</kbd><span>Fix a wrong letter (Ctrl: the whole word)</span>
                 <kbd>Tab</kbd><span>Start the word again</span>
                 <kbd>← →</kbd><span>Choose a fighter</span>
-                <kbd>Esc</kbd><span>Close a box</span>
+                <kbd>Esc</kbd><span>Close a box · leave a match</span>
             </div>
         </div>
     </div>
@@ -653,7 +659,7 @@
         if (!el || view !== 'game') return;
         var r = el.field.getBoundingClientRect(), b = sceneBox();
         var W = document.documentElement.clientWidth, H = window.innerHeight;
-        var g = r.top + b.y + b.h * FLOOR_Y / SCENE_H;            // the floor on screen
+        var g = r.top + b.y + b.h * FLOOR_FRAC;                    // the floor on screen
         var cx = r.left + b.x + b.w / 2;
         // Where the floor falls in the image (its stone court is the lower third).
         var f = clamp(g / H, 0.66, 0.93);
@@ -837,6 +843,7 @@
         el.hudRight.hidden = name !== 'game';
         el.bg.hidden = name !== 'game';
         el.root.classList.toggle('is-fighting', name === 'game');
+        setHeader(name !== 'game');
         if (name === 'game') { loadStage(); el.bg.style.backgroundImage = 'url("' + STAGE_SRC + '")'; bgSig = ''; }
         var toRules = name !== 'intro';
         el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
@@ -844,6 +851,11 @@
         else { el.back.setAttribute('href', '/minigames'); el.back.setAttribute('data-spa-link', ''); }
         if (name === 'game') { measure(); startLoop(); } else stopLoop();
         if (name !== 'game') dropArena();
+    }
+    // The site's header is hidden while fighting (the router shows it again on the next page).
+    function setHeader(on) {
+        var header = document.querySelector('body > header');
+        if (header) header.classList.toggle('hidden', !on);
     }
     function backToRules() {
         if (match) leaveMatch();
@@ -872,7 +884,7 @@
                     if (match === m) onArenaReady();
                 },
                 onAnchors: function (x) { anchors = x; },
-                tempo: TEMPO,
+                tempo: TEMPO, zoom: ZOOM, focusY: FOCUS_Y,
                 onImpact: function (move, main, side) { if (main) { soundHit(move); landed(side); } },
             });
         }).catch(function (err) {
@@ -1162,6 +1174,11 @@
                 e.preventDefault();
                 if (view === 'stats' && match) again(); else openPick('bot');
             }
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            backToRules();
             return;
         }
         if (e.key === 'Enter') {
@@ -2019,6 +2036,7 @@
         if (match) leaveMatch();
         stopLoop();
         dropArena();
+        setHeader(true);
         if (preview) preview.stop();
         preview = null;
         showCursor();

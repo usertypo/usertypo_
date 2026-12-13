@@ -351,6 +351,9 @@ is the site's own, built like Tug of Type.
   played 1.6x slower than the original (`TEMPO`). The HP bar drops when the
   weapon connects; a knockout shows after the last swing lands. The faster
   typist is marked HITTING next to their WPM.
+- During a fight the site header and the page's title row are hidden (Esc
+  leaves the match), and the scene's camera is zoomed 1.3x (`ZOOM`,
+  `FOCUS_Y`) so the fighters show bigger; the stage background follows.
 - The fight scene: `games/type-fighter/src/usertypo-arena.ts` mounts the original
   Phaser scene (`src/Arena.tsx`) on a transparent canvas, without the stage.
   `npm run build:fighter` (root) builds it to `minigames/type-fighter-game/arena.js`

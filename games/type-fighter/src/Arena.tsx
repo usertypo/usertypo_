@@ -105,7 +105,8 @@ export function previewKnockdown() {
 // image is drawn here (on the site it is a page background instead).
 // tempo > 1 plays the moves slower; calm shows every hit's damage and name
 // (the site sends one swing per word instead of one per letter).
-export const arenaConfig = { base: "", stage: true, font: "monospace", tempo: 1, calm: false };
+// zoom > 1 shows the fighters bigger, the camera centred on (480, focusY).
+export const arenaConfig = { base: "", stage: true, font: "monospace", tempo: 1, calm: false, zoom: 1, focusY: 240 };
 /** One attack with a random move; its damage lands when the weapon connects. */
 export function animateSwing(side: number, damage: number) {
   arenaBus.dispatchEvent(new CustomEvent("swing", { detail: { side, damage } }));
@@ -159,6 +160,8 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
   create() {
+    if (arenaConfig.zoom !== 1)
+      this.cameras.main.setZoom(arenaConfig.zoom).centerOn(480, arenaConfig.focusY);
     // Read the latest choices after asynchronous texture loading completes.
     this.fighters = this.readSelection();
     this.atlas = this.cache.json.get("atlas") as Atlas;

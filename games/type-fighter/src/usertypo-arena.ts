@@ -40,6 +40,8 @@ export type ArenaOptions = {
   onAnchors?: (x: [number, number]) => void; // fighters' x, 0-1 of the scene width
   onImpact?: (move: AttackMove, main: boolean, side: number, damage: number) => void;
   tempo?: number; // > 1 plays the moves slower
+  zoom?: number; // > 1 shows the fighters bigger
+  focusY?: number; // the scene y the camera centres on when zoomed
 };
 
 let live: { destroy: () => void } | null = null;
@@ -51,6 +53,8 @@ export function mountArena(parent: HTMLElement, opts: ArenaOptions) {
   arenaConfig.font = opts.font || "monospace";
   arenaConfig.tempo = opts.tempo || 1;
   arenaConfig.calm = true;
+  arenaConfig.zoom = opts.zoom || 1;
+  arenaConfig.focusY = opts.focusY ?? 240;
   let fighters: Fighter[] = [opts.left, opts.right];
   let disposed = false;
   const scene = new ArenaScene(
