@@ -261,15 +261,19 @@
 
         /* ── Intro: shown in place of the cards until "Explore the games" ── */
         .mg-intro {
-            max-width: 62rem;
+            max-width: 76rem;
             margin: 0 auto;
-            padding: 3rem 3.2rem 2.8rem;
+            padding: 3rem 3.6rem 2.8rem;
             text-align: center;
             border-radius: var(--theme-box-radius, 1.375rem);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            /* Glass tint over a nearly solid base, so the text reads clearly
+               over the gameplay. */
+            background:
+                linear-gradient(var(--theme-menu-bg, rgba(68, 68, 68, 0.4)), var(--theme-menu-bg, rgba(68, 68, 68, 0.4))),
+                rgba(var(--theme-bg-rgb, 0, 0, 0), 0.86);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
             animation: mgFadeIn 0.45s ease both;
         }
@@ -295,7 +299,7 @@
             color: var(--theme-fg-strong, #fff);
         }
         .mg-intro-lead {
-            max-width: 50rem;
+            max-width: 60rem;
             margin: 1.2rem auto 0;
             font-size: 1.12rem;
             line-height: 1.65;
@@ -312,8 +316,8 @@
         .mg-intro-step {
             padding: 1.25rem 1.25rem 1.35rem;
             border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
-            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
-            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.07);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.12);
         }
         .mg-intro-step .material-symbols-outlined {
             font-size: 1.7rem;
@@ -327,9 +331,9 @@
         }
         .mg-intro-step p {
             margin-top: 0.4rem;
-            font-size: 0.92rem;
+            font-size: 0.95rem;
             line-height: 1.55;
-            color: var(--theme-text-muted, #94a3b8);
+            color: var(--theme-text, #cbd5e1);
         }
         .mg-intro-go {
             margin-top: 1.9rem;
@@ -339,6 +343,15 @@
             font-size: 1rem;
             padding: 0.8rem 1.7rem;
             transition: transform 0.25s cubic-bezier(0.34, 1.45, 0.64, 1);
+        }
+        .mg-intro-kbd {
+            margin-left: 0.3rem;
+            padding: 0.05rem 0.4rem;
+            border-radius: 0.35rem;
+            font: inherit;
+            font-size: 0.7rem;
+            opacity: 0.6;
+            border: 1px solid currentColor;
         }
         .mg-intro-go:hover, .mg-intro-go:focus-visible { outline: none; transform: scale(1.05); }
 
@@ -395,7 +408,7 @@
                     </div>
                     <p class="mg-intro-lead">You will never get bored: there is always a next level, and a faster you, waiting.</p>
                     <button type="button" id="mg-intro-go" class="minigame-play mg-intro-go">
-                        Explore the games<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                        Explore the games<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span><kbd class="mg-intro-kbd">Enter</kbd>
                     </button>
                 </section>
                 <div id="minigames-grid" hidden></div>
@@ -659,12 +672,11 @@ window.__spaPageInit = function () {
         setHoverBg('');
     }, { signal: signal });
 
-    // ── Intro first; the cards once "Explore the games" is clicked (once per visit) ──
-    var INTRO_KEY = 'usertypo:mg-intro-seen';
+    // ── Intro first; the cards once "Explore the games" is clicked or Enter
+    // pressed. It shows again on every page load (reload, new visit), but not
+    // when coming back to the hub from a game in the same load.
     var intro = document.getElementById('mg-intro');
-    function introSeen() {
-        try { return sessionStorage.getItem(INTRO_KEY) === '1'; } catch (e) { return false; }
-    }
+    function introSeen() { return !!window.__usertypoMgIntroSeen; }
     function showGames(fade) {
         if (intro) intro.hidden = true;
         grid.hidden = false;
@@ -677,8 +689,17 @@ window.__spaPageInit = function () {
     }
     if (intro && !introSeen()) {
         intro.hidden = false;
-        document.getElementById('mg-intro-go').addEventListener('click', function () {
-            try { sessionStorage.setItem(INTRO_KEY, '1'); } catch (e) { /* ignore */ }
+        var goBtn = document.getElementById('mg-intro-go');
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || e.repeat || intro.hidden || intro.classList.contains('is-leaving')) return;
+            var t = e.target;
+            if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+            if (t && t.closest && t.closest('[role="dialog"], .modal, #chat-modal') && t !== goBtn) return;
+            e.preventDefault();
+            goBtn.click();
+        }, { signal: signal });
+        goBtn.addEventListener('click', function () {
+            window.__usertypoMgIntroSeen = true;
             if (intro.classList.contains('is-leaving')) return;
             var reduce = false;
             try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
