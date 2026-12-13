@@ -44,7 +44,12 @@
         return null;
     }
 
+    // TEMPORARY: every game is open; the hub shows them as levels 1 to 5
+    // instead. Set to false to bring the unlock chain back.
+    var ALL_OPEN = true;
+
     function isUnlocked(slug) {
+        if (ALL_OPEN) return true;
         var f = step(slug);
         if (!f) return true; // not part of the chain
         var done = read();

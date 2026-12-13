@@ -182,7 +182,7 @@
             grid-template-columns: 1fr 1px 1fr;
             align-items: center;
             width: 100%;
-            margin-top: 1.1rem;
+            margin: 1.1rem 0 1.2rem;
             padding: 0.75rem 0.6rem;
             border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
             background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
@@ -219,7 +219,7 @@
             display: inline-flex;
             align-items: center;
             gap: 0.35rem;
-            margin-top: 1.1rem;
+            margin-top: auto;   /* every card's Play button sits on the same line */
             padding: 0.5rem 1.2rem;
             border-radius: 9999px;
             font-size: 0.78rem;
@@ -235,40 +235,107 @@
         }
         .minigame-card.is-entering { animation: minigameTileIn 0.5s var(--mg-ease-out) both; }
 
-        /* ── Locked games: the glass card stays, its contents keep their colors
-           but are darker; a lock icon takes the Play button's place and says
-           how to unlock. They still lift on hover. ── */
-        .minigame-card.is-locked { cursor: default; }
-        .minigame-card.is-locked > .minigame-thumb,
-        .minigame-card.is-locked > .minigame-name,
-        .minigame-card.is-locked > .minigame-desc,
-        .minigame-card.is-locked > .minigame-stats {
-            filter: brightness(0.45);
-            transition: filter 0.38s var(--mg-ease-out);
+        /* ── Level strip at the top of each card ── */
+        .minigame-level {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            margin-bottom: 0.85rem;
         }
-        .minigame-card.is-locked.is-lifted > .minigame-thumb,
-        .minigame-card.is-locked.is-lifted > .minigame-name,
-        .minigame-card.is-locked.is-lifted > .minigame-desc,
-        .minigame-card.is-locked.is-lifted > .minigame-stats { filter: brightness(0.65); }
-        .minigame-lock {
-            display: grid;
-            place-items: center;
-            width: 2.6rem;
-            height: 2.6rem;
-            margin-top: 1.1rem;
-            border-radius: 9999px;
-            color: var(--theme-text, #cbd5e1);
-            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.2);
-        }
-        .minigame-lock .material-symbols-outlined { font-size: 1.25rem; }
-        .minigame-lock-hint {
-            max-width: 15rem;
-            margin-top: 0.6rem;
-            font-size: 0.75rem;
-            font-weight: 600;
-            line-height: 1.4;
+        .minigame-level-num {
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
             color: var(--theme-text-muted, #94a3b8);
         }
+        .minigame-level-wpm {
+            padding: 0.2rem 0.6rem;
+            border-radius: 9999px;
+            font-size: 0.7rem;
+            font-weight: 800;
+            color: var(--theme-primary, #fff);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.18);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.06);
+        }
+
+        /* ── Intro: shown in place of the cards until "Explore the games" ── */
+        .mg-intro {
+            max-width: 44rem;
+            margin: 0 auto;
+            padding: 2.4rem 2.4rem 2.2rem;
+            text-align: center;
+            border-radius: var(--theme-box-radius, 1.375rem);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background-color: var(--theme-menu-bg, rgba(68, 68, 68, 0.4));
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            animation: minigameTileIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .mg-intro[hidden], #minigames-grid[hidden] { display: none !important; }
+        .mg-intro-kicker {
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .mg-intro-title {
+            margin-top: 0.6rem;
+            font-size: clamp(1.9rem, 4.5vw, 2.8rem);
+            font-weight: 800;
+            line-height: 1.15;
+            color: var(--theme-fg-strong, #fff);
+        }
+        .mg-intro-lead {
+            max-width: 36rem;
+            margin: 1rem auto 0;
+            font-size: 0.92rem;
+            line-height: 1.65;
+            color: var(--theme-text, #cbd5e1);
+        }
+        .mg-intro-steps {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.9rem;
+            margin-top: 1.8rem;
+            text-align: left;
+        }
+        @media (max-width: 700px) { .mg-intro-steps { grid-template-columns: 1fr; } }
+        .mg-intro-step {
+            padding: 1rem 1rem 1.1rem;
+            border-radius: calc(var(--theme-box-radius, 1.375rem) * 0.7);
+            background: rgba(var(--theme-primary-rgb, 255, 255, 255), 0.05);
+            border: 1px solid rgba(var(--theme-primary-rgb, 255, 255, 255), 0.08);
+        }
+        .mg-intro-step .material-symbols-outlined {
+            font-size: 1.35rem;
+            color: var(--theme-primary, #fff);
+        }
+        .mg-intro-step b {
+            display: block;
+            margin-top: 0.45rem;
+            font-size: 0.85rem;
+            color: var(--theme-fg-strong, #fff);
+        }
+        .mg-intro-step p {
+            margin-top: 0.3rem;
+            font-size: 0.76rem;
+            line-height: 1.5;
+            color: var(--theme-text-muted, #94a3b8);
+        }
+        .mg-intro-go {
+            margin-top: 1.9rem;
+            border: 0;
+            cursor: pointer;
+            font: inherit;
+            font-size: 0.85rem;
+            padding: 0.65rem 1.4rem;
+            transition: transform 0.25s cubic-bezier(0.34, 1.45, 0.64, 1);
+        }
+        .mg-intro-go:hover, .mg-intro-go:focus-visible { outline: none; transform: scale(1.05); }
 
         #minigames-status { color: var(--theme-text-muted, #94a3b8); }
 
@@ -286,6 +353,7 @@
             .minigame-card.is-lifted .minigame-play { transform: none; }
             .minigame-card.is-entering { animation: none; }
             .mg-bg-layer { transition: none; }
+            .mg-intro { animation: none; }
         }
 </style>
 
@@ -295,7 +363,37 @@
         <div class="mg-bg-dim" aria-hidden="true"></div>
         <main class="flex-1 w-full max-w-7xl mx-auto px-6 pt-0 pb-28 flex flex-col relative z-10 gap-6">
             <div style="padding-top: 2.5rem;">
-                <div id="minigames-grid"></div>
+                <section id="mg-intro" class="mg-intro" aria-labelledby="mg-intro-title" hidden>
+                    <p class="mg-intro-kicker">usertypo_ minigames</p>
+                    <h1 id="mg-intro-title" class="mg-intro-title">Making typing fun again.</h1>
+                    <p class="mg-intro-lead">
+                        We built these games because we love to type. Typing tests are great for
+                        measuring speed, but taking the same test over and over gets old, so we went
+                        looking for a way to make learning to type fun and engaging. The answer was games.
+                    </p>
+                    <div class="mg-intro-steps">
+                        <div class="mg-intro-step">
+                            <span class="material-symbols-outlined" aria-hidden="true">trending_up</span>
+                            <b>Five levels</b>
+                            <p>Five games, one per level. Level 1 starts at 20 WPM and every level asks for a little more, up to 60 WPM at level 5.</p>
+                        </div>
+                        <div class="mg-intro-step">
+                            <span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>
+                            <b>Bots that keep up</b>
+                            <p>The games get harder as you progress: the bots get better and better, so there is always a rival just ahead of you.</p>
+                        </div>
+                        <div class="mg-intro-step">
+                            <span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>
+                            <b>Coins as you play</b>
+                            <p>Every game pays coins. Spend them on new fighters in Type Fighter, each with their own moves.</p>
+                        </div>
+                    </div>
+                    <p class="mg-intro-lead">You will never get bored: there is always a next level, and a faster you, waiting.</p>
+                    <button type="button" id="mg-intro-go" class="minigame-play mg-intro-go">
+                        Explore the games<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                    </button>
+                </section>
+                <div id="minigames-grid" hidden></div>
                 <p id="minigames-status" class="p-8 text-center text-sm hidden" aria-live="polite"></p>
             </div>
         </main>
@@ -312,21 +410,21 @@ window.__spaPageInit = function () {
     // The catalog is static data only. Each game is its own route
     // (/minigames/<slug>); the router loads that game's code only when it is
     // opened (ensureRouteScripts in js/router.js), never with the site.
-    // Listed in unlock order (js/minigame-unlocks.js).
+    // Listed as levels 1 to 5, each with the speed it asks for.
     var GAMES = [
-        { slug: 'tile-type', name: 'Tile Type', icon: 'keyboard',
+        { slug: 'tile-type', level: 1, wpm: 20, name: 'Tile Type', icon: 'keyboard',
           desc: 'Type the falling tiles before they reach the bottom.',
           players: '1', modes: 'Solo' },
-        { slug: 'type-bomb', name: 'Type Bomb', icon: 'local_fire_department',
+        { slug: 'type-bomb', level: 2, wpm: 30, name: 'Type Bomb', icon: 'local_fire_department',
           desc: 'Type the word to pass the bomb before it goes off.',
           players: '2', modes: 'Bot · 2P' },
-        { slug: 'tug-of-type', name: 'Tug of Type', icon: 'group',
+        { slug: 'tug-of-type', level: 3, wpm: 40, name: 'Tug of Type', icon: 'group',
           desc: 'Out-type your rival to pull the rope to your side.',
           players: '2', modes: 'Bot · 2P' },
-        { slug: 'type-shooter', name: 'Type Shooter', icon: 'track_changes',
+        { slug: 'type-shooter', level: 4, wpm: 50, name: 'Type Shooter', icon: 'track_changes',
           desc: 'Type words to fire and blast what comes at you.',
           players: '1–2', modes: 'Solo · 2P' },
-        { slug: 'type-fighter', name: 'Type Fighter', icon: 'swords',
+        { slug: 'type-fighter', level: 5, wpm: 60, name: 'Type Fighter', icon: 'swords',
           desc: 'Land hits by typing faster than your opponent.',
           players: '1–2', modes: 'Solo · 2P' },
     ];
@@ -350,14 +448,6 @@ window.__spaPageInit = function () {
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    function unlocked(game) {
-        var u = window.usertypoMinigameUnlocks;
-        return !u || u.isUnlocked(game.slug);
-    }
-    function lockHint(game) {
-        var u = window.usertypoMinigameUnlocks;
-        return u ? u.hint(game.slug) : '';
-    }
     function gameBySlug(slug) {
         for (var i = 0; i < GAMES.length; i++) if (GAMES[i].slug === slug) return GAMES[i];
         return null;
@@ -365,17 +455,11 @@ window.__spaPageInit = function () {
 
     // ── The cards ──
     function cardHtml(game, index) {
-        var locked = !unlocked(game);
         var delay = firstRender ? ' style="animation-delay:' + (index * 60) + 'ms"' : '';
-        var cls = 'minigame-card' + (firstRender ? ' is-entering' : '') + (locked ? ' is-locked' : '');
-        var open = locked
-            ? '<div class="' + cls + '"' + delay + ' data-slug="' + esc(game.slug) + '" aria-disabled="true">'
-            : '<a data-spa-link class="' + cls + '"' + delay + ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">';
-        var action = locked
-            ? '<span class="minigame-lock" role="img" aria-label="Locked"><span class="material-symbols-outlined" aria-hidden="true">lock</span></span>' +
-              '<div class="minigame-lock-hint">' + esc(lockHint(game)) + '</div>'
-            : '<span class="minigame-play"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>Play</span>';
-        return open +
+        var cls = 'minigame-card' + (firstRender ? ' is-entering' : '');
+        return '<a data-spa-link class="' + cls + '"' + delay + ' href="/minigames/' + esc(game.slug) + '" data-slug="' + esc(game.slug) + '">' +
+            '<div class="minigame-level"><span class="minigame-level-num">Level ' + game.level + '</span>' +
+                '<span class="minigame-level-wpm">' + game.wpm + ' WPM</span></div>' +
             '<div class="minigame-thumb" aria-hidden="true" data-preview="' + esc(game.slug) + '">' +
                 '<span class="material-symbols-outlined">' + esc(game.icon) + '</span>' +
                 '<span class="minigame-thumb-tag">Preview soon</span>' +
@@ -389,8 +473,8 @@ window.__spaPageInit = function () {
                 '<div class="minigame-stat"><span class="minigame-stat-value">' + esc(game.modes) + '</span>' +
                     '<span class="minigame-stat-label">Modes</span></div>' +
             '</div>' +
-            action +
-        (locked ? '</div>' : '</a>');
+            '<span class="minigame-play"><span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>Play</span>' +
+        '</a>';
     }
 
     function render() {
@@ -504,7 +588,7 @@ window.__spaPageInit = function () {
         scheduleCycle();
     }
 
-    // ── Hover intent (same behaviour as Community), locked cards included ──
+    // ── Hover intent (same behaviour as Community) ──
     var hoverTimer = null;
     var scrollTimer = null;
     var hovered = null;
@@ -570,7 +654,27 @@ window.__spaPageInit = function () {
         setHoverBg('');
     }, { signal: signal });
 
-    render();
+    // ── Intro first; the cards once "Explore the games" is clicked (once per visit) ──
+    var INTRO_KEY = 'usertypo:mg-intro-seen';
+    var intro = document.getElementById('mg-intro');
+    function introSeen() {
+        try { return sessionStorage.getItem(INTRO_KEY) === '1'; } catch (e) { return false; }
+    }
+    function showGames() {
+        if (intro) intro.hidden = true;
+        grid.hidden = false;
+        render();
+    }
+    if (intro && !introSeen()) {
+        intro.hidden = false;
+        document.getElementById('mg-intro-go').addEventListener('click', function () {
+            try { sessionStorage.setItem(INTRO_KEY, '1'); } catch (e) { /* ignore */ }
+            showGames();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }, { signal: signal });
+    } else {
+        showGames();
+    }
     showBg(cycle[0]);
     scheduleCycle();
 
