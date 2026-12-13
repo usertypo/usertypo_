@@ -354,9 +354,14 @@ is the site's own, built like Tug of Type.
   overhead; 3: launcher, aerial slam, overhead), played 1.3x slower than the
   original (`TEMPO`); the one hit guards and is pushed back further by bigger
   attacks. The HP bar drops when the weapon connects; screen shake, a flash and
-  phone vibration grow with the attack (`screenFx`). EX: the attacker lunges,
-  the screen goes black for about 0.5 s, and fades back in on the rival lying
-  on the ground; they get up and the next word shows.
+  phone vibration grow with the attack (`screenFx`). EX: the attacker lunges
+  and connects with a white flash; the rival lies on the ground, gets up, and
+  the next word shows.
+- Sounds (`sfx` in `game.js`): swing whooshes, guard impacts (bigger with the
+  attack), the EX wind-up and boom, the EX-ready chime and falls, all made with
+  Web Audio when they play (no audio files, nothing to load). The context starts
+  on the click that opens the match. They follow the site's click-sound switch
+  and volume, like the other minigames.
 - During a fight the site header and the page's title row are hidden (Esc
   leaves the match), and the scene's camera is zoomed 1.3x (`ZOOM`,
   `FOCUS_Y`) so the fighters show bigger; the stage background follows.

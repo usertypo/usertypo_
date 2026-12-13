@@ -11,8 +11,9 @@
  * 3+ tier 3 (TIER_DAMAGE / _XP / _COINS); the attacker swings a move of that
  * size, the one hit guards and is pushed back, and the screen shakes / flashes
  * / buzzes more for bigger ones (screenFx). 20 correct letters fill the EX
- * meter; Enter: the attacker lunges, the screen goes black, it fades back in
- * on the rival lying on the ground, they get up and a new word starts.
+ * meter; Enter: the attacker lunges and connects with a white flash, the
+ * rival lies on the ground, gets up, and a new word starts. Sounds (sfx) are
+ * made with Web Audio on the spot (no files), so they add no delay.
  * 100 HP, 60-second rounds, best of 3.
  *
  * Picking: Play a bot or 2-player opens the fighter picker (the bot gets a
@@ -52,7 +53,7 @@
     var SCRIPT_MATCH = 'type-fighter/game.js';
     var STORE_KEY = 'usertypo_mg_type_fighter';
     var ART = '/minigames/type-fighter-game/';
-    var ARENA_SRC = ART + 'arena.js?v=4';
+    var ARENA_SRC = ART + 'arena.js?v=5';
     var STAGE_SRC = ART + 'assets/stages/sunset-temple.webp';
     var STAGE_W = 1672, STAGE_H = 941;
     var SCENE_W = 960, SCENE_H = 480, FLOOR_Y = 410;   // the arena (games/type-fighter/shared/fighter-geometry.ts)
@@ -64,7 +65,7 @@
     var NEXT_MS = 250;
     var EX_MAX = 20;          // correct letters that fill the EX meter
     var EX_DAMAGE = 15;
-    var EX_MS = 1900;         // the EX plays this long (blackout, knockdown, get up); then the next word
+    var EX_MS = 1900;         // the EX plays this long (flash, knockdown, get up); then the next word
     var EX_XP = 12, EX_COINS = 5;
     // Attacks: whoever is ahead in the word attacks every 2nd / 3rd letter typed
     // while ahead (and when they finish it first). Size (tier) = letters ahead, 1-3.
@@ -82,7 +83,7 @@
     // scene centred on (480, FOCUS_Y) so the floor stays in view.
     var ZOOM = 1.3, FOCUS_Y = 256;
     var FLOOR_FRAC = (FLOOR_Y - (FOCUS_Y - SCENE_H / ZOOM / 2)) / (SCENE_H / ZOOM);   // the floor, 0-1 down the canvas
-    var EX_BLACK_AT = 240, EX_DOWN_AT = 400, EX_LIGHT_AT = 760, EX_DOWN_MS = 1100;
+    var EX_HIT_AT = 260, EX_DOWN_MS = 1150;   // the EX lunge connects at EX_HIT_AT; the rival stays down EX_DOWN_MS
     var SWING_MAX_MS = 2600;  // a swing that never connects (scene missing, EX) shows its damage anyway
     var TAB_HINT = 'Tab · start the word again · Esc · leave the match';
     var BOT_NAMES = ['TypeBot', 'KeyClaw', 'NeonType', 'SwiftKeys', 'PixelPace', 'IronKeys'];
@@ -210,11 +211,8 @@
 .tf-banner b.is-ex { color: #ffd166; font-size: clamp(1.6rem, 6vh, 3.6rem); }
 @keyframes tfPop { from { transform: scale(1.35); opacity: 0.3; } to { transform: scale(1); opacity: 1; } }
 .tf-banner b.is-pop { animation: tfPop 0.32s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
-.tf-black { position: fixed; inset: 0; z-index: 60; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.14s ease-in; }
-.tf-black.is-on { opacity: 1; }
-.tf-black.is-out { transition: opacity 0.38s ease-out; }
 .tf-flash { position: fixed; inset: 0; z-index: 59; pointer-events: none; opacity: 0;
-    background: radial-gradient(circle at 50% 60%, rgba(255, 255, 255, 0.95), rgba(255, 240, 210, 0.35) 55%, rgba(255, 255, 255, 0) 80%); }
+    background: radial-gradient(circle at 50% 60%, #fff, rgba(255, 248, 235, 0.92) 60%, rgba(255, 255, 255, 0.8)); }
 .tf-gain { position: absolute; z-index: 3; pointer-events: none; white-space: nowrap; transform: translate(-50%, 0);
     display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; font-weight: 800; color: #fff;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6); animation: tfGain 1.1s ease-out both; }
@@ -450,7 +448,7 @@
 </div>
 <div id="tf-stats" class="tf-view tf-stats" hidden aria-live="polite"></div>
 <div id="tf-flash" class="tf-flash" aria-hidden="true"></div>
-<div id="tf-black" class="tf-black" aria-hidden="true"></div>
+
 <div id="tf-pick-wrap" class="tf-box-wrap" hidden>
     <div class="tf-box tf-pick-box" role="dialog" aria-modal="true" aria-labelledby="tf-pick-title">
         <div class="tf-box-head">
@@ -552,7 +550,7 @@
         if (!audio) {
             var AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return false;
-            audio = new AC();
+            try { audio = new AC({ latencyHint: 'interactive' }); } catch (e) { audio = new AC(); }
             master = audio.createGain();
             var comp = audio.createDynamicsCompressor();
             comp.threshold.value = -14;
@@ -599,19 +597,68 @@
     function soundKey(k) { if (typeof window.playKeystrokeSound === 'function') window.playKeystrokeSound(k); }
     function soundMiss(k) { if (typeof window.playErrorSound === 'function') window.playErrorSound(k); }
     function soundBeep(hi) { tone('square', hi ? 880 : 440, hi ? 880 : 440, hi ? 0.32 : 0.14, 0.07); }
-    // The original game's hit sounds (games/type-fighter/src/audio.ts), one voice per move.
-    var HIT_VOICE = {
-        jab: [180, 55, 0.09], thrust: [360, 70, 0.15], sweep: [250, 45, 0.22],
-        overhead: [110, 28, 0.25], launcher: [160, 740, 0.28], finisher: [480, 38, 0.42],
-    };
-    function soundHit(move) {
-        var v = HIT_VOICE[move] || HIT_VOICE.jab;
-        var layers = move === 'finisher' ? 3 : move === 'launcher' ? 2 : 1;
-        var type = move === 'sweep' || move === 'finisher' ? 'sawtooth' : move === 'launcher' ? 'triangle' : 'square';
-        for (var i = 0; i < layers; i++) tone(type, v[0] * (1 + i * 0.35), v[1], v[2], 0.07 / layers, i * 0.045);
-        if (move !== 'jab') thud(move === 'finisher' ? 0.5 : 0.25);
+    // ── Fight sounds: all made on the spot with Web Audio (no files to download or
+    // decode), started at audio.currentTime, so they play within the device's
+    // output latency (a few ms). The context is started on the click that opens
+    // the match (warmAudio), never during a keystroke. Each sound is a handful of
+    // nodes that free themselves; at most MAX_VOICES play at once, extras are dropped.
+    var MAX_VOICES = 14, voices = 0;
+    function voice(ms) { voices++; setTimeout(function () { voices = Math.max(0, voices - 1); }, ms); return voices <= MAX_VOICES; }
+    function warmAudio() { if (ensureAudio()) { var g = audio.createGain(); g.gain.value = 0; g.connect(master); var o = audio.createOscillator(); o.connect(g); o.start(); o.stop(audio.currentTime + 0.01); } }
+    // Filtered noise: whooshes (band-pass sweeps), crashes and cracks.
+    function noiseHit(o) {
+        if (!ensureAudio() || !voice((o.dur + 0.05) * 1000)) return;
+        var t = audio.currentTime + (o.delay || 0);
+        var src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+        src.buffer = noise;
+        src.playbackRate.value = o.rate || 1;
+        f.type = o.type || 'bandpass';
+        f.Q.value = o.q || 1;
+        f.frequency.setValueAtTime(o.f0, t);
+        f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(o.gain, t + (o.attack || 0.004));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
+        src.connect(f); f.connect(g); g.connect(master);
+        src.start(t, Math.random() * 0.1);
+        src.stop(t + o.dur + 0.02);
     }
-    function soundKo() { thud(0.6); tone('sawtooth', 220, 55, 0.5, 0.06); }
+    // A pitched body: a thump (sine dropping), or a metallic ring (two detuned partials).
+    function body(type, f0, f1, dur, gain, delay) {
+        if (!ensureAudio() || !voice((dur + 0.05) * 1000)) return;
+        tone(type, f0, f1, dur, gain, delay);
+    }
+    var sfx = {
+        // The weapon swings: a whoosh, longer and lower for bigger attacks.
+        swing: function (tier) {
+            var d = [0, 0.16, 0.22, 0.3][tier] || 0.16;
+            noiseHit({ f0: 500 + tier * 150, f1: 2600 - tier * 300, dur: d, gain: 0.22 + tier * 0.06, q: 1.4, attack: d * 0.45 });
+        },
+        // The weapon meets a guard: a crack, a thump, and steel ringing on the bigger ones.
+        impact: function (tier) {
+            tier = clamp(tier | 0, 1, 3);
+            noiseHit({ f0: 3200, f1: 900, dur: 0.06 + tier * 0.02, gain: 0.35 + tier * 0.1, q: 0.8, type: 'highpass' });
+            body('sine', 150 - tier * 20, 45, 0.12 + tier * 0.06, 0.18 + tier * 0.08);
+            if (tier >= 2) { body('triangle', 1180, 1100, 0.14 + tier * 0.05, 0.04); body('triangle', 1770, 1650, 0.1 + tier * 0.04, 0.025); }
+            if (tier >= 3) noiseHit({ f0: 1400, f1: 120, dur: 0.32, gain: 0.3, type: 'lowpass', q: 0.7 });
+        },
+        // Enter: the EX winds up (a rising sweep), then lands as a boom with a crash.
+        exCharge: function () {
+            body('sawtooth', 110, 880, 0.24, 0.05);
+            noiseHit({ f0: 300, f1: 4000, dur: 0.26, gain: 0.3, q: 2, attack: 0.2 });
+        },
+        exHit: function () {
+            body('sine', 95, 32, 0.6, 0.55);
+            body('square', 140, 40, 0.3, 0.05);
+            noiseHit({ f0: 5000, f1: 200, dur: 0.55, gain: 0.55, type: 'lowpass', q: 0.6 });
+            body('triangle', 1320, 1240, 0.45, 0.05, 0.01);
+        },
+        // The EX meter just filled: a short rising chime.
+        exReady: function () { body('triangle', 880, 880, 0.09, 0.05); body('triangle', 1320, 1320, 0.16, 0.05, 0.08); },
+        // Body falls to the ground (EX knockdown, KO).
+        fall: function () { noiseHit({ f0: 700, f1: 90, dur: 0.3, gain: 0.4, type: 'lowpass', q: 0.8 }); body('sine', 80, 40, 0.25, 0.3); },
+    };
+    function soundKo() { thud(0.6); tone('sawtooth', 220, 55, 0.5, 0.06); sfx.fall(); }
     function soundWin(won) {
         var notes = won ? [523, 659, 784, 1046] : [392, 330, 262];
         notes.forEach(function (f, i) { tone('square', f, f, 0.16, 0.06, i * 0.12); });
@@ -810,6 +857,11 @@
             if (el.names[s].innerHTML !== nameHtml) el.names[s].innerHTML = nameHtml;
             el.hp[s].style.width = (shownHp(p) / HP * 100) + '%';
             el.ex[s].style.width = (m.meter[p] / EX_MAX * 100) + '%';
+            if (s === 0) {
+                var exFull = m.meter[p] >= EX_MAX;
+                if (exFull && !m.exChimed && state === 'run') sfx.exReady();
+                m.exChimed = exFull;
+            }
             el.exBars[s].classList.toggle('is-full', m.meter[p] >= EX_MAX);
             var pips = el.pips[s].children;
             for (var k = 0; k < pips.length; k++) pips[k].classList.toggle('is-on', k < m.rounds[p]);
@@ -929,7 +981,7 @@
                 },
                 onAnchors: function (x) { anchors = x; },
                 tempo: TEMPO, zoom: ZOOM, focusY: FOCUS_Y,
-                onImpact: function (move, main, side, dmg, tier) { if (main) { soundHit(move); landed(side, tier || 1); } },
+                onImpact: function (move, main, side, dmg, tier) { if (main) { sfx.impact(tier || 1); landed(side, tier || 1); } },
             });
         }).catch(function (err) {
             console.warn('[type-fighter] scene', err);
@@ -1047,6 +1099,7 @@
             cps: loadWpm() * 5 / 60, cpsW: 0.6, wordAt: 0,
         };
         correctKeys = 0; wrongKeys = 0; playMs = 0;
+        warmAudio();      // started here (a click), so the first hit plays at once
         state = 'count';
         banner.key = '';
         show('game');
@@ -1089,7 +1142,6 @@
         m.lastCount = -1;
         m.flying = [];
         m.ko = null;
-        if (el) { el.black.classList.remove('is-on', 'is-out'); }
         state = 'count';
         banner.key = '';
         if (arena) arena.reset();
@@ -1421,8 +1473,9 @@
         var shot = { p: p, dmg: dmg, tier: tier, at: performance.now() };
         m.flying.push(shot);
         if (p === m.me) payout(TIER_XP[tier], TIER_COINS[tier], tier);
+        sfx.swing(tier);
         if (arena && arenaReady) arena.swing(sideOf(p), dmg, tier);
-        else { landShot(shot); screenFx(tier); }
+        else { landShot(shot); sfx.impact(tier); screenFx(tier); }
     }
     function landShot(shot) {
         var m = match, i = m ? m.flying.indexOf(shot) : -1;
@@ -1461,7 +1514,7 @@
         later(function () { if (pop.parentNode) pop.parentNode.removeChild(pop); }, 1150);
     }
     // Screen effects, bigger with the attack: shake, a flash, a zoom punch, a buzz on phones. 4 = EX.
-    var FX_SHAKE = [0, 3, 6, 11, 18], FX_MS = [0, 160, 230, 330, 520], FX_FLASH = [0, 0, 0.12, 0.28, 0.6];
+    var FX_SHAKE = [0, 3, 6, 11, 18], FX_MS = [0, 160, 230, 330, 520], FX_FLASH = [0, 0, 0.12, 0.28, 0.95];
     function screenFx(tier) {
         if (!el) return;
         var t = clamp(tier | 0, 1, 4);
@@ -1477,17 +1530,21 @@
             if (el.bg.animate) el.bg.animate(frames.map(function (f) { return { transform: f.transform + ' scale(1.04)' }; }), { duration: ms, easing: 'linear' });
             if (t >= 3 && el.field.animate) el.field.animate([{ transform: 'scale(1)' }, { transform: 'scale(' + (t === 4 ? 1.05 : 1.025) + ')' }, { transform: 'scale(1)' }], { duration: ms + 80, easing: 'ease-out' });
         }
-        if (FX_FLASH[t] && el.flash.animate) el.flash.animate([{ opacity: FX_FLASH[t] }, { opacity: 0 }], { duration: ms + 120, easing: 'ease-out' });
+        if (FX_FLASH[t] && el.flash.animate) {
+            // The EX whites the screen out for a moment, then fades; smaller hits just blink.
+            el.flash.animate(t === 4 ? [{ opacity: 0.95 }, { opacity: 0.95, offset: 0.25 }, { opacity: 0 }] : [{ opacity: FX_FLASH[t] }, { opacity: 0 }],
+                { duration: t === 4 ? 620 : ms + 120, easing: 'ease-out' });
+        }
         if (t >= 2 && navigator.vibrate) { try { navigator.vibrate(t === 4 ? [60, 40, 90] : t === 3 ? 45 : 20); } catch (e) { /* ignore */ } }
     }
-    // The EX: the attacker lunges in, the screen goes black, and fades back in on the
-    // rival lying on the ground; they get up and the next word (newIdx) shows after waitMs.
+    // The EX: the attacker lunges in and connects with a white flash; the rival
+    // lies on the ground, gets up, and the next word (newIdx) shows after waitMs.
     function onEx(p, dmg, newIdx, waitMs) {
         var m = match, side = sideOf(p);
         clock = performance.now();
         var t0 = clock;
         m.exUntil = t0 + waitMs;
-        m.exFxEnd = t0 + EX_LIGHT_AT + 300;
+        m.exFxEnd = t0 + EX_HIT_AT + 400;
         m.exBy = p;
         m.idx = newIdx;
         m.prog = [0, 0];
@@ -1503,23 +1560,17 @@
         setHint('');
         renderTyping();
         renderHud();
-        tone('sawtooth', 120, 900, 0.22, 0.05);
+        sfx.exCharge();
         if (arena && arenaReady) arena.exStrike(side);
-        later(function () { if (match === m && el) { el.black.classList.remove('is-out'); el.black.classList.add('is-on'); } }, EX_BLACK_AT);
         later(function () {
             if (match !== m) return;
             if (arena && arenaReady) arena.exDown(1 - side, dmg, EX_DOWN_MS);
             landShot(shot);
-            soundHit('finisher');
-            soundKo();
-        }, EX_DOWN_AT);
-        later(function () {
-            if (match !== m || !el) return;
-            el.black.classList.add('is-out');
-            el.black.classList.remove('is-on');
-            setBanner('', '', '');
+            sfx.exHit();
+            later(sfx.fall, 140);
             screenFx(4);
-        }, EX_LIGHT_AT);
+        }, EX_HIT_AT);
+        later(function () { if (match === m) setBanner('', '', ''); }, EX_HIT_AT + 500);
     }
     function onKo(round, winner, reason, nextIn, idx) {
         var m = match;
@@ -2083,7 +2134,7 @@
             ex: [q('tf-ex-0'), q('tf-ex-1')], exBars: [q('tf-exbar-0'), q('tf-exbar-1')], wpm: [q('tf-wpm-0'), q('tf-wpm-1')],
             back: q('tf-back'), backLabel: q('tf-back-label'),
             mine: q('tf-mine'), mineWord: q('tf-mine-word'),
-            caret: q('caret'), ghost: q('bot-caret'), flash: q('tf-flash'), black: q('tf-black'),
+            caret: q('caret'), ghost: q('bot-caret'), flash: q('tf-flash'),
         };
         fontStack = getComputedStyle(root).fontFamily || 'monospace';
         picked = savedFighter();

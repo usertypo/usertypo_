@@ -1418,7 +1418,7 @@
         var koAt = 0, lastMove = '';
         var shake = { amp: 0, at: 0, ms: 1 }, flash = { a: 0, at: 0, ms: 1 };
         var ex = null;                            // the EX playing: { by, at, landed }
-        var EX_BLACK = 200, EX_DOWN = 340, EX_LIGHT = 760, EX_END = 1700;
+        var EX_DOWN = 300, EX_END = 1700;   // the EX lunge connects (white flash) at EX_DOWN
 
         function layout(w, h, info) {
             W = w; H = h;
@@ -1584,7 +1584,7 @@
                     var qd = f.queued; f.queued = null; startMove(j, qd.tier, qd.dmg, now);
                 } else if (t > steps[steps.length - 1][0] + 90) f.move = null;
             }
-            // The EX: lunge, blackout, the rival on the ground, then a new word.
+            // The EX: lunge, a white flash, the rival on the ground, then a new word.
             if (ex) {
                 var et = now - ex.at, tgt = fighters[1 - ex.by];
                 if (!ex.landed && et >= EX_DOWN) {
@@ -1592,10 +1592,10 @@
                     var dmg = Math.min(FT_EX_DAMAGE, reel ? tgt.hp : Math.max(0, tgt.hp - 1));
                     tgt.hp = Math.max(0, tgt.hp - dmg);
                     tgt.react = { kind: tgt.hp <= 0 ? 'ko' : 'ex', at: now };
-                    pops.push({ x: tgt.base - fighters[ex.by].dir * 40, y: -150, text: '−' + dmg, side: ex.by, at: now + EX_LIGHT - EX_DOWN, size: 4 });
-                    if (tgt.hp <= 0) koAt = now + EX_LIGHT - EX_DOWN;
+                    pops.push({ x: tgt.base - fighters[ex.by].dir * 40, y: -150, text: '−' + dmg, side: ex.by, at: now, size: 4 });
+                    if (tgt.hp <= 0) koAt = now + 300;
+                    bump(12 * dpr, 520, 0.9, now);
                 }
-                if (!ex.shook && et >= EX_LIGHT) { ex.shook = true; bump(12 * dpr, 520, 0.55, now); }
                 if (et >= EX_END) { ex = null; if (!koAt) newWord(now); }
             }
             if (koAt) {
@@ -1754,14 +1754,9 @@
             }
             g.globalAlpha = 1;
             g.restore();
-            // A flash on big hits, the EX blackout over everything.
+            // A white flash on big hits and the EX.
             var fa = flash.a * Math.max(0, 1 - (now - flash.at) / flash.ms);
             if (fa > 0.01) { g.fillStyle = css(WHITE, fa); g.fillRect(0, 0, W, H); }
-            if (ex) {
-                var et = now - ex.at;
-                var black = et < EX_BLACK ? 0 : et < EX_BLACK + 120 ? (et - EX_BLACK) / 120 : et < EX_LIGHT ? 1 : Math.max(0, 1 - (et - EX_LIGHT) / 320);
-                if (black > 0) { g.fillStyle = css(BLACK, black); g.fillRect(0, 0, W, H); }
-            }
             if (koAt && now - koAt > 250) {
                 var ka = clamp((now - koAt - 250) / 250, 0, 1);
                 g.font = '800 ' + Math.round(clamp(H / 6, 18 * dpr, 110 * dpr) * (1.3 - 0.3 * easeOut(ka))) + 'px ' + font;

@@ -502,6 +502,8 @@ export class ArenaScene extends Phaser.Scene {
     const strikePose = MALE_ATTACK_PROFILES[this.fighters[side]]?.strike ?? "attack";
     this.busy[side] = true;
     this.motionKinds[side] = "attack";
+    // The stale-motion check in update() must not stand it back up mid-lunge.
+    this.motionEnds[side] = this.time.now + 900;
     this.pose(side, "windup");
     this.tweens.add({ targets: actor, x: this.bases[side] - dir * 18, duration: 110 });
     this.later(side, 130, token, () => {
@@ -525,6 +527,9 @@ export class ArenaScene extends Phaser.Scene {
     this.busy = [true, true];
     this.motionKinds[side] = "knockdown";
     this.motionKinds[a] = "attack";
+    // Their real ends, so update()'s stale-motion check leaves the rival on the ground.
+    this.motionEnds[side] = this.time.now + holdMs + 260;
+    this.motionEnds[a] = this.time.now + 640;
     // The attacker stands over the rival, who lies on the ground.
     this.pose(a, "guard");
     attacker.setPosition(this.bases[a] + dir * 40, GROUND_Y).setAlpha(1).clearTint();
