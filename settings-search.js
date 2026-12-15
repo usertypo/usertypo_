@@ -1449,7 +1449,6 @@
         else if (!isBlockedByOtherModal()) openOverlay();
     }
 
-    const QUICK_ACTIONS_ESC_OFF = true;   // TEMPORARY (minigames-only launch)
     document.addEventListener('keydown', (e) => {
         if (isOpen) {
             if (e.key === 'Escape') {
@@ -1485,8 +1484,6 @@
         }
 
         if (e.key !== 'Escape') return;
-        // TEMPORARY (minigames-only launch): Esc does not open quick actions.
-        if (QUICK_ACTIONS_ESC_OFF) return;
 
         const active = document.activeElement;
         const tag = active?.tagName;
