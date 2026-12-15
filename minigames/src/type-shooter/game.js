@@ -796,7 +796,9 @@
         return (s && s.soundscape) || {};
     }
     function ensureAudio() {
-        if (!soundscape().clickSounds) return false;
+        // Minigame sounds are on by default and don't wait for the click-sounds unlock
+        // (level-locked on the rest of the site); only the site-wide mute stops them.
+        if (soundscape().muted) return false;
         if (!audio) {
             var AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return false;
@@ -1317,8 +1319,6 @@
             level = newLevel;
             ensureLists();
             banner('Level ' + level + ' · faster' + (unlockedLists() > listsBefore ? ' · new words' : '') + '!');
-            // TEMPORARY (js/minigame-unlocks.js): reaching level 7 means level 6 is done.
-            if (level >= 7 && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'level-6');
         }
         renderHud();
     }

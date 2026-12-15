@@ -191,7 +191,9 @@
         var s = window.usertypo_settings;
         return (s && s.soundscape) || {};
     }
-    function soundOn() { return !!soundscape().clickSounds; }
+    // Minigame sounds are on by default and don't wait for the click-sounds unlock
+    // (level-locked on the rest of the site); only the site-wide mute stops them.
+    function soundOn() { return !soundscape().muted; }
     function ensureAudio() {
         if (!soundOn()) return false;
         if (!audio) {
@@ -978,8 +980,6 @@
 
     // ── Results (in place of the game) ──
     function showStats(complete) {
-        // TEMPORARY (js/minigame-unlocks.js): a finished song unlocks Type Bomb.
-        if (complete && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'song-complete');
         if (!el || view !== 'game') return;
         var mins = Math.max(playMs / 1000, 1) / 60;
         var wpm = Math.round(correct / 5 / mins);

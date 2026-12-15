@@ -106,20 +106,20 @@ window.usertypoFirstBarVisit = (function () {
         }
         if (path === '/minigames/tile-type') {
             jobs.push(loadScriptOnce('minigames/src/tile-type/songs.js?v=5'));
-            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=12'));
+            jobs.push(loadScriptOnce('minigames/src/tile-type/game.js?v=13'));
         }
         if (path === '/minigames/type-shooter') {
             jobs.push(loadScriptOnce('minigames/src/type-shooter/maps.js?v=4'));
-            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=19'));
+            jobs.push(loadScriptOnce('minigames/src/type-shooter/game.js?v=20'));
         }
         if (path === '/minigames/tug-of-type') {
-            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=7'));
+            jobs.push(loadScriptOnce('minigames/src/tug-of-type/game.js?v=8'));
         }
         if (path === '/minigames/type-bomb') {
-            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=5'));
+            jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=6'));
         }
         if (path === '/minigames/type-fighter') {
-            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=6'));
+            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=7'));
         }
         return Promise.all(jobs);
     }
@@ -975,13 +975,6 @@ window.usertypoFirstBarVisit = (function () {
                 history.replaceState({ spa: true, path: '/', search: '' }, '', '/');
             }
             return loadRoute('/');
-        }
-
-        // TEMPORARY (js/minigame-unlocks.js): a locked game's page goes back to the hub.
-        var lockedTo = window.usertypoMinigameUnlocks && window.usertypoMinigameUnlocks.redirectFor(path);
-        if (lockedTo) {
-            history.replaceState({ spa: true, path: lockedTo, search: '' }, '', lockedTo);
-            return loadRoute(lockedTo);
         }
 
         isNavigating = true;

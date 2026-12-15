@@ -419,7 +419,9 @@
         return (s && s.soundscape) || {};
     }
     function ensureAudio() {
-        if (!soundscape().clickSounds) return false;
+        // Minigame sounds are on by default and don't wait for the click-sounds unlock
+        // (level-locked on the rest of the site); only the site-wide mute stops them.
+        if (soundscape().muted) return false;
         if (!audio) {
             var AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return false;
@@ -1456,8 +1458,6 @@
         if (!el || !match || view !== 'game') return;
         var m = match, me = m.me, r = m.result || {};
         var won = r.winner === me, draw = !(r.winner >= 0);
-        // TEMPORARY (js/minigame-unlocks.js): beating the bot unlocks the next game.
-        if (won && m.bot && window.usertypoMinigameUnlocks) window.usertypoMinigameUnlocks.record(GAME_ID, 'bot-win');
         var mins = Math.max(playMs / 1000, 1) / 60;
         var wpm = Math.round(correctKeys / 5 / mins);
         saveWpm(wpm, playMs);
