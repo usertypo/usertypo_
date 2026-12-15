@@ -2099,21 +2099,25 @@ html {
     }
 }
 
-/* Home Circular Friends / Multiplayer / Leaderboards Buttons */
+/* Home Circular Friends / Multiplayer / Leaderboards / Minigames / Community Buttons */
 /* Equal-width columns so the icon centres are equidistant regardless of label length */
 #home-multiplayer-wrap {
     margin-top: 1.75rem !important;
     padding-top: 0.25rem;
     display: grid;
-    grid-template-columns: repeat(3, 9rem);
+    grid-template-columns: repeat(5, 8.5rem);
     justify-content: center;
     justify-items: center;
 }
 
 /* Narrow screens: share the available width equally so the row never overflows */
-@media (max-width: 30rem) {
+@media (max-width: 46rem) {
     #home-multiplayer-wrap {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    #home-multiplayer-wrap .home-multiplayer-label {
+        font-size: 0.68rem;
+        letter-spacing: 0;
     }
 }
 
@@ -2123,8 +2127,8 @@ html {
 }
 
 .home-multiplayer-btn {
-    width: 2.85rem;
-    height: 2.85rem;
+    width: 3.4rem;
+    height: 3.4rem;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2154,13 +2158,13 @@ html {
 }
 
 .home-multiplayer-btn .material-symbols-outlined {
-    font-size: 1.4rem;
+    font-size: 1.7rem;
     line-height: 1;
 }
 
 .home-multiplayer-label {
     display: inline-block;
-    font-size: 0.82rem;
+    font-size: 0.92rem;
     font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
     font-weight: 600;
     letter-spacing: 0.05em;

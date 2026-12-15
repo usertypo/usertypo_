@@ -2264,18 +2264,28 @@
                                                             class="material-symbols-outlined text-[0.746rem]">info</span>
                                                         How it works
                                                     </div>
-                                                    Sets a background image for the selected theme. Each theme
-                                                    keeps its own background, so switching themes swaps it too.
+                                                    Sets a background image. The default wallpaper stays when you
+                                                    switch built-in themes; a theme can also get its own. Remove
+                                                    takes it off every theme.
                                                 </div>
                                             </div>
                                         </div>
-                                        <button type="button"
-                                            data-theme-bg-trigger="active"
-                                            class="theme-bg-trigger-btn w-full flex items-center justify-center gap-2 px-4 py-2.5 mt-1 rounded-xl bg-surface/60 hover:bg-surface text-slate-200 border border-white/10 text-xs font-bold tracking-wide transition-colors"
-                                            onclick="if(window.usertypoThemeBgEditor)window.usertypoThemeBgEditor.open('active')">
-                                            <span class="material-symbols-outlined text-[1rem]">wallpaper</span>
-                                            <span data-theme-bg-label>Set background image</span>
-                                        </button>
+                                        <div class="flex items-stretch gap-2 mt-1">
+                                            <button type="button"
+                                                data-theme-bg-trigger="active"
+                                                class="theme-bg-trigger-btn flex-1 min-w-0 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface/60 hover:bg-surface text-slate-200 border border-white/10 text-xs font-bold tracking-wide transition-colors"
+                                                onclick="if(window.usertypoThemeBgEditor)window.usertypoThemeBgEditor.open('active')">
+                                                <span class="material-symbols-outlined text-[1rem]">wallpaper</span>
+                                                <span data-theme-bg-label>Set background image</span>
+                                            </button>
+                                            <button type="button" data-theme-bg-remove="active" hidden style="display: none"
+                                                class="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface/60 hover:bg-surface text-slate-300 hover:text-red-300 border border-white/10 transition-colors text-sm font-semibold"
+                                                aria-label="Remove background image" title="Remove background image"
+                                                onclick="if(window.usertypoThemeBgEditor)window.usertypoThemeBgEditor.remove('active')">
+                                                <span class="material-symbols-outlined text-[1rem]">delete</span>
+                                                <span>Remove</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <!-- Glow Intensity (inline on Look & Feel, not a nested section) -->
                                     <div class="flex flex-col gap-2 relative" data-searchable="true"

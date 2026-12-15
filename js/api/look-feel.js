@@ -222,6 +222,7 @@
             customTheme: customTheme,
             customPresets: presets,
             themeBgImages: normalizeThemeBgImages(lf.themeBgImages, cloudSafeBgImage),
+            wallpaper: lf.wallpaper === undefined ? undefined : cloudSafeBgImage(normalizeBgImage(lf.wallpaper)),
         };
     }
 
@@ -245,6 +246,8 @@
             customTheme: normalizeCustomTheme(raw.customTheme),
             customPresets: normalizePresets(raw.customPresets),
             themeBgImages: themeBgImages,
+            // Older saves have no wallpaper field: keep the local one then.
+            wallpaper: Object.prototype.hasOwnProperty.call(raw, 'wallpaper') ? normalizeBgImage(raw.wallpaper) : undefined,
         };
     }
 
@@ -273,6 +276,7 @@
             settings.lookFeel.customTheme = payload.customTheme;
             settings.lookFeel.customPresets = payload.customPresets;
             settings.lookFeel.themeBgImages = payload.themeBgImages || {};
+            if (payload.wallpaper !== undefined) settings.lookFeel.wallpaper = payload.wallpaper;
             delete settings.lookFeel.bgImage;
             settings.lookFeel._lookFeelUpdatedAt = payload.updatedAt;
             saveLocalSettings(settings);

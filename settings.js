@@ -101,6 +101,16 @@ const DEFAULTS = {
         },
         customPresets: [],
         themeBgImages: {},
+        // The wallpaper every built-in theme shows unless it has its own
+        // (themeBgImages); null once the user removes it in Settings.
+        wallpaper: {
+            id: 'graphite-facets',
+            url: '/assets/theme-bgs/graphite-facets.jpg',
+            opacity: 0.75,
+            zoom: 1,
+            offsetX: 0.5,
+            offsetY: 0.5,
+        },
     },
     systemData: {
         saveTestStats: true,
@@ -448,6 +458,7 @@ function loadSettings() {
         }
         settings.lookFeel.glowIntensity = normalizeGlowIntensity(settings.lookFeel.glowIntensity);
         settings.lookFeel.themeBgImages = normalizeThemeBgImages(settings.lookFeel.themeBgImages);
+        settings.lookFeel.wallpaper = normalizeBgImageValue(settings.lookFeel.wallpaper);
         // Legacy single site-wide background → the built-in theme it was showing on.
         if (Object.prototype.hasOwnProperty.call(settings.lookFeel, 'bgImage')) {
             const legacy = normalizeBgImageValue(settings.lookFeel.bgImage);
@@ -1012,7 +1023,7 @@ function getThemeBgImage(settings, themeName) {
     const name = themeName || settings?.lookFeel?.colorTheme || getPreferredDefaultTheme();
     if (isCustomThemeName(name)) return null;
     const map = settings?.lookFeel?.themeBgImages;
-    return normalizeBgImageValue(map && map[name]);
+    return normalizeBgImageValue(map && map[name]) || normalizeBgImageValue(settings?.lookFeel?.wallpaper);
 }
 
 /** A built-in palette expressed as Custom Theme editor values. */
@@ -1061,7 +1072,11 @@ function setThemeBgImage(bgImage) {
     const map = normalizeThemeBgImages(settings.lookFeel.themeBgImages);
     const bg = normalizeBgImageValue(bgImage);
     if (bg) map[themeName] = bg;
-    else delete map[themeName];
+    else {
+        // Removing it in Settings also drops the shared wallpaper, so no theme shows it.
+        delete map[themeName];
+        settings.lookFeel.wallpaper = null;
+    }
     settings.lookFeel.themeBgImages = map;
     saveSettings(settings);
     applyThemeBackgroundImage(settings, themeName, resolveThemePalette(settings, themeName).bgMain);
@@ -1081,6 +1096,7 @@ function clearAccountLookFeel() {
     lf.customTheme = structuredClone(CUSTOM_THEME_DEFAULT);
     lf.customPresets = [];
     lf.themeBgImages = {};
+    lf.wallpaper = structuredClone(DEFAULTS.lookFeel.wallpaper);
     delete lf.bgImage;
     if (isCustomThemeName(lf.colorTheme)) lf.colorTheme = getPreferredDefaultTheme();
     lf._lookFeelUpdatedAt = 0;
@@ -5048,6 +5064,10 @@ function enforceUnlockedSettings(settings) {
                 changed = true;
             }
         });
+    }
+    if (lf.wallpaper && !u.isUnlocked('bgImage', bgImageUnlockId(lf.wallpaper))) {
+        lf.wallpaper = null;
+        changed = true;
     }
     if (lf.customTheme && lf.customTheme.bgImage && !u.isUnlocked('bgImage', bgImageUnlockId(lf.customTheme.bgImage))) {
         lf.customTheme.bgImage = null;

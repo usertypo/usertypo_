@@ -999,6 +999,19 @@
             if (label) label.textContent = has ? 'Edit background image' : 'Set background image';
             btn.classList.toggle('has-bg-image', has);
         });
+        document.querySelectorAll('[data-theme-bg-remove]').forEach(function (btn) {
+            var has = hasBgImage(btn.getAttribute('data-theme-bg-remove') || 'custom');
+            btn.hidden = !has;
+            btn.style.display = has ? '' : 'none';   // its flex class would beat [hidden]
+        });
+    }
+
+    /** Remove the background straight from Settings, without opening the editor. */
+    function removeFromSettings(hint) {
+        if (busy || mode === 'edit') return;
+        target = resolveTarget(hint || 'active');
+        if (!hasBgImage(target)) { syncSettingsButton(); return; }
+        onRemove();
     }
 
     /** @param {'custom'|'builtin'|'active'} [hint] which background to edit; 'active' follows the selected theme. */
@@ -1028,6 +1041,7 @@
             else closeModal();
         },
         syncButton: syncSettingsButton,
+        remove: removeFromSettings,
         normalizeBgImage: normalizeBgImage,
         DEFAULT_IMAGES: DEFAULT_IMAGES,
         hasBgImage: hasBgImage,

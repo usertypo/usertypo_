@@ -970,7 +970,7 @@
     var fx = { coins2: 0, xp2: 0, ammo: 0, frozen: 0 };   // my active effects: until (clock ms)
     var nextCubeAt = 0;     // solo: play time (ms) when the next cube may come
     var cubeSeq = 0;
-    var autoAt = 0, autoTyping = false;
+    var autoAt = 0, autoTyping = false, autoTarget = null;
     var joltAt = -1e9;      // when a crash knocked the cart
     var powerHtml = '';
     var duoGoal = 100;
@@ -3534,18 +3534,22 @@
             onPower([p, type, id]);
         }
     }
-    // Unlimited ammo: the cannon types for you, nearest shape first.
+    // Unlimited ammo: the cannon types for you, nearest shape first. It keeps its
+    // own word (autoTarget), so you can still type a word yourself, such as the
+    // one on a power-up cube; a word you are typing on a normal shape it finishes for you.
+    function autoOk(c, me) {
+        return !!c && c.st === 'live' && c.kind !== 'cube' && c.kind !== 'bomb' && shapes.indexOf(c) >= 0 && !(c.blocked && c.blocked[me]);
+    }
     function autoFire() {
         if (!(clock < fx.ammo) || clock < autoAt || clock < fx.frozen) return;
         autoAt = clock + AUTO_MS;
         var me = meIdx();
-        var s = target;
-        if (!s || s.st !== 'live' || s.kind === 'cube' || s.kind === 'bomb' || shapes.indexOf(s) < 0 || (s.blocked && s.blocked[me])) {
-            s = null;
+        var mine = target && target.st === 'live' && shapes.indexOf(target) >= 0 ? target : null;
+        var s = autoOk(mine, me) ? mine : (autoOk(autoTarget, me) ? autoTarget : null);
+        if (!s) {
             for (var i = 0; i < shapes.length; i++) {
                 var c = shapes[i];
-                if (c.st !== 'live' || c.kind === 'cube' || c.kind === 'bomb' || c.z >= VIEW_FAR || c.z <= IMPACT_Z) continue;
-                if (c.blocked && c.blocked[me]) continue;
+                if (c === mine || !autoOk(c, me) || c.z >= VIEW_FAR || c.z <= IMPACT_Z) continue;
                 if (!s || c.z < s.z) s = c;
             }
         }
@@ -3555,6 +3559,8 @@
         if (mode === 'match') onLetterMatch(s.word[s.typed]);
         else onLetter(s.word[s.typed]);
         autoTyping = false;
+        autoTarget = target;            // null once that word is shot
+        if (s !== mine) target = mine;  // your own word stays yours
     }
     // The strip in the field's corner: what you hold, what is running.
     function renderPower() {
