@@ -35,10 +35,10 @@
         },
         font: {
             label: 'Fonts', level: LATER, values: {
-                'Kode Mono': 1,   // the default font
                 'JetBrains Mono': 1,
                 'Roboto Mono': 2, 'Roboto': 2,
                 'Ubuntu': 4, 'Ubuntu Sans Mono': 4,
+                'Kode Mono': 6,
                 'SUSE': 8, 'SUSE Mono': 8,
                 'Cutive': 10, 'Cutive Mono': 10,
                 'Xanh Mono': 11,
@@ -67,7 +67,7 @@
         tapeMode: 'off',
         clickSounds: false,
         soundPack: 'Steelseries Apex Pro V2',
-        font: 'Kode Mono',
+        font: 'JetBrains Mono',
         glow: 0,
         minAccuracy: '75%',
     };
@@ -140,7 +140,7 @@
             fonts: names,
             about: about,
             where: 'Settings → Look & Feel → Font.',
-            how: 'Click Use to switch the typing test to this font. Unuse goes back to Kode Mono.',
+            how: 'Click Use to switch the typing test to this font. Unuse goes back to JetBrains Mono.',
             open: { category: 'look-feel', subSetting: 'Font' },
         };
     }
@@ -188,6 +188,7 @@
                 open: { category: 'cursor-motion', subSetting: '' },
             },
             soundPack('Tealios V2 on PBT', 'Smooth linear switches with a deep, creamy thock.'),
+            fonts(['Kode Mono'], 'Kode Mono is a techy monospace font with squared-off letters.'),
             wallpaper('geometry'),
         ] },
         7: { unlocks: [wallpaper('sakura')] },

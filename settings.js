@@ -88,7 +88,7 @@ const DEFAULTS = {
     },
     lookFeel: {
         colorTheme: 'Abyss',
-        fontFamily: 'Kode Mono',
+        fontFamily: 'JetBrains Mono',
         randomizeTheme: 'Off',
         glowIntensity: 0,
         customTheme: {
@@ -300,17 +300,6 @@ function loadSettings() {
             settings.soundscape.clickSounds = true;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
             localStorage.setItem('usertypo:click-sounds-on-once', '1');
-        }
-    } catch (e) { /* ignore quota / private mode */ }
-
-    // One-time move from the old default font (JetBrains Mono) to Kode Mono.
-    try {
-        if (!localStorage.getItem('usertypo:font-kode-mono-default')) {
-            if (settings.lookFeel && settings.lookFeel.fontFamily === 'JetBrains Mono') {
-                settings.lookFeel.fontFamily = 'Kode Mono';
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-            }
-            localStorage.setItem('usertypo:font-kode-mono-default', '1');
         }
     } catch (e) { /* ignore quota / private mode */ }
 
@@ -2462,7 +2451,7 @@ function applyThemeSettings(settings) {
     const glowFactor = glowPct / 100;
 
     // ── Font Family ──
-    const fontFamily = settings.lookFeel?.fontFamily || 'Kode Mono';
+    const fontFamily = settings.lookFeel?.fontFamily || 'Roboto Mono';
     if (typeof window.usertypoEnsureFontLoaded === 'function') {
         window.usertypoEnsureFontLoaded(fontFamily);
     }
