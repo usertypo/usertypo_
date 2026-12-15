@@ -81,7 +81,7 @@
     var TEMPO = 1.3;          // the fighters' moves play this much slower than the original's
     // The camera zooms in on the fighters: they show ZOOM times bigger, the
     // scene centred on (480, FOCUS_Y) so the floor stays in view.
-    var ZOOM = 1.3, FOCUS_Y = 256;
+    var ZOOM = 1.5, FOCUS_Y = 264;
     var FLOOR_FRAC = (FLOOR_Y - (FOCUS_Y - SCENE_H / ZOOM / 2)) / (SCENE_H / ZOOM);   // the floor, 0-1 down the canvas
     var EX_HIT_AT = 260, EX_DOWN_MS = 1150;   // the EX lunge connects at EX_HIT_AT; the rival stays down EX_DOWN_MS
     var SWING_MAX_MS = 2600;  // a swing that never connects (scene missing, EX) shows its damage anyway
@@ -168,7 +168,7 @@
 .tf-clock span { margin-top: 0.2rem; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.75); }
 .tf-clock.is-low b { color: var(--theme-error, #ff5050); }
 
-.tf-field { position: relative; height: clamp(16rem, calc(100svh - 13.5rem), 60rem); margin-top: 0.2rem; }
+.tf-field { position: relative; height: clamp(16rem, calc(100svh - 24rem), 60rem); margin-top: 0.2rem; }
 .tf-page.is-fighting { padding-top: 1rem; }
 .tf-page.is-fighting > .tf-top { display: none; }
 .tf-arena { position: absolute; inset: 0; }
@@ -925,7 +925,6 @@
         el.hudRight.hidden = name !== 'game';
         el.bg.hidden = name !== 'game';
         el.root.classList.toggle('is-fighting', name === 'game');
-        setHeader(name !== 'game');
         if (name === 'game') { loadStage(); el.bg.style.backgroundImage = 'url("' + STAGE_SRC + '")'; bgSig = ''; }
         var toRules = name !== 'intro';
         el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
@@ -933,11 +932,6 @@
         else { el.back.setAttribute('href', '/minigames'); el.back.setAttribute('data-spa-link', ''); }
         if (name === 'game') { measure(); startLoop(); } else stopLoop();
         if (name !== 'game') dropArena();
-    }
-    // The site's header is hidden while fighting (the router shows it again on the next page).
-    function setHeader(on) {
-        var header = document.querySelector('body > header');
-        if (header) header.classList.toggle('hidden', !on);
     }
     function backToRules() {
         if (match) leaveMatch();
@@ -2190,7 +2184,6 @@
         if (match) leaveMatch();
         stopLoop();
         dropArena();
-        setHeader(true);
         if (preview) preview.stop();
         preview = null;
         showCursor();

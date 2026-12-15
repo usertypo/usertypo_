@@ -362,9 +362,10 @@ is the site's own, built like Tug of Type.
   Web Audio when they play (no audio files, nothing to load). The context starts
   on the click that opens the match. They follow the site's click-sound switch
   and volume, like the other minigames.
-- During a fight the site header and the page's title row are hidden (Esc
-  leaves the match), and the scene's camera is zoomed 1.3x (`ZOOM`,
-  `FOCUS_Y`) so the fighters show bigger; the stage background follows.
+- During a fight the page's title row is hidden (Esc leaves the match); the
+  site header and footer stay. The fight area fits between them
+  (`.tf-field`, 100svh - 24rem) and the scene's camera is zoomed 1.5x (`ZOOM`,
+  `FOCUS_Y`) so the fighters show big; the stage background follows.
 - The fight scene: `games/type-fighter/src/usertypo-arena.ts` mounts the original
   Phaser scene (`src/Arena.tsx`) on a transparent canvas, without the stage.
   `npm run build:fighter` (root) builds it to `minigames/type-fighter-game/arena.js`

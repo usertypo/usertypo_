@@ -119,7 +119,7 @@ window.usertypoFirstBarVisit = (function () {
             jobs.push(loadScriptOnce('minigames/src/type-bomb/game.js?v=6'));
         }
         if (path === '/minigames/type-fighter') {
-            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=7'));
+            jobs.push(loadScriptOnce('minigames/src/type-fighter/game.js?v=8'));
         }
         return Promise.all(jobs);
     }
