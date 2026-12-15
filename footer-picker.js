@@ -9,7 +9,6 @@
     const VIEW_LIGHT = 'light-themes';
     const VIEW_CUSTOM = 'custom-themes';
     const VIEW_TEST_LANG = 'test-languages';
-    const LANGUAGES_OFF = true;   // TEMPORARY (minigames-only launch): the picker shows themes only
 
     const BLINK_MS = 130;
     const DEFAULT_DARK = 'Abyss';
@@ -641,7 +640,7 @@
                 searchQuery = '';
                 input.value = '';
             } else if (document.activeElement !== input) {
-                input.placeholder = LANGUAGES_OFF ? 'Search themes...' : 'Search themes & languages...';
+                input.placeholder = 'Search themes & languages...';
             }
         }
     }
@@ -688,8 +687,7 @@
             }))
             .filter(item => matchesQuery(item.label, ql) || matchesQuery(item.mode, ql));
 
-        // TEMPORARY (minigames-only launch): no languages in the picker.
-        const langHits = LANGUAGES_OFF ? [] : getLanguages().filter(l =>
+        const langHits = getLanguages().filter(l =>
             matchesQuery(l.name, ql) || matchesQuery(l.file, ql));
 
         const themeHtml = themeHits.map(name => `
@@ -788,7 +786,7 @@
                     <span class="material-symbols-outlined">chevron_right</span>
                 </button>
             </div>
-            ${LANGUAGES_OFF ? '' : `<div class="footer-picker-divider"></div>
+            <div class="footer-picker-divider"></div>
             <div>
                 <p class="footer-picker-section-title">Languages</p>
                 <div class="footer-picker-lang-stack">
@@ -801,7 +799,7 @@
                         <span class="material-symbols-outlined">chevron_right</span>
                     </button>
                 </div>
-            </div>`}
+            </div>
         `;
         bindNavigation(viewport);
     }

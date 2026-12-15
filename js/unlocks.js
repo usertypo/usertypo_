@@ -18,12 +18,10 @@
     // rewards" are LEVEL_REWARDS[2]. LATER (null) = not given at any level yet.
     var RULES = {
         tapeMode: { label: 'Tape mode', level: 6 },
-        // TEMPORARY (minigames-only launch): click sounds and the first pack are open from level 1
-        // (were level 2).
-        clickSounds: { label: 'Click sounds', level: 1 },
+        clickSounds: { label: 'Click sounds', level: 2 },
         soundPack: {
             label: 'Sound packs', level: LATER, values: {
-                'Steelseries Apex Pro V2': 1,
+                'Steelseries Apex Pro V2': 2,
                 'Lincoln Typewriter': 3,
                 'Typewriter 1.0 Beta': 3,
                 'Razer Green Blackwidow Elite': 5,
