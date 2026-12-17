@@ -11,12 +11,11 @@ type WeaponProfile = {
 
 // These associations follow the supplied artwork, not a generic jumping pose.
 export const MALE_ATTACK_PROFILES: Partial<Record<Fighter, WeaponProfile>> = {
-  // Reach: how far the weapon's tip is from the body (arena units).
-  kael: { strike: "attack", approach: "guard", reach: 160 },
-  mira: { strike: "attack", approach: "guard", reach: 185 },
-  brakka: { strike: "attack", approach: "windup", reach: 150 },
-  vex: { strike: "attack", approach: "low", reach: 135 },
-  sora: { strike: "attack", approach: "windup", reach: 165 },
+  kurapika: { strike: "attack", approach: "guard", reach: 155 },
+  "scythe-warrior": { strike: "attack", approach: "windup", reach: 155 },
+  gaban: { strike: "windup", approach: "attack", reach: 135 },
+  "chainsaw-fighter": { strike: "windup", approach: "attack", reach: 145 },
+  "spiked-club-fighter": { strike: "windup", approach: "attack", reach: 160 },
 };
 
 export function attackMotionY(fighter: Fighter, baseline: number, lift = 0) {
@@ -135,7 +134,13 @@ export function getMaleAttackDefinition(
     case "finisher":
       title = "Weapon finisher";
       effectMove = "finisher";
-      steps = [
+      steps = fighter === "gaban" ? [
+        { at: 0, pose: "guard", advance: -12 },
+        { at: 160, pose: "ex-one", advance: 65, lift: 24, impact: "main" },
+        { at: 590, pose: "ex-two", advance: 95, lift: 18, impact: "echo" },
+        { at: 1050, pose: "guard", advance: 40 },
+        { at: EX_DURATION_MS - 90, pose: "idle", advance: 0 },
+      ] : [
         { at: 0, pose: "guard", advance: -12 },
         { at: 150, pose: strike, advance: 65, impact: "main" },
         { at: 350, pose: "guard", advance: 50 },

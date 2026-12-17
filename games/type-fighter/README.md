@@ -1,11 +1,5 @@
 # Keyclash — Type to Fight
 
-> **usertypo_:** the fighters described below (and their imported artwork) were
-> replaced with original pixel-art fighters: Kael Ember, Mira Tide, Brakka
-> Ironhide, Vex Nightshade and Sora Thorn. See `ASSETS.md`. Notes below that
-> name the old roster, stances or EX images are history.
-
-
 A complete browser typing fighter using React, TypeScript, Vite, Phaser, and a Node.js/Colyseus multiplayer server. Uses five male characters from your Desktop Pixel Characters folder. No database or account is required.
 
 The product idea and agreed gameplay direction are recorded in [GAME_IDEA.md](GAME_IDEA.md).

@@ -32,7 +32,7 @@ export class BattleClient {
   private epoch = 1;
   private reconnectAttempt?: Promise<boolean>;
   constructor() {
-    this.state = this.preview("kael", "You");
+    this.state = this.preview("gaban", "You");
   }
   preview(fighter: Fighter, name: string, botFighter = practiceOpponent(fighter)) {
     const e = new BattleEngine("practice");

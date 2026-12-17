@@ -1,17 +1,22 @@
 import { getAttackMove, type AttackMove } from "./moves";
 import { EX_DURATION_MS } from "./ex";
-// usertypo_: the roster is original art (scripts/usertypo-fighters.py draws it).
-export const FIGHTERS = ["kael", "mira", "brakka", "vex", "sora"] as const;
+export const FIGHTERS = [
+  "kurapika",
+  "scythe-warrior",
+  "gaban",
+  "chainsaw-fighter",
+  "spiked-club-fighter",
+] as const;
 export type Fighter = (typeof FIGHTERS)[number];
-export const DEFAULT_FIGHTER: Fighter = "kael";
+export const DEFAULT_FIGHTER: Fighter = "gaban";
 export const normalizeFighter = (value: unknown): Fighter =>
   FIGHTERS.includes(value as Fighter) ? value as Fighter : DEFAULT_FIGHTER;
 export const FIGHTER_NAMES: Record<Fighter, string> = {
-  kael: "Kael Ember",
-  mira: "Mira Tide",
-  brakka: "Brakka Ironhide",
-  vex: "Vex Nightshade",
-  sora: "Sora Thorn",
+  kurapika: "Kurapika",
+  "scythe-warrior": "Scythe Warrior",
+  gaban: "Gaban",
+  "chainsaw-fighter": "Chainsaw Fighter",
+  "spiked-club-fighter": "Spiked Club Fighter",
 };
 export type Phase =
   "waiting" | "countdown" | "fighting" | "roundEnd" | "matchEnd";

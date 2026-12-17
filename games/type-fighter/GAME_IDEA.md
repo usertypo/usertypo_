@@ -58,15 +58,18 @@ Special moves take priority where streak milestones overlap. Characters currentl
 
 ## Characters and action direction
 
-The roster is original pixel art drawn by `scripts/usertypo-fighters.py` (see `ASSETS.md`):
+Use the character artwork supplied in the Desktop `Pixel Characters` folder, including newly added action and knockdown images. Preserve the original files and import game-ready textures separately.
+
+The current roster is male-only: Kurapika, Scythe Warrior, Gaban, Chainsaw Fighter, and Spiked Club Fighter. Maki, Mikasa, Mitsuri, and Yoo Mira have been removed from selection and gameplay.
+
+The latest action-design focus is these four characters:
 
 | Character | Action identity |
 | --- | --- |
-| Kael Ember | Fire monk with an iron-capped bo staff: quick spinning combos and rising strikes |
-| Mira Tide | Sea guardian with a trident: long-reach thrusts and lunges |
-| Brakka Ironhide | Armoured brute with a war hammer: slow, heavy overheads and ground slams |
-| Vex Nightshade | Masked ninja with twin daggers: fast double cuts and dashes |
-| Sora Thorn | Forest ranger with a glaive: wide sweeping arcs |
+| Scythe Warrior | Broad crescent cuts, low reaping sweeps, and rising scythe attacks |
+| Gaban | Alternating red and green axe strikes, paired swings, and heavy cleaves |
+| Chainsaw Fighter | Chainsaw arms, motor rushes, jagged trails, and shredding strikes |
+| Spiked Club Fighter | Clearly extended club swings, heavy slams, impact bursts, and knockdowns |
 
 Use all available poses and make the weapon movement easy to recognize. Extra effects should support the pose rather than cover the character.
 

@@ -1334,15 +1334,19 @@
     // this table: per pose [x, w, h, originX, originY, offsetY, facesLeft],
     // 1.5 sheet pixels per arena unit (the game's arena is 960 x 480, floor at 410).
     var FT_ART = '/minigames/type-fighter-game/assets/fighters/';
-    var FT_SHEET_SCALE = 4 / (5 * 0.48);   // preview sheet pixels per arena unit (usertypo-fighters.py PREVIEW_PX / (PX * FIGHTER_SCALE))
+    var FT_SHEET_SCALE = 1.5;
     var FT_POSES = { idle: 0, attack: 1, windup: 2, guard: 3, special: 4, knockdown: 5, low: 6 };
-    var FT_SHEETS = {"kael":[[0,208,404,70,378,0,0],[208,340,380,82,354,0,0],[548,228,416,122,390,0,0],[776,160,420,82,394,0,0],[936,244,364,58,446,0,0],[1180,388,128,218,98,0,0],[1568,344,328,74,302,0,0]],"mira":[[0,236,400,70,378,0,0],[236,432,356,82,334,0,0],[668,312,408,218,386,0,0],[980,176,472,90,450,0,0],[1156,368,336,106,422,0,0],[1524,404,128,234,98,0,0],[1928,424,304,82,282,0,0]],"brakka":[[0,240,400,74,374,0,0],[240,352,372,86,342,0,0],[592,276,472,178,442,0,0],[868,172,440,82,410,0,0],[1040,184,424,66,502,0,0],[1224,392,144,218,114,0,0],[1616,328,316,78,286,0,0]],"vex":[[0,220,364,90,342,0,0],[220,288,356,82,334,0,0],[508,212,380,118,358,0,0],[720,188,368,98,346,0,0],[908,240,336,122,422,0,0],[1148,372,124,202,94,0,0],[1520,280,304,86,282,0,0]],"sora":[[0,232,388,70,366,0,0],[232,396,360,82,338,0,0],[628,284,440,190,418,0,0],[912,160,468,78,446,0,0],[1072,316,368,90,454,0,0],[1388,416,128,246,98,0,0],[1804,380,308,74,286,0,0]]};
-    var FT_NAMES = { kael: 'Kael Ember', mira: 'Mira Tide', brakka: 'Brakka Ironhide', vex: 'Vex Nightshade', sora: 'Sora Thorn' };
+    var FT_SHEETS = {"kurapika":[[0,138,336,77,335,0,1],[138,411,273,153,271,0,0],[549,272,343,94,341,0,0],[821,311,289,158,287,0,0],[1132,346,297,95,295,-55,0],[1478,383,192,192,168,0,0],[1861,322,260,139,215,0,0]],"scythe-warrior":[[0,226,385,75,384,0,1],[226,328,302,164,300,0,0],[554,337,313,156,311,0,0],[891,318,313,145,311,0,0],[1209,300,372,136,370,-55,0],[1509,383,192,192,135,0,0],[1892,343,270,166,251,0,0]],"gaban":[[0,194,335,96,334,0,1],[194,316,292,157,289,0,0],[510,357,319,189,317,0,0],[867,233,333,118,331,0,0],[1100,235,336,120,334,-55,0],[1335,383,192,192,181,0,0],[1718,358,287,160,284,0,0]],"chainsaw-fighter":[[0,207,355,107,354,0,1],[207,262,280,153,277,0,0],[469,359,299,172,297,0,0],[828,217,333,111,331,0,0],[1045,229,331,104,329,-55,0],[1274,383,192,192,177,0,0],[1657,343,243,140,241,0,0]],"spiked-club-fighter":[[0,181,365,72,364,0,1],[181,330,307,199,304,0,0],[511,356,327,153,325,0,0],[867,274,320,129,318,0,0],[1141,231,312,92,310,-55,0],[1372,383,192,192,174,0,0],[1755,320,293,97,256,0,0]]};
+    var FT_NAMES = {
+        'kurapika': 'Kurapika', 'scythe-warrior': 'Scythe Warrior', 'gaban': 'Gaban',
+        'chainsaw-fighter': 'Chainsaw Fighter', 'spiked-club-fighter': 'Spiked Club Fighter',
+    };
     // Each fighter's weapon: which pose strikes, which approaches, and its reach
     // (games/type-fighter/shared/male-attacks.ts).
     var FT_PROFILE = {
-        kael: ['attack', 'guard', 160], mira: ['attack', 'guard', 185], brakka: ['attack', 'windup', 150],
-        vex: ['attack', 'low', 135], sora: ['attack', 'windup', 165],
+        'kurapika': ['attack', 'guard', 155], 'scythe-warrior': ['attack', 'windup', 155],
+        'gaban': ['windup', 'attack', 135], 'chainsaw-fighter': ['windup', 'attack', 145],
+        'spiked-club-fighter': ['windup', 'attack', 160],
     };
     // The eight moves (same file): steps [ms, pose, advance, lift, impact]; S = the
     // fighter's strike pose, A = its approach pose; impact 1 = the hit, 2 = a second hit.
@@ -1359,21 +1363,12 @@
     var FT_MOVE_LIST = Object.keys(FT_MOVES);
     // Heavy moves knock the rival down; the rest push them back.
     var FT_KNOCKDOWN = { sweep: true, launcher: true };
-    // Move names (games/type-fighter/shared/moves.ts FIGHTER_STYLES).
     var FT_MOVE_NAMES = {
-        kael: { jab: 'Ember tap', thrust: 'Iron point', sweep: 'Ash sweep', overhead: 'Kiln breaker', launcher: 'Rising flame' },
-        mira: { jab: 'Spray jab', thrust: 'Riptide lunge', sweep: 'Undertow', overhead: 'Breaker crash', launcher: 'Waterspout' },
-        brakka: { jab: 'Haft punch', thrust: 'Bull rush', sweep: 'Rockslide', overhead: 'Anvil drop', launcher: 'Mountain heave' },
-        vex: { jab: 'Shadow nick', thrust: 'Viper strike', sweep: 'Low fang', overhead: 'Dusk drop', launcher: 'Night rise' },
-        sora: { jab: 'Thorn flick', thrust: 'Bramble lunge', sweep: 'Reaping wind', overhead: 'Oak splitter', launcher: 'Spring bloom' },
-    };
-    // Each fighter's moves by attack size (games/type-fighter/src/Arena.tsx FIGHTER_TIER_MOVES).
-    var FT_FIGHTER_TIERS = {
-        kael: [null, ['jab', 'double', 'thrust'], ['dash', 'sweep', 'double'], ['launcher', 'aerial']],
-        mira: [null, ['thrust', 'jab'], ['dash', 'thrust', 'sweep'], ['launcher', 'dash', 'aerial']],
-        brakka: [null, ['jab', 'overhead'], ['overhead', 'sweep'], ['aerial', 'overhead', 'launcher']],
-        vex: [null, ['double', 'jab'], ['dash', 'double'], ['aerial', 'dash', 'launcher']],
-        sora: [null, ['jab', 'thrust', 'sweep'], ['sweep', 'overhead', 'dash'], ['launcher', 'aerial']],
+        'kurapika': { jab: 'Chain snap', thrust: 'Chain spear', sweep: 'Chain sweep', overhead: 'Chain hammer', launcher: 'Sky chain' },
+        'scythe-warrior': { jab: 'Hook strike', thrust: 'Scythe rush', sweep: 'Low harvest', overhead: 'Reaper cleave', launcher: 'Crescent rise' },
+        'gaban': { jab: 'Axe snap', thrust: 'Twin axe rush', sweep: 'Low timber', overhead: 'Mountain splitter', launcher: 'Rising axes' },
+        'chainsaw-fighter': { jab: 'Saw jab', thrust: 'Motor rush', sweep: 'Low shred', overhead: 'Overdrive cleave', launcher: 'Rev rise' },
+        'spiked-club-fighter': { jab: 'Club snap', thrust: 'Shoulder rush', sweep: 'Low crusher', overhead: 'Spiked slam', launcher: 'Rising club' },
     };
     var FT_EFFECT = { jab: 'jab', thrust: 'thrust', sweep: 'sweep', overhead: 'overhead', launcher: 'launcher', dash: 'thrust', double: 'jab', aerial: 'overhead' };
     var FT_EXTRA_NAMES = { dash: 'Dash cut', double: 'Double strike', aerial: 'Short-hop cleave' };
@@ -1400,7 +1395,7 @@
         if (!ftImages[name]) {
             var im = new Image();
             im.decoding = 'async';
-            im.src = FT_ART + name + '-preview.webp?v=3';
+            im.src = FT_ART + name + '-preview.webp?v=2';
             ftImages[name] = im;
         }
         return ftImages[name];
@@ -1461,7 +1456,7 @@
         }
         function startMove(i, tier, dmg, now) {
             var f = fighters[i];
-            var list = ((FT_FIGHTER_TIERS[f.name] || FT_TIER_MOVES)[tier]).filter(function (m) { return m !== lastMove; });
+            var list = FT_TIER_MOVES[tier].filter(function (m) { return m !== lastMove; });
             var m = pick(list);
             lastMove = m;
             f.move = { name: m, at: now, dmg: dmg, tier: tier, hits: 0 };

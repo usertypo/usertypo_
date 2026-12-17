@@ -44,11 +44,11 @@ test(
       assert.ok(healthy, log);
       const a = await new Client(url).create("battle", {
           name: "Alice",
-          fighter: "sora",
+          fighter: "spiked-club-fighter",
         }),
         b = await new Client(url).joinById(a.roomId, {
           name: "Bob",
-          fighter: "vex",
+          fighter: "chainsaw-fighter",
         });
       let sa: Snapshot | undefined,
         sb: Snapshot | undefined,
@@ -85,15 +85,15 @@ test(
       assert.equal(sb?.players.length, 2);
       assert.equal(
         sa?.players.find((p) => p.id === a.sessionId)?.fighter,
-        "sora",
+        "spiked-club-fighter",
       );
       assert.equal(
         sb?.players.find((p) => p.id === b.sessionId)?.fighter,
-        "vex",
+        "chainsaw-fighter",
       );
       const third = new Client(url);
       await assert.rejects(() =>
-        third.joinById(a.roomId, { name: "Eve", fighter: "brakka" }),
+        third.joinById(a.roomId, { name: "Eve", fighter: "gaban" }),
       );
       a.send("ready", {});
       b.send("ready", {});
@@ -139,7 +139,7 @@ test(
       );
       const c = await new Client(url).create("battle", {
         name: "Carol",
-        fighter: "vex",
+        fighter: "chainsaw-fighter",
       });
       let isolated: Snapshot | undefined;
       c.onMessage("snapshot", (s) => {
@@ -152,7 +152,7 @@ test(
       c.send("sync", {});
       await delay(450);
       assert.equal(isolated?.players.length, 1);
-      assert.equal(isolated?.players[0].fighter, "vex");
+      assert.equal(isolated?.players[0].fighter, "chainsaw-fighter");
       assert.equal(isolated?.phase, "waiting");
       await c.leave();
       await b.leave();

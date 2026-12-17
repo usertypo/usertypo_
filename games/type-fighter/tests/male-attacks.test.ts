@@ -7,13 +7,13 @@ import { MALE_ATTACK_PROFILES, attackMotionX, attackMotionY } from "../shared/ma
 import { GROUND_Y } from "../shared/fighter-geometry";
 import { MOVES } from "../shared/moves";
 
-test("male weapon attacks stay grounded apart from controlled hops and Brakka Ironhide's EX", () => {
+test("male weapon attacks stay grounded apart from controlled hops and Gaban's EX", () => {
   for (const fighter of MALE_FIGHTERS) {
     for (const move of [...MALE_ATTACK_CYCLE, "finisher"] as const) {
       const definition = getVisualAttackDefinition(move, fighter);
       for (const step of definition.steps) {
         assert.ok(Math.abs(step.advance) <= 100, `${fighter}/${move} stride`);
-        if (fighter === "brakka" && move === "finisher" && step.pose.startsWith("ex-"))
+        if (fighter === "gaban" && move === "finisher" && step.pose.startsWith("ex-"))
           assert.ok((step.lift ?? 0) <= 24);
         else if (move === "aerial-slam" && step.pose === "special")
           assert.equal(step.lift, 24);

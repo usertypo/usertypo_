@@ -371,28 +371,12 @@ is the site's own, built like Tug of Type.
   `npm run build:fighter` (root) builds it to `minigames/type-fighter-game/arena.js`
   with its art (committed; Pages has no build step for it). `game.js` imports it
   when the picker opens. `games/` itself is not uploaded.
-- The stage is the page background (`.tf-bg`, fixed behind header and footer),
-  sized so its floor lines up with the fighters' feet. Each match picks one at
-  random (`STAGES` in `game.js`, never the same twice in a row): Sunset Temple,
-  Moonlit Harbor, Frostpeak Shrine, Ember Canyon. All are 1672 x 941 with the
-  stone court in the lower third; `games/type-fighter/scripts/usertypo-stages.py`
-  paints the three new ones.
-- The fighters are original pixel art: Kael Ember (bo staff), Mira Tide
-  (trident), Brakka Ironhide (war hammer), Vex Nightshade (twin daggers) and
-  Sora Thorn (glaive). `games/type-fighter/scripts/usertypo-fighters.py` draws
-  them (bodies from a few shapes, posed per frame, shaded and outlined, scaled
-  up 5x with hard edges) and writes every image the game and site use: the
-  arena's pose sheet, knockdown and `frames.json`, `<fighter>-card.webp`
-  (picker), `-portrait.webp`, and `-preview.webp` (seven-pose sheets for
-  `minigames/src/previews.js`; it prints the `FT_SHEETS` table to paste there).
-  To change a fighter, edit its `ROSTER` entry or poses and run the script.
-- Each fighter has its own moves: names and colour (`shared/moves.ts`
-  `FIGHTER_STYLES`), reach and strike pose (`shared/male-attacks.ts`), which
-  moves each attack size picks (`FIGHTER_TIER_MOVES` in `src/Arena.tsx`, mirrored
-  as `FT_FIGHTER_TIERS` in `previews.js`) and a weapon trail and hit effect
-  (staff rings and embers, trident prongs and splash, hammer shockwave, dagger
-  cross-cuts, glaive crescent and leaves). Fighter ids are also listed in the
-  multiplayer worker (`workers/multiplayer/src/fighter.ts`).
+- The stage (`assets/stages/sunset-temple.webp`) is the page background
+  (`.tf-bg`, fixed behind header and footer), sized so its floor lines up with
+  the fighters' feet.
+- Art for the site: `<fighter>-card.webp` (picker) and `<fighter>-preview.webp`
+  (seven-pose sheets for `minigames/src/previews.js`), made by
+  `games/type-fighter/scripts/usertypo-preview-sheets.py`.
 - Online: the multiplayer worker's shared lobby with game `fighter`; the room is
   refereed by `fighter.ts` (`fighter:key`, `fighter:miss`, `fighter:ex`; events
   `fighter:prog`, `fighter:ex`, `fighter:ko`, `fighter:reject`). The fighter is
