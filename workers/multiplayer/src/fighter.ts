@@ -42,7 +42,7 @@ export const FIGHT_ROUNDS_TO_WIN = 2;
 export const FIGHT_MAX_ROUNDS = 5;      // after this many (draws), the rounds won decide
 export const FIGHT_ROUND_COINS = 5;     // per round you win
 export const FIGHT_WIN_COINS = 20;      // for winning the match
-export const FIGHTERS = ['kurapika', 'scythe-warrior', 'gaban', 'chainsaw-fighter', 'spiked-club-fighter'] as const;
+export const FIGHTERS = ['kael', 'mira', 'brakka', 'vex', 'sora'] as const;
 
 export interface FighterRoom {
   game: 'fighter';
@@ -79,7 +79,7 @@ export interface FighterRoom {
 }
 
 export function normalizeFighter(raw: unknown): string {
-  return (FIGHTERS as readonly string[]).includes(String(raw)) ? String(raw) : 'gaban';
+  return (FIGHTERS as readonly string[]).includes(String(raw)) ? String(raw) : 'kael';
 }
 
 export function createFighterRoom(id: string, players: [ShooterPlayer, ShooterPlayer], words: string[]): FighterRoom {
@@ -93,7 +93,7 @@ export function createFighterRoom(id: string, players: [ShooterPlayer, ShooterPl
     state: 'waiting',
     createdAt: Date.now(),
     startAt: 0,
-    fighters: ['gaban', 'scythe-warrior'],
+    fighters: ['kael', 'mira'],
     words,
     idx: 0,
     nextAt: 0,

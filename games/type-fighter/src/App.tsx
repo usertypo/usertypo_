@@ -32,11 +32,11 @@ import { readLocal, saveMatch, writeLocal, type History } from "./storage";
 import { playSound, playCombatSound } from "./audio";
 
 const TAGS: Record<Fighter, string> = {
-  kurapika: "CHAIN OF FOCUS",
-  "scythe-warrior": "REAP THE RHYTHM",
-  gaban: "TWIN AXE LEGEND",
-  "chainsaw-fighter": "FULL THROTTLE",
-  "spiked-club-fighter": "HEAVY HITTER",
+  kael: "CHAIN OF FOCUS",
+  "mira": "REAP THE RHYTHM",
+  brakka: "TWIN AXE LEGEND",
+  "vex": "FULL THROTTLE",
+  "sora": "HEAVY HITTER",
 };
 export default function App() {
   const client = useRef<BattleClient | null>(null);
@@ -48,7 +48,7 @@ export default function App() {
   const [practiceStep, setPracticeStep] = useState<"player" | "bot" | "ready">(
     "player",
   );
-  const [botFighter, setBotFighter] = useState<Fighter>("scythe-warrior");
+  const [botFighter, setBotFighter] = useState<Fighter>("mira");
   const [state, setState] = useState<Snapshot>(game.state),
     [fighter, setFighter] = useState<Fighter>(() =>
       normalizeFighter(readLocal<unknown>("fighter", null)),

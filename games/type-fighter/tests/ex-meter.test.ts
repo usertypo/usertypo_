@@ -50,8 +50,8 @@ test("EX protection resets on a knockout and the next round", () => {
 
 function battle() {
   const engine = new BattleEngine("practice", "ex-test", { seed: 42, countdownDuration: 0 });
-  engine.addPlayer("you", "Player", "gaban");
-  engine.addPlayer("bot", "CPU", "scythe-warrior");
+  engine.addPlayer("you", "Player", "brakka");
+  engine.addPlayer("bot", "CPU", "mira");
   engine.ready("you", 1000);
   engine.ready("bot", 1000);
   engine.tick(1000);
@@ -134,7 +134,7 @@ test("the practice bot uses charged EX through the same special input rules", as
   let specials = 0;
   client.onEvent = (event) => { if (event.type === "attack" && event.playerId === "bot" && event.special) specials++; };
   try {
-    await client.practice("kurapika", "Player", 100, "gaban");
+    await client.practice("kael", "Player", 100, "brakka");
     for (let i = 0; i < 300; i++) t.mock.timers.tick(50);
     assert.ok(specials > 0);
     assert.ok(client.state.players[1].meter < EX_MAX);

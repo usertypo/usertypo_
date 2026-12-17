@@ -7,8 +7,8 @@ import type { GameEvent } from "../shared/game";
 test("practice preview uses the selected bot from the complete roster", () => {
   const client = new BattleClient();
   for (const bot of FIGHTERS) {
-    const state = client.preview("gaban", "Player", bot);
-    assert.equal(state.players.find((player) => player.id === "you")?.fighter, "gaban");
+    const state = client.preview("brakka", "Player", bot);
+    assert.equal(state.players.find((player) => player.id === "you")?.fighter, "brakka");
     assert.equal(state.players.find((player) => player.id === "bot")?.fighter, bot);
   }
 });
@@ -16,10 +16,10 @@ test("practice preview uses the selected bot from the complete roster", () => {
 test("practice starts with the chosen player and bot, including mirror matches", async () => {
   const client = new BattleClient();
   try {
-    await client.practice("gaban", "Player", 35, "gaban");
+    await client.practice("brakka", "Player", 35, "brakka");
     assert.equal(client.state.phase, "countdown");
-    assert.equal(client.state.players.find((player) => player.id === "you")?.fighter, "gaban");
-    assert.equal(client.state.players.find((player) => player.id === "bot")?.fighter, "gaban");
+    assert.equal(client.state.players.find((player) => player.id === "you")?.fighter, "brakka");
+    assert.equal(client.state.players.find((player) => player.id === "bot")?.fighter, "brakka");
   } finally {
     await client.stop();
   }
@@ -28,8 +28,8 @@ test("practice starts with the chosen player and bot, including mirror matches",
 test("practice without an explicit bot retains its default opponent", async () => {
   const client = new BattleClient();
   try {
-    await client.practice("kurapika", "Player", 35);
-    assert.equal(client.state.players.find((player) => player.id === "bot")?.fighter, practiceOpponent("kurapika"));
+    await client.practice("kael", "Player", 35);
+    assert.equal(client.state.players.find((player) => player.id === "bot")?.fighter, practiceOpponent("kael"));
   } finally {
     await client.stop();
   }
@@ -54,7 +54,7 @@ test("changing selections between practice matches never restores a stale fighte
 
 test("stopping practice clears the fighting snapshot and preserves both selections", async () => {
   const client = new BattleClient();
-  await client.practice("gaban", "Player", 35, "scythe-warrior");
+  await client.practice("brakka", "Player", 35, "mira");
   const now = client.engine!.state.startsAt + 1;
   client.engine!.tick(now);
   client.state = client.engine!.snapshot(now);
@@ -62,8 +62,8 @@ test("stopping practice clears the fighting snapshot and preserves both selectio
   await client.stop();
   assert.equal(client.engine, undefined);
   assert.equal(client.state.phase, "waiting");
-  assert.equal(client.state.players[0].fighter, "gaban");
-  assert.equal(client.state.players[1].fighter, "scythe-warrior");
+  assert.equal(client.state.players[0].fighter, "brakka");
+  assert.equal(client.state.players[1].fighter, "mira");
 });
 
 test("every selected bot types, emits animation events, and deals damage", async (t) => {
@@ -74,7 +74,7 @@ test("every selected bot types, emits animation events, and deals damage", async
   try {
     for (const fighter of FIGHTERS) {
       events.length = 0;
-      await client.practice("kurapika", "Player", 35, fighter);
+      await client.practice("kael", "Player", 35, fighter);
       for (let step = 0; step < 200; step++) t.mock.timers.tick(50);
       const bot = client.state.players.find((player) => player.id === "bot")!;
       assert.equal(bot.fighter, fighter);
@@ -95,7 +95,7 @@ test("the bot resumes attacking in the next round and after a rematch", async (t
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 10000 });
   const client = new BattleClient();
   try {
-    await client.practice("kurapika", "Player", 100, "gaban");
+    await client.practice("kael", "Player", 100, "brakka");
     for (let step = 0; step < 3000 && client.state.phase !== "matchEnd"; step++)
       t.mock.timers.tick(50);
     assert.equal(client.state.phase, "matchEnd");
@@ -105,7 +105,7 @@ test("the bot resumes attacking in the next round and after a rematch", async (t
     assert.equal(client.state.phase, "fighting");
     assert.ok(client.state.players[1].accepted > 0);
     assert.ok(client.state.players[1].damage > 0);
-    assert.equal(client.state.players[1].fighter, "gaban");
+    assert.equal(client.state.players[1].fighter, "brakka");
   } finally {
     await client.stop();
     t.mock.timers.reset();

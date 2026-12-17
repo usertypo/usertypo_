@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BattleEngine, wpm, type Fighter } from "../shared/game";
-function battle(options = {}, fighter: Fighter = "kurapika") {
+function battle(options = {}, fighter: Fighter = "kael") {
   const e = new BattleEngine("friends", "test", {
     seed: 42,
     countdownDuration: 0,
     ...options,
   });
   e.addPlayer("a", "Alice", fighter);
-  e.addPlayer("b", "Bob", "scythe-warrior");
+  e.addPlayer("b", "Bob", "mira");
   e.ready("a", 1000);
   e.ready("b", 1000);
   e.tick(1000);
@@ -172,10 +172,10 @@ test("charged EX stays full until a special input consumes it", () => {
 });
 test("all six attacks can fire for the four featured fighters", () => {
   for (const fighter of [
-    "scythe-warrior",
-    "gaban",
-    "chainsaw-fighter",
-    "spiked-club-fighter",
+    "mira",
+    "brakka",
+    "vex",
+    "sora",
   ] as const) {
     const e = battle({}, fighter);
     const p = e.player("a")!;
@@ -236,8 +236,8 @@ test("round vocabulary has hundreds of unique words and a varied opener", () => 
       seed,
       countdownDuration: 0,
     });
-    e.addPlayer("a", "A", "gaban");
-    e.addPlayer("b", "B", "scythe-warrior");
+    e.addPlayer("a", "A", "brakka");
+    e.addPlayer("b", "B", "mira");
     e.ready("a", 1000);
     e.ready("b", 1000);
     const first = [...e.state.words];

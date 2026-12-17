@@ -43,11 +43,19 @@ type AttackVisual = Pick<
   GameEvent,
   "move" | "word" | "special" | "damage" | "combo" | "durationMs"
 > & { tier?: number };
-// usertypo_: attack sizes 1-3 (how far ahead in the word) pick from these moves.
+// usertypo_: attack sizes 1-3 (how far ahead in the word) pick from these moves;
+// each fighter has its own set (the quick ones combo, the heavy ones slam).
 const TIER_MOVES: Record<number, readonly VisualAttackMove[]> = {
   1: ["jab", "double-strike", "thrust"],
   2: ["dash-strike", "sweep", "overhead"],
   3: ["launcher", "aerial-slam", "overhead"],
+};
+const FIGHTER_TIER_MOVES: Partial<Record<Fighter, Record<number, readonly VisualAttackMove[]>>> = {
+  kael: { 1: ["jab", "double-strike", "thrust"], 2: ["dash-strike", "sweep", "double-strike"], 3: ["launcher", "aerial-slam"] },
+  mira: { 1: ["thrust", "jab"], 2: ["dash-strike", "thrust", "sweep"], 3: ["launcher", "dash-strike", "aerial-slam"] },
+  brakka: { 1: ["jab", "overhead"], 2: ["overhead", "sweep"], 3: ["aerial-slam", "overhead", "launcher"] },
+  vex: { 1: ["double-strike", "jab"], 2: ["dash-strike", "double-strike"], 3: ["aerial-slam", "dash-strike", "launcher"] },
+  sora: { 1: ["jab", "thrust", "sweep"], 2: ["sweep", "overhead", "dash-strike"], 3: ["launcher", "aerial-slam"] },
 };
 const TIER_PUSH = [0, 14, 26, 44];
 type AttackRequest = {
@@ -166,13 +174,9 @@ export class ArenaScene extends Phaser.Scene {
     if (arenaConfig.base) this.load.setPath(arenaConfig.base);
     if (arenaConfig.stage) this.load.image(STAGE.texture, STAGE.image);
     this.load.json("atlas", "assets/fighters/frames.json");
-    for (const pose of ["ex-one", "ex-two"])
-      this.load.image(`gaban-${pose}`, `assets/fighters/gaban-${pose}.webp`);
     FIGHTERS.forEach((f) => {
       this.load.image(f, `assets/fighters/${f}-poses.webp`);
       this.load.image(`${f}-knockdown`, `assets/fighters/${f}-knockdown.webp`);
-      if (MALE_ATTACK_PROFILES[f])
-        this.load.image(`${f}-stance`, `assets/fighters/${f}-stance.webp`);
     });
   }
   create() {
@@ -483,7 +487,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     const fighter = this.fighters[side];
-    const moves: readonly VisualAttackMove[] = TIER_MOVES[tier]
+    const moves: readonly VisualAttackMove[] = FIGHTER_TIER_MOVES[fighter]?.[tier] ?? TIER_MOVES[tier]
       ?? (MALE_ATTACK_PROFILES[fighter] ? MALE_ATTACK_CYCLE : REGULAR_ATTACK_CYCLE);
     const choices = moves.filter((m) => m !== this.lastSwing[side]);
     const move = choices[Math.floor(Math.random() * choices.length)];
@@ -1100,33 +1104,26 @@ export class ArenaScene extends Phaser.Scene {
     const tip = actor.x + dir * profile.reach;
     const trail = this.add.graphics().setDepth(2);
     const heavy = move === "overhead" || move === "finisher";
-    if (fighter === "kurapika") {
-      trail.lineStyle(2, 0xffe0a0, 0.8);
-      for (let i = 0; i < 8; i++) {
-        const x = actor.x + dir * (45 + (i * (profile.reach - 45)) / 7);
-        trail.strokeEllipse(x, y + (low ? i * 2 : -i), 10, 5);
-      }
-    } else if (fighter === "chainsaw-fighter") {
-      trail.lineStyle(heavy ? 3 : 2, 0xffd8bd, 0.8);
-      for (const offset of [-6, 6]) {
-        trail.beginPath();
-        for (let i = 0; i < 9; i++) {
-          const x = actor.x + dir * (55 + (i * (profile.reach - 55)) / 8);
-          const ty = y + offset + (i % 2 ? 3 : -3);
-          if (i === 0) trail.moveTo(x, ty);
-          else trail.lineTo(x, ty);
-        }
-        trail.strokePath();
-      }
+    const color = FIGHTER_STYLES[fighter].color;
+    if (fighter === "kael") {
+      // The staff spins: rings along its path.
+      trail.lineStyle(2, 0xffc48a, 0.8);
+      for (let i = 0; i < 4; i++)
+        trail.strokeEllipse(actor.x + dir * (55 + i * 28), y + (low ? 10 : -6) + i * 3, 26 - i * 3, 12);
+    } else if (fighter === "mira") {
+      // The trident's three prongs streak straight ahead.
+      trail.lineStyle(heavy ? 3 : 2, color, 0.8);
+      for (const o of [-9, 0, 9])
+        trail.lineBetween(actor.x + dir * 50, y + o, tip + dir * 15, y + o * 0.6);
+    } else if (fighter === "vex") {
+      // Two quick dagger cuts crossing.
+      trail.lineStyle(2, 0xe6d8ff, 0.85);
+      trail.lineBetween(tip - dir * 40, y - 22, tip + dir * 5, y + 18);
+      trail.lineBetween(tip - dir * 40, y + 18, tip + dir * 5, y - 22);
     } else {
-      const color =
-        fighter === "gaban"
-          ? low
-            ? 0x9cf040
-            : 0xf25b68
-          : FIGHTER_STYLES[fighter].color;
+      // Hammer and glaive: one wide arc (the glaive's is a long crescent).
       trail.lineStyle(heavy ? 4 : 3, color, 0.75);
-      const radius = fighter === "spiked-club-fighter" ? 38 : 52;
+      const radius = fighter === "brakka" ? 44 : 60;
       trail.beginPath();
       trail.arc(
         tip - dir * 20,
@@ -1177,47 +1174,39 @@ export class ArenaScene extends Phaser.Scene {
       }
     }
     // Each weapon has its own trail language, in addition to the move silhouette.
-    if (fighter === "kurapika") {
-      g.lineStyle(2, style.color, 0.85);
-      for (let i = 0; i < 9; i++)
-        g.strokeRect(x - dir * i * 14, y - 4 + Math.sin(i * 0.8) * 13, 10, 7);
-    } else if (fighter === "gaban") {
-      for (const [offset, color] of [
-        [-22, 0xf25b68],
-        [22, 0x9cf040],
-      ]) {
-        g.lineStyle(4, color, 0.9);
-        g.beginPath();
-        g.arc(x + offset, y, 55, Math.PI * 0.8, Math.PI * 1.8);
-        g.strokePath();
+    if (fighter === "kael") {
+      // Embers fly off the staff.
+      g.lineStyle(2, 0xffb070, 0.9);
+      for (let i = 0; i < 7; i++)
+        g.strokeRect(x - dir * (10 + i * 12), y - 18 + Math.sin(i * 1.3) * 16, 5, 5);
+    } else if (fighter === "mira") {
+      // A splash: rising droplets in a fan.
+      g.lineStyle(3, style.color, 0.85);
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i - 2.5) * 0.35;
+        g.strokeCircle(x + Math.cos(a) * 44, y + Math.sin(a) * 44, 4);
       }
-    } else if (fighter === "spiked-club-fighter") {
+    } else if (fighter === "brakka") {
+      // A shockwave ring along the ground and cracks.
       g.lineStyle(4, style.color, 0.9);
-      g.strokeCircle(x, y, 25);
-      for (let i = 0; i < 8; i++) {
-        const angle = (i * Math.PI) / 4;
-        g.lineBetween(
-          x + Math.cos(angle) * 32,
-          y + Math.sin(angle) * 32,
-          x + Math.cos(angle) * 54,
-          y + Math.sin(angle) * 54,
-        );
+      g.strokeEllipse(x, y + 30, 110, 26);
+      g.lineStyle(3, 0xfff0c8, 0.8);
+      for (const o of [-1, 1]) g.lineBetween(x, y + 30, x + o * 46, y + 44);
+    } else if (fighter === "vex") {
+      // A flurry of thin slashes.
+      g.lineStyle(2, style.color, 0.9);
+      for (let i = 0; i < 5; i++) {
+        const ox = (i - 2) * 12;
+        g.lineBetween(x + ox - 18, y - 30 + i * 4, x + ox + 18, y + 26 - i * 4);
       }
-    } else if (fighter === "chainsaw-fighter") {
-      g.lineStyle(3, 0xffe1d6, 0.9);
-      g.beginPath();
-      for (let i = 0; i <= 16; i++) {
-        const px = x - dir * 75 + dir * i * 8,
-          py = y + (i % 2 ? 12 : -12);
-        if (i === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-      g.strokePath();
-    } else if (fighter === "scythe-warrior") {
+    } else if (fighter === "sora") {
+      // A long crescent and leaves.
       g.lineStyle(5, style.color, 0.8);
       g.beginPath();
       g.arc(x, y, 80, Math.PI * 0.65, Math.PI * 1.9);
       g.strokePath();
+      g.lineStyle(2, 0xd8f5b0, 0.9);
+      for (let i = 0; i < 5; i++) g.strokeEllipse(x - dir * (20 + i * 15), y - 30 + i * 13, 8, 4);
     } else {
       g.lineStyle(5, style.color, 0.75);
       g.lineBetween(x - dir * 50, y + 42, x + dir * 35, y - 48);

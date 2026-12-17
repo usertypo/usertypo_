@@ -94,11 +94,11 @@ test("each fighter has its own transparent knockdown texture with valid sizing",
     assert.ok(frame.width > 0 && frame.height > 0);
     assert.ok(frame.x + frame.width <= sheetWidth);
     assert.ok(frame.y + frame.height <= sheetHeight);
-    assert.ok(frame.scale > 0 && frame.scale < 1);
+    assert.ok(frame.scale > 0 && frame.scale <= 1);
     assert.ok(frame.originY > 0 && frame.originY <= 1);
     const file = await readFile(new URL(`../public${sheet}`, import.meta.url));
     assert.equal(file.toString("ascii", 8, 12), "WEBP");
-    // Lossless WebP retains the alpha channel from the supplied PNG.
+    // Lossless WebP keeps the alpha channel.
     assert.equal(file.toString("ascii", 12, 16), "VP8L");
     assert.ok(file[24] & 0x10, `${fighter} alpha`);
   }

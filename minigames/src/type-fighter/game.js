@@ -53,8 +53,17 @@
     var SCRIPT_MATCH = 'type-fighter/game.js';
     var STORE_KEY = 'usertypo_mg_type_fighter';
     var ART = '/minigames/type-fighter-game/';
-    var ARENA_SRC = ART + 'arena.js?v=5';
-    var STAGE_SRC = ART + 'assets/stages/sunset-temple.webp';
+    var ARENA_SRC = ART + 'arena.js?v=6';
+    // The stages: one is picked at random for each match. All are 1672 x 941 with the
+    // stone court in the lower third (games/type-fighter/scripts/usertypo-stages.py
+    // paints the three new ones), so placeBackdrop lines each up the same way.
+    var STAGES = ['sunset-temple', 'moonlit-harbor', 'frostpeak-shrine', 'ember-canyon'];
+    var STAGE_SRC = '';
+    function pickStage() {
+        var prev = STAGE_SRC;
+        while (STAGE_SRC === prev) STAGE_SRC = ART + 'assets/stages/' + STAGES[(Math.random() * STAGES.length) | 0] + '.webp?v=1';
+        stageImg = null;
+    }
     var STAGE_W = 1672, STAGE_H = 941;
     var SCENE_W = 960, SCENE_H = 480, FLOOR_Y = 410;   // the arena (games/type-fighter/shared/fighter-geometry.ts)
     // The rules: keep in step with workers/multiplayer/src/fighter.ts.
@@ -90,15 +99,16 @@
     var FALLBACK_WORDS = ['strike', 'blade', 'guard', 'swift', 'power', 'focus', 'combo', 'storm', 'flash', 'parry',
         'dodge', 'rally', 'spark', 'steel', 'clash', 'quick', 'brave', 'fight', 'round', 'punch'];
     var FIGHTERS = [
-        { id: 'kurapika', name: 'Kurapika', tag: 'Chain of focus' },
-        { id: 'scythe-warrior', name: 'Scythe Warrior', tag: 'Reap the rhythm' },
-        { id: 'gaban', name: 'Gaban', tag: 'Twin axe legend' },
-        { id: 'chainsaw-fighter', name: 'Chainsaw Fighter', tag: 'Full throttle' },
-        { id: 'spiked-club-fighter', name: 'Spiked Club Fighter', tag: 'Heavy hitter' },
+        // Original pixel art, drawn by games/type-fighter/scripts/usertypo-fighters.py.
+        { id: 'kael', name: 'Kael Ember', tag: 'Staff of the burning monk' },
+        { id: 'mira', name: 'Mira Tide', tag: 'Trident of the deep' },
+        { id: 'brakka', name: 'Brakka Ironhide', tag: 'Hammer of the mountain' },
+        { id: 'vex', name: 'Vex Nightshade', tag: 'Twin daggers in the dark' },
+        { id: 'sora', name: 'Sora Thorn', tag: 'Glaive of the wild wood' },
     ];
     function fighterInfo(id) {
         for (var i = 0; i < FIGHTERS.length; i++) if (FIGHTERS[i].id === id) return FIGHTERS[i];
-        return FIGHTERS[2];
+        return FIGHTERS[0];
     }
 
     var CSS = `
@@ -710,7 +720,7 @@
     var raf = 0, lastFrame = 0;
     var overTimer = 0;
     var correctKeys = 0, wrongKeys = 0, playMs = 0;
-    var picked = 'gaban';   // your fighter
+    var picked = 'kael';   // your fighter
     var pickFor = 'bot';    // what the picker leads to: bot | duo
     var pickIdx = 0;
     var arena = null, arenaReady = false, anchors = [310 / SCENE_W, 650 / SCENE_W];
@@ -925,7 +935,7 @@
         el.hudRight.hidden = name !== 'game';
         el.bg.hidden = name !== 'game';
         el.root.classList.toggle('is-fighting', name === 'game');
-        if (name === 'game') { loadStage(); el.bg.style.backgroundImage = 'url("' + STAGE_SRC + '")'; bgSig = ''; }
+        if (name === 'game') { pickStage(); loadStage(); el.bg.style.backgroundImage = 'url("' + STAGE_SRC + '")'; bgSig = ''; }
         var toRules = name !== 'intro';
         el.backLabel.textContent = toRules ? 'Rules' : 'Minigames';
         if (toRules) { el.back.setAttribute('href', '#rules'); el.back.removeAttribute('data-spa-link'); }
@@ -1068,7 +1078,7 @@
         if (match) leaveMatch();
         match = {
             online: !!cfg.online, roomId: cfg.roomId || '', oppName: cfg.oppName || 'Rival', oppUserId: '',
-            me: 0, fighters: cfg.fighters || [picked, 'scythe-warrior'], words: cfg.words || [], idx: 0, prog: [0, 0],
+            me: 0, fighters: cfg.fighters || [picked, 'mira'], words: cfg.words || [], idx: 0, prog: [0, 0],
             round: 1, startPerf: 0, roundEnd: 0, nextStart: 0, nextIdx: 0,
             hp: [HP, HP], meter: [0, 0], charge: [0, 0], strikes: [0, 0], recent: [[], []], exUntil: 0, exBy: -1, exFxEnd: 0,
             paid: { coins: 0, xp: 0 },
@@ -1161,7 +1171,7 @@
         closePick();
         clearWaiting(true);
         enterMatch({ online: true, roomId: info.roomId, oppName: (info.opponent && info.opponent.name) || 'Rival',
-            fighters: [picked, 'scythe-warrior'] });
+            fighters: [picked, 'mira'] });
         setHint('Joining the match…');
         var roomId = info.roomId;
         m.shooterRequest('shooter:join', { roomId: roomId, fighter: picked }, 15000).then(function (res) {
@@ -1838,7 +1848,7 @@
     function renderRoster() {
         el.roster.innerHTML = FIGHTERS.map(function (f, i) {
             return '<button type="button" class="tf-fighter" role="radio" data-i="' + i + '" aria-checked="false" aria-label="' + esc(f.name) + '">' +
-                '<img src="' + ART + 'assets/fighters/' + f.id + '-card.webp?v=1" alt="" draggable="false" loading="lazy">' +
+                '<img src="' + ART + 'assets/fighters/' + f.id + '-card.webp?v=2" alt="" draggable="false" loading="lazy">' +
                 '<span>' + esc(f.name) + '</span></button>';
         }).join('');
     }

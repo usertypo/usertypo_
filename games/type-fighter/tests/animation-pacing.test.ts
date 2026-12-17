@@ -18,7 +18,7 @@ test("male attacks can chain before idle recovery without cutting any contact fr
 });
 
 test("multi-hit actions keep the second swing before the combo window opens", () => {
-  const definition = getVisualAttackDefinition("double-strike", "gaban");
+  const definition = getVisualAttackDefinition("double-strike", "brakka");
   const echo = definition.steps.findIndex((step) => step.impact === "echo");
   assert.ok(comboWindow(definition, true) >= definition.steps[echo].at + stepMotionDuration(definition, echo, true) + CONTACT_HOLD_MS);
 });

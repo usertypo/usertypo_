@@ -1,569 +1,431 @@
 {
-  "kurapika": {
-    "name": "Kurapika",
-    "sheet": "/assets/fighters/kurapika-poses.webp",
-    "portrait": "/assets/fighters/kurapika-portrait.webp",
-    "sheetWidth": 1536,
-    "sheetHeight": 1024,
-    "portraitWidth": 1024,
-    "portraitHeight": 1536,
-    "sourceScale": 0.6,
-    "frames": {
-      "idle": {
-        "x": 114,
-        "y": 19,
-        "width": 257,
-        "height": 468,
-        "originX": 0.37354,
-        "originY": 0.9935897435897436,
-        "offsetY": 0,
-        "contactY": 465
-      },
-      "attack": {
-        "x": 437,
-        "y": 98,
-        "width": 571,
-        "height": 379,
-        "originX": 0.37303,
-        "originY": 0.9920844327176781,
-        "offsetY": 0,
-        "contactY": 376
-      },
-      "windup": {
-        "x": 1104,
-        "y": 14,
-        "width": 378,
-        "height": 476,
-        "originX": 0.34656,
-        "originY": 0.9936974789915967,
-        "offsetY": 0,
-        "contactY": 473
-      },
-      "low": {
-        "x": 37,
-        "y": 646,
-        "width": 447,
-        "height": 361,
-        "originX": 0.43177,
-        "originY": 0.8282548476454293,
-        "offsetY": 0,
-        "contactY": 299
-      },
-      "special": {
-        "x": 518,
-        "y": 530,
-        "width": 481,
-        "height": 412,
-        "originX": 0.27443,
-        "originY": 0.9927184466019418,
-        "offsetY": -55,
-        "contactY": 409
-      },
-      "guard": {
-        "x": 1015,
-        "y": 595,
-        "width": 432,
-        "height": 401,
-        "originX": 0.50926,
-        "originY": 0.9925187032418953,
-        "offsetY": 0,
-        "contactY": 398
-      }
-    },
-    "knockdown": {
-      "sheet": "/assets/fighters/kurapika-knockdown.webp",
-      "sheetWidth": 1774,
-      "sheetHeight": 887,
-      "frame": {
-        "x": 0,
-        "y": 0,
-        "width": 1774,
-        "height": 887,
-        "originX": 0.5,
-        "originY": 0.874859075535513,
-        "offsetY": 0,
-        "scale": 0.3,
-        "contactY": 776
-      }
-    },
-    "stance": {
-      "sheet": "/assets/fighters/kurapika-stance.webp",
-      "sheetWidth": 1024,
-      "sheetHeight": 1536,
-      "facesLeft": true,
-      "sourceSha256": "033404b8b7f2e67d7c3d4a322211d1b04ebc2b894899c49da0554519a7f73bc7",
-      "frame": {
-        "x": 201,
-        "y": 116,
-        "width": 555,
-        "height": 1349,
-        "originX": 0.5603603603603604,
-        "originY": 0.9977761304670126,
-        "offsetY": 0,
-        "contactY": 1346,
-        "scale": 0.34546805349182763
-      }
-    }
-  },
-  "scythe-warrior": {
-    "name": "Scythe Warrior",
-    "sheet": "/assets/fighters/scythe-warrior-poses.webp",
-    "portrait": "/assets/fighters/scythe-warrior-portrait.webp",
-    "sheetWidth": 1536,
-    "sheetHeight": 1024,
-    "portraitWidth": 1024,
-    "portraitHeight": 1536,
+  "kael": {
+    "name": "Kael Ember",
+    "sheet": "/assets/fighters/kael-poses.webp",
+    "sheetWidth": 1961,
+    "sheetHeight": 541,
+    "portrait": "/assets/fighters/kael-portrait.webp",
     "sourceScale": 1,
     "frames": {
       "idle": {
-        "x": 91,
-        "y": 2,
-        "width": 329,
-        "height": 536,
-        "originX": 0.48936,
-        "originY": 0.9944029850746269,
+        "x": 8,
+        "y": 8,
+        "width": 260,
+        "height": 505,
+        "originX": 0.33653846153846156,
+        "originY": 0.9356435643564357,
         "offsetY": 0,
-        "contactY": 533
-      },
-      "windup": {
-        "x": 525,
-        "y": 99,
-        "width": 468,
-        "height": 435,
-        "originX": 0.46368,
-        "originY": 0.993103448275862,
-        "offsetY": 0,
-        "contactY": 432
-      },
-      "special": {
-        "x": 1081,
-        "y": 2,
-        "width": 416,
-        "height": 516,
-        "originX": 0.45433,
-        "originY": 0.9941860465116279,
-        "offsetY": -55,
-        "contactY": 513
+        "contactY": 472.5
       },
       "attack": {
-        "x": 22,
-        "y": 582,
-        "width": 456,
+        "x": 276,
+        "y": 8,
+        "width": 425,
+        "height": 475,
+        "originX": 0.2411764705882353,
+        "originY": 0.9315789473684211,
+        "offsetY": 0,
+        "contactY": 442.5
+      },
+      "windup": {
+        "x": 709,
+        "y": 8,
+        "width": 285,
+        "height": 520,
+        "originX": 0.5350877192982456,
+        "originY": 0.9375,
+        "offsetY": 0,
+        "contactY": 487.5
+      },
+      "guard": {
+        "x": 1002,
+        "y": 8,
+        "width": 200,
+        "height": 525,
+        "originX": 0.5125,
+        "originY": 0.9380952380952381,
+        "offsetY": 0,
+        "contactY": 492.5
+      },
+      "special": {
+        "x": 1210,
+        "y": 8,
+        "width": 305,
+        "height": 455,
+        "originX": 0.23770491803278687,
+        "originY": 1.0,
+        "offsetY": -102.5,
+        "contactY": 455.0
+      },
+      "low": {
+        "x": 1523,
+        "y": 8,
+        "width": 430,
+        "height": 410,
+        "originX": 0.21511627906976744,
+        "originY": 0.9207317073170732,
+        "offsetY": 0,
+        "contactY": 377.5
+      }
+    },
+    "knockdown": {
+      "sheet": "/assets/fighters/kael-knockdown.webp",
+      "sheetWidth": 485,
+      "sheetHeight": 160,
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "width": 485,
+        "height": 160,
+        "originX": 0.5618556701030928,
+        "originY": 0.765625,
+        "offsetY": 0,
+        "scale": 1,
+        "contactY": 122.5
+      }
+    }
+  },
+  "mira": {
+    "name": "Mira Tide",
+    "sheet": "/assets/fighters/mira-poses.webp",
+    "sheetWidth": 2491,
+    "sheetHeight": 606,
+    "portrait": "/assets/fighters/mira-portrait.webp",
+    "sourceScale": 1,
+    "frames": {
+      "idle": {
+        "x": 8,
+        "y": 8,
+        "width": 295,
+        "height": 500,
+        "originX": 0.2966101694915254,
+        "originY": 0.945,
+        "offsetY": 0,
+        "contactY": 472.5
+      },
+      "attack": {
+        "x": 311,
+        "y": 8,
+        "width": 540,
+        "height": 445,
+        "originX": 0.18981481481481483,
+        "originY": 0.9382022471910112,
+        "offsetY": 0,
+        "contactY": 417.5
+      },
+      "windup": {
+        "x": 859,
+        "y": 8,
+        "width": 390,
+        "height": 510,
+        "originX": 0.6987179487179487,
+        "originY": 0.946078431372549,
+        "offsetY": 0,
+        "contactY": 482.5
+      },
+      "guard": {
+        "x": 1257,
+        "y": 8,
+        "width": 220,
+        "height": 590,
+        "originX": 0.5113636363636364,
+        "originY": 0.9533898305084746,
+        "offsetY": 0,
+        "contactY": 562.5
+      },
+      "special": {
+        "x": 1485,
+        "y": 8,
+        "width": 460,
         "height": 420,
-        "originX": 0.5,
-        "originY": 0.9928571428571429,
-        "offsetY": 0,
-        "contactY": 417
+        "originX": 0.28804347826086957,
+        "originY": 1.0,
+        "offsetY": -107.5,
+        "contactY": 420.0
       },
       "low": {
-        "x": 524,
-        "y": 635,
-        "width": 476,
-        "height": 375,
-        "originX": 0.48529,
-        "originY": 0.928,
+        "x": 1953,
+        "y": 8,
+        "width": 530,
+        "height": 380,
+        "originX": 0.19339622641509435,
+        "originY": 0.9276315789473685,
         "offsetY": 0,
-        "contactY": 348
-      },
-      "guard": {
-        "x": 1069,
-        "y": 572,
-        "width": 441,
-        "height": 435,
-        "originX": 0.45578,
-        "originY": 0.993103448275862,
-        "offsetY": 0,
-        "contactY": 432
+        "contactY": 352.5
       }
     },
     "knockdown": {
-      "sheet": "/assets/fighters/scythe-warrior-knockdown.webp",
-      "sheetWidth": 1774,
-      "sheetHeight": 887,
+      "sheet": "/assets/fighters/mira-knockdown.webp",
+      "sheetWidth": 505,
+      "sheetHeight": 160,
       "frame": {
         "x": 0,
         "y": 0,
-        "width": 1774,
-        "height": 887,
-        "originX": 0.5,
-        "originY": 0.7023675310033822,
+        "width": 505,
+        "height": 160,
+        "originX": 0.5792079207920792,
+        "originY": 0.765625,
         "offsetY": 0,
-        "scale": 0.3,
-        "contactY": 623
-      }
-    },
-    "stance": {
-      "sheet": "/assets/fighters/scythe-warrior-stance.webp",
-      "sheetWidth": 1024,
-      "sheetHeight": 1536,
-      "facesLeft": true,
-      "sourceSha256": "7afe41c464cda7e47e034955c5d33dcacaa92590bc58b1e787bdd82c1eee3882",
-      "frame": {
-        "x": 158,
-        "y": 102,
-        "width": 802,
-        "height": 1367,
-        "originX": 0.32980049875311723,
-        "originY": 0.9978054133138259,
-        "offsetY": 0,
-        "contactY": 1364,
-        "scale": 0.3907624633431085
+        "scale": 1,
+        "contactY": 122.5
       }
     }
   },
-  "gaban": {
-    "name": "Gaban",
-    "sheet": "/assets/fighters/gaban-poses.webp",
-    "portrait": "/assets/fighters/gaban-portrait.webp",
-    "sheetWidth": 1536,
-    "sheetHeight": 1024,
-    "portraitWidth": 1024,
-    "portraitHeight": 1536,
+  "brakka": {
+    "name": "Brakka Ironhide",
+    "sheet": "/assets/fighters/brakka-poses.webp",
+    "sheetWidth": 1996,
+    "sheetHeight": 606,
+    "portrait": "/assets/fighters/brakka-portrait.webp",
     "sourceScale": 1,
     "frames": {
       "idle": {
-        "x": 98,
-        "y": 15,
-        "width": 364,
-        "height": 467,
-        "originX": 0.49451,
-        "originY": 0.9935760171306209,
+        "x": 8,
+        "y": 8,
+        "width": 300,
+        "height": 500,
+        "originX": 0.30833333333333335,
+        "originY": 0.935,
         "offsetY": 0,
-        "contactY": 464
+        "contactY": 467.5
       },
       "attack": {
-        "x": 567,
-        "y": 66,
-        "width": 439,
-        "height": 406,
-        "originX": 0.49658,
-        "originY": 0.9901477832512315,
+        "x": 316,
+        "y": 8,
+        "width": 440,
+        "height": 465,
+        "originX": 0.24431818181818182,
+        "originY": 0.9193548387096774,
         "offsetY": 0,
-        "contactY": 402
-      },
-      "special": {
-        "x": 1114,
-        "y": 6,
-        "width": 326,
-        "height": 466,
-        "originX": 0.5092,
-        "originY": 0.9935622317596566,
-        "offsetY": -55,
-        "contactY": 463
+        "contactY": 427.5
       },
       "windup": {
-        "x": 13,
-        "y": 549,
-        "width": 496,
-        "height": 443,
-        "originX": 0.52823,
-        "originY": 0.9932279909706546,
+        "x": 764,
+        "y": 8,
+        "width": 345,
+        "height": 590,
+        "originX": 0.644927536231884,
+        "originY": 0.9364406779661016,
         "offsetY": 0,
-        "contactY": 440
-      },
-      "low": {
-        "x": 568,
-        "y": 577,
-        "width": 497,
-        "height": 398,
-        "originX": 0.44668,
-        "originY": 0.9899497487437185,
-        "offsetY": 0,
-        "contactY": 394
+        "contactY": 552.5
       },
       "guard": {
-        "x": 1136,
-        "y": 530,
-        "width": 323,
-        "height": 462,
-        "originX": 0.50774,
-        "originY": 0.9935064935064936,
+        "x": 1117,
+        "y": 8,
+        "width": 215,
+        "height": 550,
+        "originX": 0.47674418604651164,
+        "originY": 0.9318181818181818,
         "offsetY": 0,
-        "contactY": 459
+        "contactY": 512.5
+      },
+      "special": {
+        "x": 1340,
+        "y": 8,
+        "width": 230,
+        "height": 530,
+        "originX": 0.358695652173913,
+        "originY": 1.0,
+        "offsetY": -97.5,
+        "contactY": 530.0
+      },
+      "low": {
+        "x": 1578,
+        "y": 8,
+        "width": 410,
+        "height": 395,
+        "originX": 0.23780487804878048,
+        "originY": 0.9050632911392406,
+        "offsetY": 0,
+        "contactY": 357.5
       }
     },
     "knockdown": {
-      "sheet": "/assets/fighters/gaban-knockdown.webp",
-      "sheetWidth": 1774,
-      "sheetHeight": 887,
+      "sheet": "/assets/fighters/brakka-knockdown.webp",
+      "sheetWidth": 490,
+      "sheetHeight": 180,
       "frame": {
         "x": 0,
         "y": 0,
-        "width": 1774,
-        "height": 887,
-        "originX": 0.5,
-        "originY": 0.9413754227733935,
+        "width": 490,
+        "height": 180,
+        "originX": 0.5561224489795918,
+        "originY": 0.7916666666666666,
         "offsetY": 0,
-        "scale": 0.3,
-        "contactY": 835
-      }
-    },
-    "stance": {
-      "sheet": "/assets/fighters/gaban-stance.webp",
-      "sheetWidth": 1024,
-      "sheetHeight": 1536,
-      "facesLeft": true,
-      "sourceSha256": "f96055c384b1821644a8ccf71a3f271d4038e9860b7016bb3754e39172a6f43a",
-      "frame": {
-        "x": 107,
-        "y": 134,
-        "width": 771,
-        "height": 1334,
-        "originX": 0.49481193255512324,
-        "originY": 0.9977511244377811,
-        "offsetY": 0,
-        "contactY": 1331,
-        "scale": 0.3486100676183321
-      }
-    },
-    "actions": {
-      "ex-one": {
-        "sheet": "/assets/fighters/gaban-ex-one.webp",
-        "sheetWidth": 1536,
-        "sheetHeight": 1024,
-        "facesLeft": false,
-        "sourceSha256": "d345f3d1b01118192a726f1fb0fde4865bbf49d4aeba96f4d1272f2106f71961",
-        "frame": {
-          "x": 0,
-          "y": 0,
-          "width": 1536,
-          "height": 1024,
-          "originX": 0.4036458333333333,
-          "originY": 0.9775390625,
-          "offsetY": 0,
-          "contactY": 1001,
-          "scale": 0.5665445665445665
-        }
-      },
-      "ex-two": {
-        "sheet": "/assets/fighters/gaban-ex-two.webp",
-        "sheetWidth": 1536,
-        "sheetHeight": 1024,
-        "facesLeft": false,
-        "sourceSha256": "9eccd315b5a9f2cb7686abc6142ad196d168502577c0c158d518c6da4bb0c2df",
-        "frame": {
-          "x": 0,
-          "y": 0,
-          "width": 1536,
-          "height": 1024,
-          "originX": 0.29296875,
-          "originY": 0.96484375,
-          "offsetY": 0,
-          "contactY": 988,
-          "scale": 0.5603864734299517
-        }
+        "scale": 1,
+        "contactY": 142.5
       }
     }
   },
-  "chainsaw-fighter": {
-    "name": "Chainsaw Fighter",
-    "sheet": "/assets/fighters/chainsaw-fighter-poses.webp",
-    "portrait": "/assets/fighters/chainsaw-fighter-portrait.webp",
-    "sheetWidth": 1536,
-    "sheetHeight": 1024,
-    "portraitWidth": 1024,
-    "portraitHeight": 1536,
+  "vex": {
+    "name": "Vex Nightshade",
+    "sheet": "/assets/fighters/vex-poses.webp",
+    "sheetWidth": 1841,
+    "sheetHeight": 491,
+    "portrait": "/assets/fighters/vex-portrait.webp",
     "sourceScale": 1,
     "frames": {
       "idle": {
-        "x": 76,
+        "x": 8,
+        "y": 8,
+        "width": 275,
+        "height": 455,
+        "originX": 0.4090909090909091,
+        "originY": 0.9395604395604396,
+        "offsetY": 0,
+        "contactY": 427.5
+      },
+      "attack": {
+        "x": 291,
         "y": 8,
         "width": 360,
-        "height": 496,
-        "originX": 0.53333,
-        "originY": 0.9919354838709677,
+        "height": 445,
+        "originX": 0.2847222222222222,
+        "originY": 0.9382022471910112,
         "offsetY": 0,
-        "contactY": 492
-      },
-      "attack": {
-        "x": 552,
-        "y": 115,
-        "width": 364,
-        "height": 389,
-        "originX": 0.58516,
-        "originY": 0.9897172236503856,
-        "offsetY": 0,
-        "contactY": 385
-      },
-      "special": {
-        "x": 1135,
-        "y": 5,
-        "width": 318,
-        "height": 460,
-        "originX": 0.45597,
-        "originY": 0.9934782608695653,
-        "offsetY": -55,
-        "contactY": 457
+        "contactY": 417.5
       },
       "windup": {
-        "x": 24,
-        "y": 574,
-        "width": 498,
-        "height": 415,
-        "originX": 0.47791,
-        "originY": 0.9927710843373494,
+        "x": 659,
+        "y": 8,
+        "width": 265,
+        "height": 475,
+        "originX": 0.5566037735849056,
+        "originY": 0.9421052631578948,
         "offsetY": 0,
-        "contactY": 412
-      },
-      "low": {
-        "x": 541,
-        "y": 649,
-        "width": 476,
-        "height": 337,
-        "originX": 0.40756,
-        "originY": 0.9910979228486647,
-        "offsetY": 0,
-        "contactY": 334
+        "contactY": 447.5
       },
       "guard": {
-        "x": 1126,
-        "y": 528,
-        "width": 302,
-        "height": 463,
-        "originX": 0.50993,
-        "originY": 0.9935205183585313,
+        "x": 932,
+        "y": 8,
+        "width": 235,
+        "height": 460,
+        "originX": 0.5212765957446809,
+        "originY": 0.9402173913043478,
         "offsetY": 0,
-        "contactY": 460
+        "contactY": 432.5
+      },
+      "special": {
+        "x": 1175,
+        "y": 8,
+        "width": 300,
+        "height": 420,
+        "originX": 0.5083333333333333,
+        "originY": 1.0,
+        "offsetY": -107.5,
+        "contactY": 420.0
+      },
+      "low": {
+        "x": 1483,
+        "y": 8,
+        "width": 350,
+        "height": 380,
+        "originX": 0.30714285714285716,
+        "originY": 0.9276315789473685,
+        "offsetY": 0,
+        "contactY": 352.5
       }
     },
     "knockdown": {
-      "sheet": "/assets/fighters/chainsaw-fighter-knockdown.webp",
-      "sheetWidth": 1774,
-      "sheetHeight": 887,
+      "sheet": "/assets/fighters/vex-knockdown.webp",
+      "sheetWidth": 465,
+      "sheetHeight": 155,
       "frame": {
         "x": 0,
         "y": 0,
-        "width": 1774,
-        "height": 887,
-        "originX": 0.5,
-        "originY": 0.9244644870349493,
+        "width": 465,
+        "height": 155,
+        "originX": 0.543010752688172,
+        "originY": 0.7580645161290323,
         "offsetY": 0,
-        "scale": 0.3,
-        "contactY": 820
-      }
-    },
-    "stance": {
-      "sheet": "/assets/fighters/chainsaw-fighter-stance.webp",
-      "sheetWidth": 1024,
-      "sheetHeight": 1536,
-      "facesLeft": true,
-      "sourceSha256": "f5135d75ca7028d27f2bd4104d76475d4a01c7877d942559ca22fa80b4dae594",
-      "frame": {
-        "x": 52,
-        "y": 36,
-        "width": 859,
-        "height": 1473,
-        "originX": 0.5157159487776485,
-        "originY": 0.9979633401221996,
-        "offsetY": 0,
-        "contactY": 1470,
-        "scale": 0.3346938775510204
+        "scale": 1,
+        "contactY": 117.5
       }
     }
   },
-  "spiked-club-fighter": {
-    "name": "Spiked Club Fighter",
-    "sheet": "/assets/fighters/spiked-club-fighter-poses.webp",
-    "portrait": "/assets/fighters/spiked-club-fighter-portrait.webp",
-    "sheetWidth": 1536,
-    "sheetHeight": 1024,
-    "portraitWidth": 1024,
-    "portraitHeight": 1536,
+  "sora": {
+    "name": "Sora Thorn",
+    "sheet": "/assets/fighters/sora-poses.webp",
+    "sheetWidth": 2266,
+    "sheetHeight": 601,
+    "portrait": "/assets/fighters/sora-portrait.webp",
     "sourceScale": 1,
     "frames": {
       "idle": {
-        "x": 129,
-        "y": 6,
-        "width": 320,
-        "height": 510,
-        "originX": 0.425,
-        "originY": 0.9921568627450981,
+        "x": 8,
+        "y": 8,
+        "width": 290,
+        "height": 485,
+        "originX": 0.3017241379310345,
+        "originY": 0.9432989690721649,
         "offsetY": 0,
-        "contactY": 506
+        "contactY": 457.5
       },
       "attack": {
-        "x": 504,
-        "y": 67,
-        "width": 458,
-        "height": 426,
-        "originX": 0.60262,
-        "originY": 0.9906103286384976,
+        "x": 306,
+        "y": 8,
+        "width": 495,
+        "height": 450,
+        "originX": 0.20707070707070707,
+        "originY": 0.9388888888888889,
         "offsetY": 0,
-        "contactY": 422
-      },
-      "special": {
-        "x": 1122,
-        "y": 2,
-        "width": 321,
-        "height": 434,
-        "originX": 0.39875,
-        "originY": 0.9930875576036866,
-        "offsetY": -55,
-        "contactY": 431
+        "contactY": 422.5
       },
       "windup": {
-        "x": 17,
-        "y": 548,
-        "width": 495,
-        "height": 454,
-        "originX": 0.4303,
-        "originY": 0.9933920704845814,
+        "x": 809,
+        "y": 8,
+        "width": 355,
+        "height": 550,
+        "originX": 0.6690140845070423,
+        "originY": 0.95,
         "offsetY": 0,
-        "contactY": 451
-      },
-      "low": {
-        "x": 550,
-        "y": 587,
-        "width": 445,
-        "height": 407,
-        "originX": 0.30337,
-        "originY": 0.8746928746928747,
-        "offsetY": 0,
-        "contactY": 356
+        "contactY": 522.5
       },
       "guard": {
-        "x": 1101,
-        "y": 549,
-        "width": 380,
-        "height": 444,
-        "originX": 0.47105,
-        "originY": 0.9932432432432432,
+        "x": 1172,
+        "y": 8,
+        "width": 200,
+        "height": 585,
+        "originX": 0.4875,
+        "originY": 0.9529914529914529,
         "offsetY": 0,
-        "contactY": 441
+        "contactY": 557.5
+      },
+      "special": {
+        "x": 1380,
+        "y": 8,
+        "width": 395,
+        "height": 460,
+        "originX": 0.2848101265822785,
+        "originY": 1.0,
+        "offsetY": -107.5,
+        "contactY": 460.0
+      },
+      "low": {
+        "x": 1783,
+        "y": 8,
+        "width": 475,
+        "height": 385,
+        "originX": 0.19473684210526315,
+        "originY": 0.9285714285714286,
+        "offsetY": 0,
+        "contactY": 357.5
       }
     },
     "knockdown": {
-      "sheet": "/assets/fighters/spiked-club-fighter-knockdown.webp",
-      "sheetWidth": 1774,
-      "sheetHeight": 887,
+      "sheet": "/assets/fighters/sora-knockdown.webp",
+      "sheetWidth": 520,
+      "sheetHeight": 160,
       "frame": {
         "x": 0,
         "y": 0,
-        "width": 1774,
-        "height": 887,
-        "originX": 0.5,
-        "originY": 0.9086809470124013,
+        "width": 520,
+        "height": 160,
+        "originX": 0.5913461538461539,
+        "originY": 0.765625,
         "offsetY": 0,
-        "scale": 0.3,
-        "contactY": 806
-      }
-    },
-    "stance": {
-      "sheet": "/assets/fighters/spiked-club-fighter-stance.webp",
-      "sheetWidth": 1024,
-      "sheetHeight": 1536,
-      "facesLeft": true,
-      "sourceSha256": "1c23903dbb6d6617ef372f35fc8c39df23239993cd0dc0a53950aae0fc4c16a2",
-      "frame": {
-        "x": 179,
-        "y": 12,
-        "width": 745,
-        "height": 1502,
-        "originX": 0.39731543624161075,
-        "originY": 0.9980026631158455,
-        "offsetY": 0,
-        "contactY": 1499,
-        "scale": 0.33755837224816543
+        "scale": 1,
+        "contactY": 122.5
       }
     }
   }

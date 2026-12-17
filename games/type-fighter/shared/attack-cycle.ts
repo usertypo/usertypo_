@@ -57,7 +57,7 @@ export const EXTRA_ATTACKS = {
 
 export type VisualAttackMove = AttackMove | keyof typeof EXTRA_ATTACKS;
 export const MALE_FIGHTERS: readonly Fighter[] = [
-  "kurapika", "scythe-warrior", "gaban", "chainsaw-fighter", "spiked-club-fighter",
+  "kael", "mira", "brakka", "vex", "sora",
 ];
 export const MALE_ATTACK_CYCLE = [
   ...REGULAR_ATTACK_CYCLE, "dash-strike", "double-strike", "aerial-slam",
@@ -73,7 +73,7 @@ export function getVisualAttackDefinition(move: VisualAttackMove, fighter?: Figh
 
 export class AttackCycle {
   private index = 0;
-  constructor(private fighter: Fighter = "gaban") {}
+  constructor(private fighter: Fighter = "kael") {}
 
   next(): VisualAttackMove {
     const sequence = MALE_FIGHTERS.includes(this.fighter)

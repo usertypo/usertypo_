@@ -12,7 +12,7 @@
     "start": "node build/server.js",
     "test": "tsx --test tests/*.test.ts",
     "build:usertypo": "vite build --config vite.usertypo.config.ts",
-    "test:local": "node --import tsx --test tests/game.test.ts tests/moves.test.ts tests/animation-pacing.test.ts tests/attack-cycle.test.ts tests/ex-meter.test.ts tests/imported-games.test.ts tests/male-attacks.test.ts tests/practice.test.ts tests/standing-poses.test.ts tests/roster.test.ts tests/gaban-ex.test.ts tests/character-archive.test.ts"
+    "test:local": "node --import tsx --test tests/game.test.ts tests/moves.test.ts tests/animation-pacing.test.ts tests/attack-cycle.test.ts tests/ex-meter.test.ts tests/imported-games.test.ts tests/male-attacks.test.ts tests/practice.test.ts tests/roster.test.ts"
   },
   "dependencies": {
     "@colyseus/core": "0.18.30",
